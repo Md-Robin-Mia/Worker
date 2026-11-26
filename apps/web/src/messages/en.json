@@ -1,0 +1,134 @@
+{
+  "brand": {
+    "name": "NewsWork Manager",
+    "tagline": "Track • Manage • Grow"
+  },
+  "nav": {
+    "dashboard": "Dashboard",
+    "manageWorkers": "Manage Workers",
+    "newspapers": "Newspapers",
+    "facebookPages": "Facebook Pages",
+    "allNews": "All News",
+    "allVideos": "All Videos",
+    "reviewSubmissions": "Review Submissions",
+    "workerPerformance": "Worker Performance",
+    "reportsAnalytics": "Reports & Analytics",
+    "notifications": "Notifications",
+    "activityLogs": "Activity Logs",
+    "settings": "Settings",
+    "logout": "Logout"
+  },
+  "dashboard": {
+    "title": "Admin Dashboard",
+    "welcome": "Welcome back! Here's your complete overview",
+    "last30Days": "Last 30 Days",
+    "kpi": {
+      "totalWorkers": "Total Workers",
+      "totalNews": "Total News",
+      "totalVideos": "Total Videos",
+      "approved": "Approved",
+      "thisMonth": "this month"
+    },
+    "charts": {
+      "publishingTrend": "Publishing Trend",
+      "newspaperWise": "Newspaper-wise News",
+      "facebookPageWise": "Facebook Page-wise Videos",
+      "workerPerformance": "Worker Performance Overview",
+      "total": "Total",
+      "news": "News",
+      "videos": "Videos"
+    },
+    "sections": {
+      "topPerformers": "Top Performers",
+      "recentActivities": "Recent Activities",
+      "quickActions": "Quick Actions",
+      "viewAll": "View All →",
+      "works": "Works"
+    },
+    "actions": {
+      "addNewWorker": "Add New Worker",
+      "addNewspaper": "Add Newspaper",
+      "addFacebookPage": "Add Facebook Page",
+      "viewReports": "View Reports",
+      "submitNews": "Submit News Article",
+      "submitVideo": "Submit Facebook Video"
+    }
+  },
+  "submissions": {
+    "newsTitle": "News Submissions",
+    "videoTitle": "Facebook Video Submissions",
+    "submitNewNews": "Submit News Article",
+    "submitNewVideo": "Submit Facebook Video",
+    "autoApprovedNotice": "Instant Approval Active: Submissions are automatically approved and counted immediately.",
+    "form": {
+      "newspaper": "Newspaper",
+      "facebookPage": "Facebook Page",
+      "title": "Title",
+      "newsUrl": "News Article URL",
+      "videoUrl": "Facebook Video URL",
+      "category": "Category",
+      "publishedAt": "Published Date & Time",
+      "uploadedAt": "Uploaded Date & Time",
+      "screenshotUrl": "Screenshot URL (Optional)",
+      "notes": "Notes / Context (Optional)",
+      "submit": "Submit & Auto Approve",
+      "cancel": "Cancel"
+    },
+    "table": {
+      "type": "Type",
+      "outlet": "Platform / Outlet",
+      "worker": "Submitted By",
+      "status": "Status",
+      "submitted": "Submitted At",
+      "actions": "Actions"
+    },
+    "status": {
+      "AUTO_APPROVED": "Auto Approved",
+      "FLAGGED": "Flagged",
+      "REVOKED": "Revoked"
+    }
+  },
+  "workers": {
+    "title": "Worker Management",
+    "createWorker": "Add Worker",
+    "name": "Full Name",
+    "email": "Email Address",
+    "role": "Role",
+    "department": "Department",
+    "status": "Status",
+    "actions": "Actions",
+    "active": "Active",
+    "inactive": "Inactive",
+    "assignTarget": "Assign Target"
+  },
+  "targets": {
+    "title": "Daily Targets",
+    "newsTarget": "News Target",
+    "videoTarget": "Video Target",
+    "completion": "Target Completion",
+    "remaining": "Remaining",
+    "progress": "Today's Target Progress"
+  },
+  "reports": {
+    "title": "Reports & Analytics",
+    "exportCsv": "Export CSV",
+    "exportPdf": "Export PDF",
+    "filterByDate": "Date Range",
+    "organizationSummary": "Organization Summary",
+    "totalSubmissions": "Total Submissions",
+    "activeApproved": "Active Approved",
+    "revoked": "Revoked"
+  },
+  "common": {
+    "search": "Search anything...",
+    "save": "Save",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "confirm": "Confirm",
+    "loading": "Loading...",
+    "noData": "No data found",
+    "success": "Success",
+    "error": "Error",
+    "language": "Language"
+  }
+}

@@ -1,0 +1,224 @@
+import { UserRole, SubmissionStatus, NotificationType, ActivityAction } from './enums';
+
+export interface IUser {
+  _id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  departmentId?: string | null;
+  phone?: string;
+  avatarUrl?: string;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IDepartment {
+  _id: string;
+  name: string;
+  code: string;
+  description?: string;
+  managerId?: string | null;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface INewspaper {
+  _id: string;
+  name: string;
+  websiteUrl: string;
+  logoUrl?: string;
+  active: boolean;
+  totalNewsCount?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IFacebookPage {
+  _id: string;
+  name: string;
+  pageUrl: string;
+  category: string;
+  logoUrl?: string;
+  active: boolean;
+  totalVideosCount?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IReviewHistoryEntry {
+  status: SubmissionStatus;
+  changedBy: string;
+  changedByName?: string;
+  reason?: string;
+  timestamp: string;
+}
+
+export interface INewsSubmission {
+  _id: string;
+  workerId: string;
+  workerName?: string;
+  newspaperId: string;
+  newspaperName?: string;
+  title: string;
+  newsUrl: string;
+  normalizedUrl: string;
+  category: string;
+  publishedAt: string;
+  screenshotUrl?: string;
+  notes?: string;
+  status: SubmissionStatus;
+  submittedAt: string;
+  reviewHistory: IReviewHistoryEntry[];
+  flaggedAt?: string | null;
+  flaggedBy?: string | null;
+  flagReason?: string | null;
+  revokedAt?: string | null;
+  revokedBy?: string | null;
+  revocationReason?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IVideoSubmission {
+  _id: string;
+  workerId: string;
+  workerName?: string;
+  facebookPageId: string;
+  facebookPageName?: string;
+  title: string;
+  videoUrl: string;
+  normalizedUrl: string;
+  category: string;
+  uploadedAt: string;
+  screenshotUrl?: string;
+  notes?: string;
+  status: SubmissionStatus;
+  submittedAt: string;
+  reviewHistory: IReviewHistoryEntry[];
+  flaggedAt?: string | null;
+  flaggedBy?: string | null;
+  flagReason?: string | null;
+  revokedAt?: string | null;
+  revokedBy?: string | null;
+  revocationReason?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IDailyTarget {
+  _id: string;
+  workerId: string;
+  workerName?: string;
+  date: string; // YYYY-MM-DD (Asia/Dhaka)
+  newsTarget: number;
+  videoTarget: number;
+  assignedBy: string;
+  assignedByName?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface INotification {
+  _id: string;
+  userId: string;
+  title: string;
+  message: string;
+  type: NotificationType;
+  read: boolean;
+  link?: string;
+  createdAt: string;
+}
+
+export interface IActivityLog {
+  _id: string;
+  userId: string;
+  userName?: string;
+  userRole?: UserRole;
+  action: ActivityAction;
+  recordId?: string;
+  recordType?: string;
+  metadata?: Record<string, any>;
+  ipAddress?: string;
+  userAgent?: string;
+  createdAt: string;
+}
+
+export interface ISystemSetting {
+  _id: string;
+  key: string;
+  value: any;
+  description?: string;
+  updatedBy?: string;
+  updatedAt: string;
+}
+
+export interface IAdminDashboardStats {
+  totalWorkers: number;
+  activeWorkers: number;
+  todayNews: number;
+  todayVideos: number;
+  totalNews: number;
+  totalVideos: number;
+  totalApproved: number;
+  flaggedCount: number;
+  revokedCount: number;
+  targetCompletionRate: number;
+  publishingTrend: Array<{
+    date: string;
+    news: number;
+    videos: number;
+  }>;
+  newspaperDistribution: Array<{
+    name: string;
+    count: number;
+    percentage: number;
+  }>;
+  facebookPageDistribution: Array<{
+    name: string;
+    count: number;
+    percentage: number;
+  }>;
+  topPerformers: Array<{
+    rank: number;
+    workerId: string;
+    name: string;
+    avatarUrl?: string;
+    department?: string;
+    totalWorks: number;
+    newsCount: number;
+    videoCount: number;
+  }>;
+  workerPerformanceOverview: Array<{
+    workerId: string;
+    name: string;
+    news: number;
+    videos: number;
+    total: number;
+  }>;
+  recentActivities: Array<{
+    id: string;
+    userName: string;
+    actionText: string;
+    timeAgo: string;
+    type: 'news' | 'video' | 'approval' | 'target';
+    timestamp: string;
+  }>;
+}
+
+export interface IWorkerDashboardStats {
+  todayNewsCount: number;
+  todayNewsTarget: number;
+  newsCompletionPercentage: number;
+  remainingNews: number;
+  todayVideoCount: number;
+  todayVideoTarget: number;
+  videoCompletionPercentage: number;
+  remainingVideos: number;
+  totalNewsSubmitted: number;
+  totalVideosSubmitted: number;
+  flaggedCount: number;
+  revokedCount: number;
+  recentSubmissions: Array<INewsSubmission | IVideoSubmission>;
+}
