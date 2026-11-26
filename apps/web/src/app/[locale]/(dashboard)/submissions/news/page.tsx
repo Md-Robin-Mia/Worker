@@ -18,6 +18,8 @@ import {
   Ban,
   X,
   Filter,
+  Sparkles,
+  Loader2,
 } from 'lucide-react';
 
 export default function AllNewsPage() {
@@ -35,11 +37,13 @@ export default function AllNewsPage() {
   // Submit News form state
   const [isSubmitOpen, setIsSubmitOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isExtracting, setIsExtracting] = useState(false);
+  const [isAutoFilled, setIsAutoFilled] = useState(false);
   const [newspaperId, setNewspaperId] = useState('');
   const [title, setTitle] = useState('');
   const [newsUrl, setNewsUrl] = useState('');
   const [category, setCategory] = useState('National');
-  const [publishedAt, setPublishedAt] = useState(() => new Date().toISOString().slice(0, 16));
+  const [publishedAt, setPublishedAt] = useState(() => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16));
   const [notes, setNotes] = useState('');
 
   // Review modal state for Admin / Manager
@@ -79,6 +83,49 @@ export default function AllNewsPage() {
     fetchData();
   }, [search, statusFilter]);
 
+  const handleOpenSubmit = () => {
+    setIsSubmitOpen(true);
+    setTitle('');
+    setNewsUrl('');
+    setIsAutoFilled(false);
+    setPublishedAt(new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16));
+  };
+
+  const fetchMetadata = async (targetUrl: string) => {
+    if (!targetUrl || (!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://'))) return;
+    setIsExtracting(true);
+    try {
+      const res = await apiRequest(`/submissions/metadata?url=${encodeURIComponent(targetUrl)}`);
+      if (res.success && res.data) {
+        if (res.data.title) {
+          setTitle(res.data.title);
+          setIsAutoFilled(true);
+        }
+        if (res.data.publishedAt) {
+          setPublishedAt(res.data.publishedAt);
+        }
+        // Auto-match newspaper portal if websiteUrl matches
+        try {
+          const parsed = new URL(targetUrl);
+          const matched = newspapers.find((np) => {
+            if (!np.websiteUrl) return false;
+            const npHost = (np.websiteUrl.startsWith('http') ? new URL(np.websiteUrl).hostname : np.websiteUrl).toLowerCase().replace(/^www\./, '');
+            return parsed.hostname.toLowerCase().includes(npHost);
+          });
+          if (matched) {
+            setNewspaperId(matched._id);
+          }
+        } catch {
+          // Ignore URL parsing errors
+        }
+      }
+    } catch (err) {
+      console.error('Metadata auto-fill error:', err);
+    } finally {
+      setIsExtracting(false);
+    }
+  };
+
   const handleSubmitNews = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
@@ -105,6 +152,7 @@ export default function AllNewsPage() {
         setIsSubmitOpen(false);
         setTitle('');
         setNewsUrl('');
+        setIsAutoFilled(false);
         setNotes('');
         fetchData();
       } else {
@@ -177,7 +225,7 @@ export default function AllNewsPage() {
 
         {isWorker ? (
           <button
-            onClick={() => setIsSubmitOpen(true)}
+            onClick={handleOpenSubmit}
             className="self-start sm:self-auto px-4 py-2.5 bg-[#4E6BFF] hover:bg-[#3D5AF1] text-white text-xs font-bold rounded-xl flex items-center gap-2 shadow-sm cursor-pointer transition-all active:scale-[0.98]"
           >
             <Plus className="w-4 h-4" />
@@ -230,6 +278,45 @@ export default function AllNewsPage() {
 
             <form onSubmit={handleSubmitNews} className="space-y-4">
               <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-bold text-slate-700 uppercase">News Article URL</label>
+                  {isExtracting && (
+                    <span className="flex items-center gap-1 text-[11px] text-[#4E6BFF] font-semibold animate-pulse">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      Auto-fetching title & date...
+                    </span>
+                  )}
+                  {!isExtracting && isAutoFilled && (
+                    <span className="flex items-center gap-1 text-[11px] text-emerald-600 font-semibold bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                      <Sparkles className="w-3 h-3" />
+                      Auto-filled
+                    </span>
+                  )}
+                </div>
+                <input
+                  type="url"
+                  required
+                  value={newsUrl}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setNewsUrl(val);
+                    if (val.startsWith('http://') || val.startsWith('https://')) {
+                      fetchMetadata(val);
+                    }
+                  }}
+                  onPaste={(e) => {
+                    const pasted = e.clipboardData.getData('text');
+                    if (pasted && (pasted.startsWith('http://') || pasted.startsWith('https://'))) {
+                      fetchMetadata(pasted.trim());
+                    }
+                  }}
+                  placeholder="Paste article URL e.g. https://www.prothomalo.com/bangladesh/..."
+                  className="w-full px-3 py-2 border rounded-xl text-xs outline-none focus:border-[#4E6BFF]"
+                />
+                <p className="text-[11px] text-slate-400 mt-1">Paste the link to automatically extract Headline and Published Date & Time.</p>
+              </div>
+
+              <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Newspaper Portal</label>
                 <select
                   required
@@ -246,28 +333,20 @@ export default function AllNewsPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">News Article Title</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-bold text-slate-700 uppercase">News Article Title</label>
+                  {isAutoFilled && (
+                    <span className="text-[10px] text-emerald-600 font-bold uppercase tracking-wider">Auto-filled</span>
+                  )}
+                </div>
                 <input
                   type="text"
                   required
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Headline of the published news article"
-                  className="w-full px-3 py-2 border rounded-xl text-xs outline-none focus:border-[#4E6BFF]"
+                  placeholder="Headline of the published news article (auto-filled from URL)"
+                  className="w-full px-3 py-2 border rounded-xl text-xs outline-none focus:border-[#4E6BFF] bg-slate-50/50"
                 />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">News Article URL</label>
-                <input
-                  type="url"
-                  required
-                  value={newsUrl}
-                  onChange={(e) => setNewsUrl(e.target.value)}
-                  placeholder="https://www.prothomalo.com/article-12345"
-                  className="w-full px-3 py-2 border rounded-xl text-xs outline-none focus:border-[#4E6BFF]"
-                />
-                <p className="text-[11px] text-slate-400 mt-1">Duplicate URL detection is enforced automatically.</p>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -289,7 +368,10 @@ export default function AllNewsPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Published Date & Time</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-slate-700 uppercase">Published Date & Time</label>
+                    <span className="text-[10px] text-[#4E6BFF] font-bold uppercase tracking-wider">Auto-filled</span>
+                  </div>
                   <input
                     type="datetime-local"
                     required

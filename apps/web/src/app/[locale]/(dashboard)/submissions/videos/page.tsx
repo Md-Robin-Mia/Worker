@@ -14,6 +14,8 @@ import {
   Flag,
   Ban,
   X,
+  Sparkles,
+  Loader2,
 } from 'lucide-react';
 
 export default function AllVideosPage() {
@@ -31,11 +33,13 @@ export default function AllVideosPage() {
   // Submit Video form state
   const [isSubmitOpen, setIsSubmitOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isExtracting, setIsExtracting] = useState(false);
+  const [isAutoFilled, setIsAutoFilled] = useState(false);
   const [facebookPageId, setFacebookPageId] = useState('');
   const [title, setTitle] = useState('');
   const [videoUrl, setVideoUrl] = useState('');
   const [category, setCategory] = useState('News & Media');
-  const [uploadedAt, setUploadedAt] = useState(() => new Date().toISOString().slice(0, 16));
+  const [uploadedAt, setUploadedAt] = useState(() => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16));
   const [notes, setNotes] = useState('');
 
   // Review modal state for Admin / Manager
@@ -75,19 +79,49 @@ export default function AllVideosPage() {
     fetchData();
   }, [search, statusFilter]);
 
+  const handleOpenSubmit = () => {
+    setIsSubmitOpen(true);
+    setTitle('');
+    setVideoUrl('');
+    setIsAutoFilled(false);
+    setUploadedAt(new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16));
+  };
+
+  const fetchVideoMetadata = async (targetUrl: string) => {
+    if (!targetUrl || (!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://'))) return;
+    setIsExtracting(true);
+    try {
+      const res = await apiRequest(`/submissions/metadata?url=${encodeURIComponent(targetUrl)}`);
+      if (res.success && res.data) {
+        if (res.data.title) {
+          setTitle(res.data.title);
+          setIsAutoFilled(true);
+        }
+        if (res.data.uploadedAt) {
+          setUploadedAt(res.data.uploadedAt);
+        }
+      }
+    } catch (err) {
+      console.error('Video metadata error:', err);
+    } finally {
+      setIsExtracting(false);
+    }
+  };
+
   const handleSubmitVideo = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
     setIsSubmitting(true);
 
     try {
+      const selectedPage = fbPages.find((p) => p._id === facebookPageId);
       const res = await apiRequest('/submissions/videos', {
         method: 'POST',
         body: JSON.stringify({
           facebookPageId,
           title,
           videoUrl,
-          category,
+          category: selectedPage?.category || category || 'News & Media',
           uploadedAt: new Date(uploadedAt).toISOString(),
           notes,
         }),
@@ -101,6 +135,7 @@ export default function AllVideosPage() {
         setIsSubmitOpen(false);
         setTitle('');
         setVideoUrl('');
+        setIsAutoFilled(false);
         setNotes('');
         fetchData();
       } else {
@@ -173,7 +208,7 @@ export default function AllVideosPage() {
 
         {isWorker ? (
           <button
-            onClick={() => setIsSubmitOpen(true)}
+            onClick={handleOpenSubmit}
             className="self-start sm:self-auto px-4 py-2.5 bg-[#8B5CF6] hover:bg-[#7747E5] text-white text-xs font-bold rounded-xl flex items-center gap-2 shadow-sm cursor-pointer transition-all active:scale-[0.98]"
           >
             <Plus className="w-4 h-4" />
@@ -216,6 +251,45 @@ export default function AllVideosPage() {
 
             <form onSubmit={handleSubmitVideo} className="space-y-4">
               <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-bold text-slate-700 uppercase">Facebook Video URL</label>
+                  {isExtracting && (
+                    <span className="flex items-center gap-1 text-[11px] text-[#8B5CF6] font-semibold animate-pulse">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      Auto-fetching video title & date...
+                    </span>
+                  )}
+                  {!isExtracting && isAutoFilled && (
+                    <span className="flex items-center gap-1 text-[11px] text-emerald-600 font-semibold bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                      <Sparkles className="w-3 h-3" />
+                      Auto-filled
+                    </span>
+                  )}
+                </div>
+                <input
+                  type="url"
+                  required
+                  value={videoUrl}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setVideoUrl(val);
+                    if (val.startsWith('http://') || val.startsWith('https://')) {
+                      fetchVideoMetadata(val);
+                    }
+                  }}
+                  onPaste={(e) => {
+                    const pasted = e.clipboardData.getData('text');
+                    if (pasted && (pasted.startsWith('http://') || pasted.startsWith('https://'))) {
+                      fetchVideoMetadata(pasted.trim());
+                    }
+                  }}
+                  placeholder="Paste Facebook video URL e.g. https://www.facebook.com/watch/?v=123..."
+                  className="w-full px-3 py-2 border rounded-xl text-xs outline-none focus:border-[#8B5CF6]"
+                />
+                <p className="text-[11px] text-slate-400 mt-1">Paste the video link to auto-fill Video Title and Uploaded Date & Time.</p>
+              </div>
+
+              <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Facebook Page</label>
                 <select
                   required
@@ -232,56 +306,34 @@ export default function AllVideosPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Video Title</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-bold text-slate-700 uppercase">Video Title</label>
+                  {isAutoFilled && (
+                    <span className="text-[10px] text-emerald-600 font-bold uppercase tracking-wider">Auto-filled</span>
+                  )}
+                </div>
                 <input
                   type="text"
                   required
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Headline of the Facebook video"
-                  className="w-full px-3 py-2 border rounded-xl text-xs outline-none focus:border-[#8B5CF6]"
+                  placeholder="Headline of the Facebook video (auto-filled from URL)"
+                  className="w-full px-3 py-2 border rounded-xl text-xs outline-none focus:border-[#8B5CF6] bg-slate-50/50"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Facebook Video URL</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-bold text-slate-700 uppercase">Uploaded Date & Time</label>
+                  <span className="text-[10px] text-[#8B5CF6] font-bold uppercase tracking-wider">Auto-filled</span>
+                </div>
                 <input
-                  type="url"
+                  type="datetime-local"
                   required
-                  value={videoUrl}
-                  onChange={(e) => setVideoUrl(e.target.value)}
-                  placeholder="https://www.facebook.com/page/videos/12345"
+                  value={uploadedAt}
+                  onChange={(e) => setUploadedAt(e.target.value)}
                   className="w-full px-3 py-2 border rounded-xl text-xs outline-none focus:border-[#8B5CF6]"
                 />
-                <p className="text-[11px] text-slate-400 mt-1">Duplicate URL detection is enforced automatically.</p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Category</label>
-                  <select
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    className="w-full px-3 py-2 border rounded-xl text-xs outline-none focus:border-[#8B5CF6] bg-white"
-                  >
-                    <option value="News & Media">News & Media</option>
-                    <option value="Breaking News">Breaking News</option>
-                    <option value="Talkshow & Debates">Talkshow & Debates</option>
-                    <option value="Special Report">Special Report</option>
-                    <option value="Sports Clip">Sports Clip</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Uploaded Date & Time</label>
-                  <input
-                    type="datetime-local"
-                    required
-                    value={uploadedAt}
-                    onChange={(e) => setUploadedAt(e.target.value)}
-                    className="w-full px-3 py-2 border rounded-xl text-xs outline-none focus:border-[#8B5CF6]"
-                  />
-                </div>
               </div>
 
               <div>

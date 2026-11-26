@@ -155,7 +155,7 @@ export async function submitVideo(req: AuthRequest, res: Response): Promise<void
       title,
       videoUrl,
       normalizedUrl,
-      category,
+      category: category || page.category || 'News & Media',
       uploadedAt: new Date(uploadedAt),
       screenshotUrl,
       notes,
@@ -490,6 +490,123 @@ export async function unflagSubmission(req: AuthRequest, res: Response): Promise
       success: true,
       message: 'Submission verified and restored to AUTO_APPROVED status.',
       data: submission,
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+// ------------------- URL METADATA EXTRACTION -------------------
+
+export async function extractUrlMetadata(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const rawUrl = req.query.url as string;
+    if (!rawUrl) {
+      res.status(400).json({ success: false, message: 'URL query parameter is required' });
+      return;
+    }
+
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(rawUrl);
+    } catch {
+      res.status(400).json({ success: false, message: 'Invalid URL provided' });
+      return;
+    }
+
+    let title = '';
+    let publishedAt = new Date().toISOString().slice(0, 16);
+
+    try {
+      const response = await fetch(parsedUrl.href, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'en-US,en;q=0.9,bn;q=0.8',
+        },
+        signal: AbortSignal.timeout(5000),
+      });
+
+      if (response.ok) {
+        const html = await response.text();
+
+        // 1. og:title / twitter:title
+        const ogTitleMatch = html.match(/<meta\s+property=["']og:title["']\s+content=["'](.*?)["']/i) ||
+                             html.match(/<meta\s+content=["'](.*?)["']\s+property=["']og:title["']/i) ||
+                             html.match(/<meta\s+name=["']twitter:title["']\s+content=["'](.*?)["']/i) ||
+                             html.match(/<meta\s+content=["'](.*?)["']\s+name=["']twitter:title["']/i);
+        if (ogTitleMatch && ogTitleMatch[1]) {
+          title = ogTitleMatch[1];
+        }
+
+        // 2. <title> tag
+        if (!title) {
+          const titleTagMatch = html.match(/<title[^>]*>(.*?)<\/title>/i);
+          if (titleTagMatch && titleTagMatch[1]) {
+            title = titleTagMatch[1];
+          }
+        }
+
+        // 3. article:published_time or pubdate
+        const dateMatch = html.match(/<meta\s+property=["']article:published_time["']\s+content=["'](.*?)["']/i) ||
+                          html.match(/<meta\s+content=["'](.*?)["']\s+property=["']article:published_time["']/i) ||
+                          html.match(/<meta\s+name=["']pubdate["']\s+content=["'](.*?)["']/i) ||
+                          html.match(/<time\s+[^>]*datetime=["'](.*?)["']/i);
+        if (dateMatch && dateMatch[1]) {
+          const d = new Date(dateMatch[1]);
+          if (!isNaN(d.getTime())) {
+            publishedAt = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+          }
+        }
+      }
+    } catch {
+      // Ignore network timeout or fetch errors, fallback gracefully
+    }
+
+    // Decode HTML entities
+    if (title) {
+      title = title
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/&#x27;/g, "'")
+        .replace(/&nbsp;/g, ' ')
+        .trim();
+    }
+
+    // Fallbacks if title is empty or generic
+    if (!title || title.toLowerCase() === 'facebook' || title.toLowerCase() === 'log in to facebook') {
+      const pathname = parsedUrl.pathname.replace(/\/$/, '');
+      const segments = pathname.split('/').filter(Boolean);
+      const lastSegment = segments[segments.length - 1];
+
+      if (parsedUrl.hostname.includes('facebook.com') || parsedUrl.hostname.includes('fb.watch')) {
+        const videoId = parsedUrl.searchParams.get('v') || (lastSegment && /^\d+$/.test(lastSegment) ? lastSegment : '');
+        title = videoId ? `Facebook Video #${videoId}` : `Facebook Video broadcast`;
+      } else if (lastSegment) {
+        const cleanSlug = decodeURIComponent(lastSegment)
+          .replace(/[-_]+/g, ' ')
+          .replace(/\.(html|php|asp|aspx)$/i, '')
+          .trim();
+        if (cleanSlug.length > 5) {
+          title = cleanSlug.charAt(0).toUpperCase() + cleanSlug.slice(1);
+        }
+      }
+    }
+
+    if (!title) {
+      title = `${parsedUrl.hostname} Publication`;
+    }
+
+    res.json({
+      success: true,
+      data: {
+        title,
+        publishedAt,
+        uploadedAt: publishedAt,
+      },
     });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });

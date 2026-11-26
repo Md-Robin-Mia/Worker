@@ -7,6 +7,7 @@ import {
   flagSubmission,
   revokeSubmission,
   unflagSubmission,
+  extractUrlMetadata,
 } from '../controllers/submissions.controller';
 import { authenticate, requireRole } from '../middleware/auth';
 import { validateBody } from '../middleware/validate';
@@ -25,6 +26,7 @@ router.post('/videos', authenticate, requireRole(UserRole.WORKER), validateBody(
 
 router.get('/news', authenticate, getNewsSubmissions);
 router.get('/videos', authenticate, getVideoSubmissions);
+router.get('/metadata', authenticate, extractUrlMetadata);
 
 router.put(
   '/:type/:id/flag',

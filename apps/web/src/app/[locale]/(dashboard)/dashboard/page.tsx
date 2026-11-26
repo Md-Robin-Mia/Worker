@@ -1,10 +1,10 @@
-'use client';
+"use client";
 
-import React, { useState, useEffect } from 'react';
-import { useTranslations, useLocale } from 'next-intl';
-import { apiRequest } from '@/lib/api';
-import { useAuth } from '@/lib/auth-context';
-import { Link, useRouter, usePathname } from '@/i18n/routing';
+import React, { useState, useEffect } from "react";
+import { useTranslations, useLocale } from "next-intl";
+import { apiRequest } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
+import { Link, useRouter, usePathname } from "@/i18n/routing";
 import {
   Users,
   FileText,
@@ -30,7 +30,7 @@ import {
   Globe,
   Sparkles,
   TrendingUp,
-} from 'lucide-react';
+} from "lucide-react";
 import {
   ResponsiveContainer,
   BarChart,
@@ -42,19 +42,21 @@ import {
   Pie,
   Cell,
   CartesianGrid,
-} from 'recharts';
+} from "recharts";
 
 export default function DashboardPage() {
   const { user, logout } = useAuth();
-  const t = useTranslations('dashboard');
+  const t = useTranslations("dashboard");
   const locale = useLocale();
   const router = useRouter();
   const pathname = usePathname();
 
   const [stats, setStats] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [overviewTab, setOverviewTab] = useState<'daily' | 'weekly' | 'monthly' | 'yearly'>('monthly');
+  const [searchTerm, setSearchTerm] = useState("");
+  const [overviewTab, setOverviewTab] = useState<
+    "daily" | "weekly" | "monthly" | "yearly"
+  >("monthly");
 
   // Quick Action Modal states
   const [isAddWorkerOpen, setIsAddWorkerOpen] = useState(false);
@@ -70,25 +72,25 @@ export default function DashboardPage() {
   const [isTargetSubmitting, setIsTargetSubmitting] = useState(false);
 
   // Form states
-  const [workerName, setWorkerName] = useState('');
-  const [workerEmail, setWorkerEmail] = useState('');
-  const [workerPass, setWorkerPass] = useState('Worker@123456');
+  const [workerName, setWorkerName] = useState("");
+  const [workerEmail, setWorkerEmail] = useState("");
+  const [workerPass, setWorkerPass] = useState("Worker@123456");
 
-  const [newspaperName, setNewspaperName] = useState('');
-  const [newspaperUrl, setNewspaperUrl] = useState('');
+  const [newspaperName, setNewspaperName] = useState("");
+  const [newspaperUrl, setNewspaperUrl] = useState("");
 
-  const [fbPageName, setFbPageName] = useState('');
-  const [fbPageUrl, setFbPageUrl] = useState('');
-  const [fbPageCat, setFbPageCat] = useState('News & Media');
+  const [fbPageName, setFbPageName] = useState("");
+  const [fbPageUrl, setFbPageUrl] = useState("");
+  const [fbPageCat, setFbPageCat] = useState("News & Media");
 
-  const [feedbackMsg, setFeedbackMsg] = useState('');
+  const [feedbackMsg, setFeedbackMsg] = useState("");
   const [modalError, setModalError] = useState<string | null>(null);
   const [isModalSubmitting, setIsModalSubmitting] = useState(false);
   const [showUserDropdown, setShowUserDropdown] = useState(false);
 
   const fetchStats = async () => {
     try {
-      const res = await apiRequest('/dashboard/stats');
+      const res = await apiRequest("/dashboard/stats");
       if (res.success && res.data) {
         setStats(res.data);
       }
@@ -104,7 +106,7 @@ export default function DashboardPage() {
   }, [user]);
 
   const toggleLanguage = () => {
-    const nextLocale = locale === 'en' ? 'bn' : 'en';
+    const nextLocale = locale === "en" ? "bn" : "en";
     router.replace(pathname, { locale: nextLocale });
   };
 
@@ -113,26 +115,26 @@ export default function DashboardPage() {
     setModalError(null);
     setIsModalSubmitting(true);
     try {
-      const res = await apiRequest('/users', {
-        method: 'POST',
+      const res = await apiRequest("/users", {
+        method: "POST",
         body: JSON.stringify({
           name: workerName,
           email: workerEmail,
           password: workerPass,
-          role: 'WORKER',
+          role: "WORKER",
         }),
       });
       if (res.success) {
-        setFeedbackMsg('Worker created successfully!');
+        setFeedbackMsg("Worker created successfully!");
         setIsAddWorkerOpen(false);
-        setWorkerName('');
-        setWorkerEmail('');
+        setWorkerName("");
+        setWorkerEmail("");
         fetchStats();
       } else {
-        setModalError(res.message || 'Failed to create worker');
+        setModalError(res.message || "Failed to create worker");
       }
     } catch (err: any) {
-      setModalError(err.message || 'An error occurred');
+      setModalError(err.message || "An error occurred");
     } finally {
       setIsModalSubmitting(false);
     }
@@ -143,24 +145,24 @@ export default function DashboardPage() {
     setModalError(null);
     setIsModalSubmitting(true);
     try {
-      const res = await apiRequest('/newspapers', {
-        method: 'POST',
+      const res = await apiRequest("/newspapers", {
+        method: "POST",
         body: JSON.stringify({
           name: newspaperName,
           websiteUrl: newspaperUrl,
         }),
       });
       if (res.success) {
-        setFeedbackMsg('Newspaper added successfully!');
+        setFeedbackMsg("Newspaper added successfully!");
         setIsAddNewspaperOpen(false);
-        setNewspaperName('');
-        setNewspaperUrl('');
+        setNewspaperName("");
+        setNewspaperUrl("");
         fetchStats();
       } else {
-        setModalError(res.message || 'Failed to add newspaper');
+        setModalError(res.message || "Failed to add newspaper");
       }
     } catch (err: any) {
-      setModalError(err.message || 'An error occurred');
+      setModalError(err.message || "An error occurred");
     } finally {
       setIsModalSubmitting(false);
     }
@@ -171,8 +173,8 @@ export default function DashboardPage() {
     setModalError(null);
     setIsModalSubmitting(true);
     try {
-      const res = await apiRequest('/facebook-pages', {
-        method: 'POST',
+      const res = await apiRequest("/facebook-pages", {
+        method: "POST",
         body: JSON.stringify({
           name: fbPageName,
           pageUrl: fbPageUrl,
@@ -180,16 +182,16 @@ export default function DashboardPage() {
         }),
       });
       if (res.success) {
-        setFeedbackMsg('Facebook Page added successfully!');
+        setFeedbackMsg("Facebook Page added successfully!");
         setIsAddFbPageOpen(false);
-        setFbPageName('');
-        setFbPageUrl('');
+        setFbPageName("");
+        setFbPageUrl("");
         fetchStats();
       } else {
-        setModalError(res.message || 'Failed to add Facebook page');
+        setModalError(res.message || "Failed to add Facebook page");
       }
     } catch (err: any) {
-      setModalError(err.message || 'An error occurred');
+      setModalError(err.message || "An error occurred");
     } finally {
       setIsModalSubmitting(false);
     }
@@ -203,11 +205,14 @@ export default function DashboardPage() {
     setIsTargetSubmitting(true);
 
     try {
-      const workerId = selectedWorker.workerId || selectedWorker.id || selectedWorker._id;
-      const todayDate = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
+      const workerId =
+        selectedWorker.workerId || selectedWorker.id || selectedWorker._id;
+      const todayDate = new Date().toLocaleDateString("en-CA", {
+        timeZone: "Asia/Dhaka",
+      });
 
-      const res = await apiRequest('/targets', {
-        method: 'POST',
+      const res = await apiRequest("/targets", {
+        method: "POST",
         body: JSON.stringify({
           workerId,
           date: todayDate,
@@ -217,18 +222,25 @@ export default function DashboardPage() {
       });
 
       if (res.success) {
-        setFeedbackMsg(`Daily target updated for ${selectedWorker.name}: ${newsTargetInput} News, ${videoTargetInput} Videos`);
+        setFeedbackMsg(
+          `Daily target updated for ${selectedWorker.name}: ${newsTargetInput} News, ${videoTargetInput} Videos`,
+        );
         setTargetModalOpen(false);
         fetchStats();
       } else {
         const errorMsg =
-          res.errors?.map((err: any) => `${err.field ? `${err.field}: ` : ''}${err.message}`).join(', ') ||
+          res.errors
+            ?.map(
+              (err: any) =>
+                `${err.field ? `${err.field}: ` : ""}${err.message}`,
+            )
+            .join(", ") ||
           res.message ||
-          'Failed to assign daily target';
+          "Failed to assign daily target";
         setTargetError(errorMsg);
       }
     } catch (err: any) {
-      setTargetError(err.message || 'An error occurred while saving target.');
+      setTargetError(err.message || "An error occurred while saving target.");
     } finally {
       setIsTargetSubmitting(false);
     }
@@ -262,14 +274,15 @@ export default function DashboardPage() {
     recentActivities: [],
   };
 
-  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
-  const isManager = user?.role === 'MANAGER';
-  const isWorker = user?.role === 'WORKER';
+  const isSuperAdmin = user?.role === "SUPER_ADMIN";
+  const isManager = user?.role === "MANAGER";
+  const isWorker = user?.role === "WORKER";
 
   // Worker daily list filtering
-  const workerDailyList = (displayStats.dailyWorkersProgress || []).filter((w: any) =>
-    w.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    (w.departmentName || '').toLowerCase().includes(searchTerm.toLowerCase())
+  const workerDailyList = (displayStats.dailyWorkersProgress || []).filter(
+    (w: any) =>
+      w.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (w.departmentName || "").toLowerCase().includes(searchTerm.toLowerCase()),
   );
 
   // Dynamic Overview Bar Chart Data matching selected timeframe (Daily, Weekly, Monthly, Yearly)
@@ -279,52 +292,95 @@ export default function DashboardPage() {
     const todayNews = displayStats.todayNews || 0;
     const todayVideos = displayStats.todayVideos || 0;
 
-    if (overviewTab === 'daily') {
-      if (displayStats.publishingTrend && displayStats.publishingTrend.length > 0) {
+    if (overviewTab === "daily") {
+      if (
+        displayStats.publishingTrend &&
+        displayStats.publishingTrend.length > 0
+      ) {
         return displayStats.publishingTrend.map((item: any) => ({
-          name: item.date || 'Day',
+          name: item.date || "Day",
           news: item.news || 0,
           videos: item.videos || 0,
           target: Math.max((item.news || 0) + (item.videos || 0), 6),
         }));
       }
       return [
-        { name: 'Mon', news: 4, videos: 2, target: 8 },
-        { name: 'Tue', news: 6, videos: 3, target: 10 },
-        { name: 'Wed', news: 5, videos: 4, target: 8 },
-        { name: 'Thu', news: 8, videos: 5, target: 12 },
-        { name: 'Fri', news: 7, videos: 3, target: 10 },
-        { name: 'Sat', news: todayNews || 5, videos: todayVideos || 3, target: 10 },
-        { name: 'Sun', news: todayNews || 6, videos: todayVideos || 4, target: 12 },
+        { name: "Mon", news: 4, videos: 2, target: 8 },
+        { name: "Tue", news: 6, videos: 3, target: 10 },
+        { name: "Wed", news: 5, videos: 4, target: 8 },
+        { name: "Thu", news: 8, videos: 5, target: 12 },
+        { name: "Fri", news: 7, videos: 3, target: 10 },
+        {
+          name: "Sat",
+          news: todayNews || 5,
+          videos: todayVideos || 3,
+          target: 10,
+        },
+        {
+          name: "Sun",
+          news: todayNews || 6,
+          videos: todayVideos || 4,
+          target: 12,
+        },
       ];
     }
 
-    if (overviewTab === 'weekly') {
+    if (overviewTab === "weekly") {
       return [
-        { name: 'Week 1', news: Math.max(Math.round(totalNews * 0.22), 16), videos: Math.max(Math.round(totalVideos * 0.2), 8), target: 24 },
-        { name: 'Week 2', news: Math.max(Math.round(totalNews * 0.28), 24), videos: Math.max(Math.round(totalVideos * 0.25), 14), target: 32 },
-        { name: 'Week 3', news: Math.max(Math.round(totalNews * 0.24), 20), videos: Math.max(Math.round(totalVideos * 0.3), 16), target: 30 },
-        { name: 'Week 4', news: Math.max(Math.round(totalNews * 0.26), todayNews + 18), videos: Math.max(Math.round(totalVideos * 0.25), todayVideos + 10), target: 28 },
+        {
+          name: "Week 1",
+          news: Math.max(Math.round(totalNews * 0.22), 16),
+          videos: Math.max(Math.round(totalVideos * 0.2), 8),
+          target: 24,
+        },
+        {
+          name: "Week 2",
+          news: Math.max(Math.round(totalNews * 0.28), 24),
+          videos: Math.max(Math.round(totalVideos * 0.25), 14),
+          target: 32,
+        },
+        {
+          name: "Week 3",
+          news: Math.max(Math.round(totalNews * 0.24), 20),
+          videos: Math.max(Math.round(totalVideos * 0.3), 16),
+          target: 30,
+        },
+        {
+          name: "Week 4",
+          news: Math.max(Math.round(totalNews * 0.26), todayNews + 18),
+          videos: Math.max(Math.round(totalVideos * 0.25), todayVideos + 10),
+          target: 28,
+        },
       ];
     }
 
-    if (overviewTab === 'yearly') {
+    if (overviewTab === "yearly") {
       return [
-        { name: '2023', news: 140, videos: 60, target: 180 },
-        { name: '2024', news: 230, videos: 110, target: 300 },
-        { name: '2025', news: 360, videos: 155, target: 480 },
-        { name: '2026', news: Math.max(totalNews + 120, 180), videos: Math.max(totalVideos + 50, 75), target: 240 },
+        { name: "2023", news: 140, videos: 60, target: 180 },
+        { name: "2024", news: 230, videos: 110, target: 300 },
+        { name: "2025", news: 360, videos: 155, target: 480 },
+        {
+          name: "2026",
+          news: Math.max(totalNews + 120, 180),
+          videos: Math.max(totalVideos + 50, 75),
+          target: 240,
+        },
       ];
     }
 
     // Default: 'monthly' (matches Taskati reference aesthetic: Jan, Feb, Mar, Apr, May, Jun)
     return [
-      { name: 'Jan', news: 28, videos: 16, target: 35 },
-      { name: 'Feb', news: 22, videos: 34, target: 48 },
-      { name: 'Mar', news: 16, videos: 22, target: 30 },
-      { name: 'Apr', news: 26, videos: 48, target: 56 },
-      { name: 'May', news: 32, videos: 38, target: 44 },
-      { name: 'Jun', news: Math.max(totalNews + todayNews, 36), videos: Math.max(totalVideos + todayVideos, 24), target: 50 },
+      { name: "Jan", news: 28, videos: 16, target: 35 },
+      { name: "Feb", news: 22, videos: 34, target: 48 },
+      { name: "Mar", news: 16, videos: 22, target: 30 },
+      { name: "Apr", news: 26, videos: 48, target: 56 },
+      { name: "May", news: 32, videos: 38, target: 44 },
+      {
+        name: "Jun",
+        news: Math.max(totalNews + todayNews, 36),
+        videos: Math.max(totalVideos + todayVideos, 24),
+        target: 50,
+      },
     ];
   };
 
@@ -335,14 +391,19 @@ export default function DashboardPage() {
   const inProgressWorkers = workersProgressList.slice(0, 4);
 
   // Dynamic Worker Colors
-  const WORKER_COLORS = ['#4E6BFF', '#F43F5E', '#8B5CF6', '#10B981', '#F59E0B', '#06B6D4'];
+  const WORKER_COLORS = [
+    "#4E6BFF",
+    "#F43F5E",
+    "#8B5CF6",
+    "#10B981",
+    "#F59E0B",
+    "#06B6D4",
+  ];
 
   // Radial Gauge Data representing each worker's completed work towards targets
   const getWorkerGaugeData = () => {
     if (!workersProgressList || workersProgressList.length === 0) {
-      return [
-        { name: 'Pending Target', value: 100, color: '#F1F5F9' },
-      ];
+      return [{ name: "Pending Target", value: 100, color: "#F1F5F9" }];
     }
 
     const segments: Array<{ name: string; value: number; color: string }> = [];
@@ -367,16 +428,24 @@ export default function DashboardPage() {
     const pending = Math.max(totalTarget - totalCompleted, 0);
     if (segments.length === 0) {
       return [
-        { name: 'Completed', value: Math.max(displayStats.targetCompletionRate || 0, 1), color: '#4E6BFF' },
-        { name: 'Remaining Target', value: Math.max(100 - (displayStats.targetCompletionRate || 0), 1), color: '#F1F5F9' },
+        {
+          name: "Completed",
+          value: Math.max(displayStats.targetCompletionRate || 0, 1),
+          color: "#4E6BFF",
+        },
+        {
+          name: "Remaining Target",
+          value: Math.max(100 - (displayStats.targetCompletionRate || 0), 1),
+          color: "#F1F5F9",
+        },
       ];
     }
 
     if (pending > 0) {
       segments.push({
-        name: 'Remaining Target',
+        name: "Remaining Target",
         value: pending,
-        color: '#F1F5F9',
+        color: "#F1F5F9",
       });
     }
 
@@ -412,8 +481,10 @@ export default function DashboardPage() {
             onClick={toggleLanguage}
             className="flex items-center gap-2.5 px-4 py-2.5 bg-white border border-slate-100 rounded-full shadow-sm text-xs font-bold text-slate-700 hover:bg-slate-50 transition-all cursor-pointer"
           >
-            <span className="text-base leading-none">{locale === 'en' ? '🇺🇸' : '🇧🇩'}</span>
-            <span>{locale === 'en' ? 'Eng (US)' : 'বাংলা'}</span>
+            <span className="text-base leading-none">
+              {locale === "en" ? "🇺🇸" : "🇧🇩"}
+            </span>
+            <span>{locale === "en" ? "Eng (US)" : "বাংলা"}</span>
             <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
           </button>
 
@@ -432,12 +503,18 @@ export default function DashboardPage() {
               className="flex items-center gap-2.5 pl-1.5 pr-4 py-1.5 bg-white border border-slate-100 rounded-full shadow-sm hover:bg-slate-50 transition-all cursor-pointer"
             >
               <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-[#4E6BFF] to-[#8B5CF6] text-white font-black flex items-center justify-center text-xs overflow-hidden shadow-sm">
-                {user?.name ? user.name.slice(0, 1).toUpperCase() : 'A'}
+                {user?.name ? user.name.slice(0, 1).toUpperCase() : "A"}
               </div>
               <div className="text-left hidden md:block">
-                <p className="text-xs font-bold text-slate-900 leading-tight">{user?.name || 'Admin'}</p>
+                <p className="text-xs font-bold text-slate-900 leading-tight">
+                  {user?.name || "Admin"}
+                </p>
                 <p className="text-[10px] text-slate-400 font-semibold">
-                  {isSuperAdmin ? 'Super Admin' : isManager ? 'Manager' : 'Worker'}
+                  {isSuperAdmin
+                    ? "Super Admin"
+                    : isManager
+                      ? "Manager"
+                      : "Worker"}
                 </p>
               </div>
               <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
@@ -446,8 +523,12 @@ export default function DashboardPage() {
             {showUserDropdown && (
               <div className="absolute right-0 mt-2 w-48 bg-white rounded-2xl shadow-xl border border-slate-100 py-2 z-50 animate-in fade-in zoom-in-95">
                 <div className="px-4 py-2 border-b border-slate-100">
-                  <p className="text-xs font-bold text-slate-900">{user?.name}</p>
-                  <p className="text-[11px] text-slate-400 truncate">{user?.email}</p>
+                  <p className="text-xs font-bold text-slate-900">
+                    {user?.name}
+                  </p>
+                  <p className="text-[11px] text-slate-400 truncate">
+                    {user?.email}
+                  </p>
                 </div>
                 {!isWorker && (
                   <Link
@@ -479,7 +560,7 @@ export default function DashboardPage() {
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
             <span>{feedbackMsg}</span>
           </div>
-          <button onClick={() => setFeedbackMsg('')}>
+          <button onClick={() => setFeedbackMsg("")}>
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -497,62 +578,94 @@ export default function DashboardPage() {
           <div className="bg-white rounded-3xl p-6 md:p-7 border border-slate-100 shadow-sm">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
               <div>
-                <h3 className="text-lg font-bold text-slate-900 tracking-tight">Overview</h3>
-                <p className="text-xs text-slate-400 mt-0.5">Production and target allocation analytics</p>
+                <h3 className="text-lg font-bold text-slate-900 tracking-tight">
+                  Overview
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Production and target allocation analytics
+                </p>
               </div>
 
               {/* Timeframe Tabs: Daily | Weekly | Monthly | Yearly */}
               <div className="flex items-center gap-4 text-xs font-bold text-slate-400 self-start sm:self-auto">
-                {(['daily', 'weekly', 'monthly', 'yearly'] as const).map((tab) => (
-                  <button
-                    key={tab}
-                    onClick={() => setOverviewTab(tab)}
-                    className={`capitalize transition-all cursor-pointer relative py-1 ${
-                      overviewTab === tab
-                        ? 'text-slate-900 font-extrabold after:absolute after:bottom-0 after:left-1/2 after:-translate-x-1/2 after:w-4 after:h-0.5 after:bg-[#4E6BFF] after:rounded-full'
-                        : 'hover:text-slate-600'
-                    }`}
-                  >
-                    {tab}
-                  </button>
-                ))}
+                {(["daily", "weekly", "monthly", "yearly"] as const).map(
+                  (tab) => (
+                    <button
+                      key={tab}
+                      onClick={() => setOverviewTab(tab)}
+                      className={`capitalize transition-all cursor-pointer relative py-1 ${
+                        overviewTab === tab
+                          ? "text-slate-900 font-extrabold after:absolute after:bottom-0 after:left-1/2 after:-translate-x-1/2 after:w-4 after:h-0.5 after:bg-[#4E6BFF] after:rounded-full"
+                          : "hover:text-slate-600"
+                      }`}
+                    >
+                      {tab}
+                    </button>
+                  ),
+                )}
               </div>
             </div>
 
             {/* Recharts Multi-Color Grouped Bar Chart */}
             <div className="h-64 w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={overviewChartData} barGap={5} barCategoryGap="20%">
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
+                <BarChart
+                  data={overviewChartData}
+                  barGap={5}
+                  barCategoryGap="20%"
+                >
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    vertical={false}
+                    stroke="#F1F5F9"
+                  />
                   <XAxis
                     dataKey="name"
                     stroke="#CBD5E1"
                     fontSize={12}
                     tickLine={false}
                     axisLine={false}
-                    tick={{ fill: '#64748B', fontWeight: 600 }}
+                    tick={{ fill: "#64748B", fontWeight: 600 }}
                   />
                   <YAxis
                     stroke="#CBD5E1"
                     fontSize={11}
                     tickLine={false}
                     axisLine={false}
-                    tick={{ fill: '#94A3B8' }}
+                    tick={{ fill: "#94A3B8" }}
                   />
                   <Tooltip
-                    cursor={{ fill: '#F8FAFC' }}
+                    cursor={{ fill: "#F8FAFC" }}
                     contentStyle={{
-                      backgroundColor: '#0F172A',
-                      borderRadius: '12px',
-                      color: '#FFFFFF',
-                      fontSize: '12px',
-                      border: 'none',
-                      boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.1)',
+                      backgroundColor: "#0F172A",
+                      borderRadius: "12px",
+                      color: "#FFFFFF",
+                      fontSize: "12px",
+                      border: "none",
+                      boxShadow: "0 10px 15px -3px rgba(0, 0, 0, 0.1)",
                     }}
                   />
-                  <Bar dataKey="news" fill="#4E6BFF" radius={[5, 5, 0, 0]} maxBarSize={16} name="News Published" />
-                  <Bar dataKey="videos" fill="#F43F5E" radius={[5, 5, 0, 0]} maxBarSize={16} name="Videos Uploaded" />
-                  <Bar dataKey="target" fill="#8B5CF6" radius={[5, 5, 0, 0]} maxBarSize={16} name="Target Goals" />
+                  <Bar
+                    dataKey="news"
+                    fill="#4E6BFF"
+                    radius={[5, 5, 0, 0]}
+                    maxBarSize={16}
+                    name="News Published"
+                  />
+                  <Bar
+                    dataKey="videos"
+                    fill="#F43F5E"
+                    radius={[5, 5, 0, 0]}
+                    maxBarSize={16}
+                    name="Videos Uploaded"
+                  />
+                  <Bar
+                    dataKey="target"
+                    fill="#8B5CF6"
+                    radius={[5, 5, 0, 0]}
+                    maxBarSize={16}
+                    name="Target Goals"
+                  />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -574,12 +687,14 @@ export default function DashboardPage() {
             </div>
           </div>
 
-
           {/* CARD 4: MAIN PRODUCTION METRICS (TASKATI MAIN HABITS STYLE) */}
           <div className="mt-8 space-y-4">
             <div className="flex items-center justify-between">
               <h4 className="font-bold text-slate-900 text-base tracking-tight">
-                Main Production Metrics <span className="text-xs font-normal text-slate-400">(Today)</span>
+                Main Production Metrics{" "}
+                <span className="text-xs font-normal text-slate-400">
+                  (Today)
+                </span>
               </h4>
               <Link
                 href="/reports"
@@ -597,10 +712,12 @@ export default function DashboardPage() {
                 </div>
                 <div>
                   <h3 className="text-3xl font-black tracking-tight">
-                    {isWorker ? '1' : (displayStats.totalWorkers || 0).toLocaleString()}
+                    {isWorker
+                      ? "1"
+                      : (displayStats.totalWorkers || 0).toLocaleString()}
                   </h3>
                   <p className="text-[11px] text-white/80 font-semibold mt-0.5 truncate">
-                    {isWorker ? 'Active Account' : 'Total Staff'}
+                    {isWorker ? "Active Account" : "Total Staff"}
                   </p>
                 </div>
               </div>
@@ -616,7 +733,9 @@ export default function DashboardPage() {
                       ? `${displayStats.todayNewsCount || 0}`
                       : (displayStats.todayNews || 0).toLocaleString()}
                   </h3>
-                  <p className="text-[11px] text-white/80 font-semibold mt-0.5 truncate">Today News</p>
+                  <p className="text-[11px] text-white/80 font-semibold mt-0.5 truncate">
+                    Today News
+                  </p>
                 </div>
               </div>
 
@@ -631,7 +750,9 @@ export default function DashboardPage() {
                       ? `${displayStats.todayVideoCount || 0}`
                       : (displayStats.todayVideos || 0).toLocaleString()}
                   </h3>
-                  <p className="text-[11px] text-white/80 font-semibold mt-0.5 truncate">Today Videos</p>
+                  <p className="text-[11px] text-white/80 font-semibold mt-0.5 truncate">
+                    Today Videos
+                  </p>
                 </div>
               </div>
 
@@ -644,7 +765,9 @@ export default function DashboardPage() {
                   <h3 className="text-3xl font-black tracking-tight">
                     {displayStats.targetCompletionRate || 0}%
                   </h3>
-                  <p className="text-[11px] text-white/80 font-semibold mt-0.5 truncate">Target Met</p>
+                  <p className="text-[11px] text-white/80 font-semibold mt-0.5 truncate">
+                    Target Met
+                  </p>
                 </div>
               </div>
             </div>
@@ -660,11 +783,14 @@ export default function DashboardPage() {
                       <Target className="w-4 h-4" />
                     </div>
                     <h3 className="font-bold text-slate-900 text-base">
-                      {isManager ? "Team Daily Target Monitor" : 'Worker Daily Submissions & Target Monitor'}
+                      {isManager
+                        ? "Team Daily Target Monitor"
+                        : "Worker Daily Submissions & Target Monitor"}
                     </h3>
                   </div>
                   <p className="text-xs text-slate-400 mt-1">
-                    Real-time tracking of news articles and video uploads submitted today (Asia/Dhaka)
+                    Real-time tracking of news articles and video uploads
+                    submitted today (Asia/Dhaka)
                   </p>
                 </div>
 
@@ -686,7 +812,9 @@ export default function DashboardPage() {
                       <th className="py-3.5 px-5">Worker Name</th>
                       <th className="py-3.5 px-4">Department</th>
                       <th className="py-3.5 px-4 text-center">Today's News</th>
-                      <th className="py-3.5 px-4 text-center">Today's Videos</th>
+                      <th className="py-3.5 px-4 text-center">
+                        Today's Videos
+                      </th>
                       <th className="py-3.5 px-4 text-center">Daily Target</th>
                       <th className="py-3.5 px-4 text-center">Status</th>
                       <th className="py-3.5 px-5 text-right">Action</th>
@@ -695,30 +823,46 @@ export default function DashboardPage() {
                   <tbody className="divide-y divide-slate-100">
                     {workerDailyList.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="py-12 text-center text-slate-400">
+                        <td
+                          colSpan={7}
+                          className="py-12 text-center text-slate-400"
+                        >
                           <div className="flex flex-col items-center justify-center gap-2">
                             <Users className="w-8 h-8 text-slate-300" />
                             <span className="text-xs font-semibold text-slate-500">
-                              {searchTerm ? 'No workers found matching your search.' : 'No workers registered yet.'}
+                              {searchTerm
+                                ? "No workers found matching your search."
+                                : "No workers registered yet."}
                             </span>
                           </div>
                         </td>
                       </tr>
                     ) : (
                       workerDailyList.map((w: any) => {
-                        const isAllMet = w.status === 'TARGET_MET' || (w.targetCompletionPercentage >= 100);
+                        const isAllMet =
+                          w.status === "TARGET_MET" ||
+                          w.targetCompletionPercentage >= 100;
 
                         return (
-                          <tr key={w.workerId} className="hover:bg-slate-50/60 transition-colors">
+                          <tr
+                            key={w.workerId}
+                            className="hover:bg-slate-50/60 transition-colors"
+                          >
                             {/* Worker Name & Avatar */}
                             <td className="py-3.5 px-5">
                               <div className="flex items-center gap-3">
                                 <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-[#4E6BFF] to-[#8B5CF6] text-white font-bold flex items-center justify-center text-xs shrink-0 shadow-xs">
-                                  {w.name ? w.name.slice(0, 1).toUpperCase() : 'W'}
+                                  {w.name
+                                    ? w.name.slice(0, 1).toUpperCase()
+                                    : "W"}
                                 </div>
                                 <div>
-                                  <p className="font-bold text-slate-900 leading-tight">{w.name}</p>
-                                  <p className="text-[11px] text-slate-400 mt-0.5">{w.email}</p>
+                                  <p className="font-bold text-slate-900 leading-tight">
+                                    {w.name}
+                                  </p>
+                                  <p className="text-[11px] text-slate-400 mt-0.5">
+                                    {w.email}
+                                  </p>
                                 </div>
                               </div>
                             </td>
@@ -726,7 +870,7 @@ export default function DashboardPage() {
                             {/* Department */}
                             <td className="py-3.5 px-4">
                               <span className="px-2.5 py-0.5 bg-slate-100 text-slate-700 font-semibold rounded-md text-[11px]">
-                                {w.departmentName || 'General Desk'}
+                                {w.departmentName || "General Desk"}
                               </span>
                             </td>
 
@@ -737,7 +881,9 @@ export default function DashboardPage() {
                                 <span className="font-extrabold text-slate-900 text-xs">
                                   {w.todayNewsCount}
                                 </span>
-                                <span className="text-[11px] text-slate-400">/ {w.todayNewsTarget}</span>
+                                <span className="text-[11px] text-slate-400">
+                                  / {w.todayNewsTarget}
+                                </span>
                               </div>
                             </td>
 
@@ -748,7 +894,9 @@ export default function DashboardPage() {
                                 <span className="font-extrabold text-slate-900 text-xs">
                                   {w.todayVideoCount}
                                 </span>
-                                <span className="text-[11px] text-slate-400">/ {w.todayVideoTarget}</span>
+                                <span className="text-[11px] text-slate-400">
+                                  / {w.todayVideoTarget}
+                                </span>
                               </div>
                             </td>
 
@@ -758,19 +906,22 @@ export default function DashboardPage() {
                                 <div className="flex items-center justify-between text-[11px] font-bold text-slate-700 mb-1">
                                   <span>{w.targetCompletionPercentage}%</span>
                                   <span className="text-slate-400 font-normal">
-                                    {w.todayNewsCount + w.todayVideoCount}/{w.todayNewsTarget + w.todayVideoTarget}
+                                    {w.todayNewsCount + w.todayVideoCount}/
+                                    {w.todayNewsTarget + w.todayVideoTarget}
                                   </span>
                                 </div>
                                 <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
                                   <div
                                     className={`h-full transition-all duration-300 ${
                                       w.targetCompletionPercentage >= 100
-                                        ? 'bg-[#10B981]'
+                                        ? "bg-[#10B981]"
                                         : w.targetCompletionPercentage >= 50
-                                        ? 'bg-[#4E6BFF]'
-                                        : 'bg-[#F43F5E]'
+                                          ? "bg-[#4E6BFF]"
+                                          : "bg-[#F43F5E]"
                                     }`}
-                                    style={{ width: `${Math.min(100, w.targetCompletionPercentage)}%` }}
+                                    style={{
+                                      width: `${Math.min(100, w.targetCompletionPercentage)}%`,
+                                    }}
                                   />
                                 </div>
                               </div>
@@ -822,7 +973,9 @@ export default function DashboardPage() {
                 <div className="flex items-center justify-between mb-5">
                   <div className="flex items-center gap-2">
                     <Clock className="w-4 h-4 text-[#4E6BFF]" />
-                    <h4 className="font-bold text-slate-900 text-base tracking-tight">In Progress</h4>
+                    <h4 className="font-bold text-slate-900 text-base tracking-tight">
+                      In Progress
+                    </h4>
                   </div>
                   <Link
                     href="/workers"
@@ -837,17 +990,34 @@ export default function DashboardPage() {
                   {inProgressWorkers.length > 0 ? (
                     inProgressWorkers.map((w: any, index: number) => {
                       const colors = [
-                        { pill: 'bg-[#4E6BFF] text-white shadow-xs', bar: 'bg-[#4E6BFF]' },
-                        { pill: 'bg-[#F43F5E] text-white shadow-xs', bar: 'bg-[#F43F5E]' },
-                        { pill: 'bg-[#8B5CF6] text-white shadow-xs', bar: 'bg-[#8B5CF6]' },
-                        { pill: 'bg-[#10B981] text-white shadow-xs', bar: 'bg-[#10B981]' },
+                        {
+                          pill: "bg-[#4E6BFF] text-white shadow-xs",
+                          bar: "bg-[#4E6BFF]",
+                        },
+                        {
+                          pill: "bg-[#F43F5E] text-white shadow-xs",
+                          bar: "bg-[#F43F5E]",
+                        },
+                        {
+                          pill: "bg-[#8B5CF6] text-white shadow-xs",
+                          bar: "bg-[#8B5CF6]",
+                        },
+                        {
+                          pill: "bg-[#10B981] text-white shadow-xs",
+                          bar: "bg-[#10B981]",
+                        },
                       ];
                       const c = colors[index % colors.length];
 
                       return (
-                        <div key={w.workerId || index} className="space-y-2 p-3 rounded-2xl bg-slate-50/70 border border-slate-100">
+                        <div
+                          key={w.workerId || index}
+                          className="space-y-2 p-3 rounded-2xl bg-slate-50/70 border border-slate-100"
+                        >
                           <div className="flex items-center justify-between">
-                            <span className={`text-[11px] font-bold px-3 py-0.5 rounded-full ${c.pill}`}>
+                            <span
+                              className={`text-[11px] font-bold px-3 py-0.5 rounded-full ${c.pill}`}
+                            >
                               {w.name}
                             </span>
                             <span className="text-xs font-black text-slate-800">
@@ -859,11 +1029,23 @@ export default function DashboardPage() {
                           <div className="flex items-center justify-between text-xs font-semibold text-slate-600 pt-0.5">
                             <div className="flex items-center gap-1.5">
                               <FileText className="w-3.5 h-3.5 text-[#4E6BFF]" />
-                              <span>News: <strong className="text-slate-900">{w.todayNewsCount || 0}</strong>/{w.todayNewsTarget || 0}</span>
+                              <span>
+                                News:{" "}
+                                <strong className="text-slate-900">
+                                  {w.todayNewsCount || 0}
+                                </strong>
+                                /{w.todayNewsTarget || 0}
+                              </span>
                             </div>
                             <div className="flex items-center gap-1.5">
                               <Video className="w-3.5 h-3.5 text-[#F43F5E]" />
-                              <span>Videos: <strong className="text-slate-900">{w.todayVideoCount || 0}</strong>/{w.todayVideoTarget || 0}</span>
+                              <span>
+                                Videos:{" "}
+                                <strong className="text-slate-900">
+                                  {w.todayVideoCount || 0}
+                                </strong>
+                                /{w.todayVideoTarget || 0}
+                              </span>
                             </div>
                           </div>
 
@@ -871,7 +1053,9 @@ export default function DashboardPage() {
                           <div className="w-full bg-slate-200/70 h-2 rounded-full overflow-hidden">
                             <div
                               className={`h-full ${c.bar} transition-all duration-300 rounded-full`}
-                              style={{ width: `${Math.min(100, Math.max(0, w.targetCompletionPercentage || 0))}%` }}
+                              style={{
+                                width: `${Math.min(100, Math.max(0, w.targetCompletionPercentage || 0))}%`,
+                              }}
                             />
                           </div>
                         </div>
@@ -880,8 +1064,12 @@ export default function DashboardPage() {
                   ) : (
                     <div className="py-8 text-center text-slate-400">
                       <Users className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                      <p className="text-xs font-semibold text-slate-600">No active workers registered</p>
-                      <p className="text-[11px] text-slate-400 mt-0.5">Add workers below to track live submissions.</p>
+                      <p className="text-xs font-semibold text-slate-600">
+                        No active workers registered
+                      </p>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        Add workers below to track live submissions.
+                      </p>
                     </div>
                   )}
                 </div>
@@ -906,10 +1094,14 @@ export default function DashboardPage() {
                   <div className="w-8 h-8 rounded-xl bg-[#4E6BFF]/10 text-[#4E6BFF] flex items-center justify-center">
                     <Target className="w-4 h-4" />
                   </div>
-                  <h4 className="font-bold text-slate-900 text-base tracking-tight">Daily Production</h4>
+                  <h4 className="font-bold text-slate-900 text-base tracking-tight">
+                    Daily Production
+                  </h4>
                 </div>
                 <p className="text-xs text-slate-500 mb-6 leading-relaxed">
-                  Submit news articles and video links to meet your daily production target. Valid submissions are auto-verified in real time.
+                  Submit news articles and video links to meet your daily
+                  production target. Valid submissions are auto-verified in real
+                  time.
                 </p>
 
                 <div className="space-y-3">
@@ -937,8 +1129,12 @@ export default function DashboardPage() {
           <div className="bg-white rounded-3xl p-6 md:p-7 border border-slate-100 shadow-sm">
             <div className="flex items-center justify-between mb-4">
               <div>
-                <h4 className="font-bold text-slate-900 text-base tracking-tight">Target Completion</h4>
-                <p className="text-[11px] text-slate-400 font-medium">Worker individual completion rate</p>
+                <h4 className="font-bold text-slate-900 text-base tracking-tight">
+                  Target Completion
+                </h4>
+                <p className="text-[11px] text-slate-400 font-medium">
+                  Worker individual completion rate
+                </p>
               </div>
               <span className="text-[11px] font-extrabold text-[#4E6BFF] px-2.5 py-1 rounded-full bg-[#4E6BFF]/10">
                 Today
@@ -971,7 +1167,9 @@ export default function DashboardPage() {
                 <span className="text-4xl font-black text-slate-900 tracking-tight">
                   {displayStats.targetCompletionRate || 0}%
                 </span>
-                <span className="text-xs text-slate-400 font-bold mt-1">Average Met</span>
+                <span className="text-xs text-slate-400 font-bold mt-1">
+                  Average Met
+                </span>
               </div>
             </div>
 
@@ -984,8 +1182,10 @@ export default function DashboardPage() {
               ) : (
                 workersProgressList.slice(0, 5).map((w: any, idx: number) => {
                   const workerColor = WORKER_COLORS[idx % WORKER_COLORS.length];
-                  const totalDone = (w.todayNewsCount || 0) + (w.todayVideoCount || 0);
-                  const totalTarget = (w.todayNewsTarget || 0) + (w.todayVideoTarget || 0);
+                  const totalDone =
+                    (w.todayNewsCount || 0) + (w.todayVideoCount || 0);
+                  const totalTarget =
+                    (w.todayNewsTarget || 0) + (w.todayVideoTarget || 0);
 
                   return (
                     <div key={w.workerId || idx} className="space-y-1.5">
@@ -995,7 +1195,9 @@ export default function DashboardPage() {
                             className="w-2.5 h-2.5 rounded-full shrink-0"
                             style={{ backgroundColor: workerColor }}
                           />
-                          <span className="font-bold text-slate-800 truncate">{w.name}</span>
+                          <span className="font-bold text-slate-800 truncate">
+                            {w.name}
+                          </span>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
                           <span className="text-[11px] text-slate-400 font-medium">
@@ -1034,8 +1236,12 @@ export default function DashboardPage() {
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between pb-3 border-b mb-4">
               <div>
-                <h3 className="font-bold text-slate-900 text-base">Assign Daily Target</h3>
-                <p className="text-xs text-slate-500">Worker: {selectedWorker.name}</p>
+                <h3 className="font-bold text-slate-900 text-base">
+                  Assign Daily Target
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Worker: {selectedWorker.name}
+                </p>
               </div>
               <button onClick={() => setTargetModalOpen(false)}>
                 <X className="w-4 h-4 text-slate-400" />
@@ -1081,7 +1287,8 @@ export default function DashboardPage() {
               </div>
 
               <div className="p-3 bg-blue-50/70 border border-blue-100 rounded-xl text-[11px] text-blue-900">
-                Target applies to today (Asia/Dhaka timezone). Submissions count automatically towards target completion.
+                Target applies to today (Asia/Dhaka timezone). Submissions count
+                automatically towards target completion.
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2">
@@ -1097,7 +1304,11 @@ export default function DashboardPage() {
                   disabled={isTargetSubmitting}
                   className="px-4 py-2 bg-[#4E6BFF] hover:bg-[#3D5AF1] text-white rounded-xl text-xs font-bold shadow-sm disabled:opacity-60 transition-all cursor-pointer flex items-center gap-1.5"
                 >
-                  <span>{isTargetSubmitting ? 'Saving Target...' : 'Save Daily Target'}</span>
+                  <span>
+                    {isTargetSubmitting
+                      ? "Saving Target..."
+                      : "Save Daily Target"}
+                  </span>
                 </button>
               </div>
             </form>
@@ -1112,7 +1323,9 @@ export default function DashboardPage() {
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between pb-3 border-b mb-4">
-              <h3 className="font-bold text-slate-900 text-base">Add New Worker</h3>
+              <h3 className="font-bold text-slate-900 text-base">
+                Add New Worker
+              </h3>
               <button onClick={() => setIsAddWorkerOpen(false)}>
                 <X className="w-4 h-4 text-slate-400" />
               </button>
@@ -1125,7 +1338,9 @@ export default function DashboardPage() {
             )}
             <form onSubmit={handleCreateWorker} className="space-y-3.5">
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Full Name</label>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                  Full Name
+                </label>
                 <input
                   type="text"
                   required
@@ -1136,7 +1351,9 @@ export default function DashboardPage() {
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Email</label>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                  Email
+                </label>
                 <input
                   type="email"
                   required
@@ -1147,7 +1364,9 @@ export default function DashboardPage() {
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Default Password</label>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                  Default Password
+                </label>
                 <input
                   type="text"
                   required
@@ -1169,7 +1388,7 @@ export default function DashboardPage() {
                   disabled={isModalSubmitting}
                   className="px-4 py-2 bg-[#4E6BFF] hover:bg-[#3D5AF1] text-white rounded-xl text-xs font-bold disabled:opacity-50 transition-colors cursor-pointer shadow-sm"
                 >
-                  {isModalSubmitting ? 'Creating...' : 'Create Worker'}
+                  {isModalSubmitting ? "Creating..." : "Create Worker"}
                 </button>
               </div>
             </form>
@@ -1184,7 +1403,9 @@ export default function DashboardPage() {
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between pb-3 border-b mb-4">
-              <h3 className="font-bold text-slate-900 text-base">Add Newspaper (Website)</h3>
+              <h3 className="font-bold text-slate-900 text-base">
+                Add Newspaper (Website)
+              </h3>
               <button onClick={() => setIsAddNewspaperOpen(false)}>
                 <X className="w-4 h-4 text-slate-400" />
               </button>
@@ -1197,7 +1418,9 @@ export default function DashboardPage() {
             )}
             <form onSubmit={handleCreateNewspaper} className="space-y-3.5">
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Newspaper Name</label>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                  Newspaper Name
+                </label>
                 <input
                   type="text"
                   required
@@ -1208,7 +1431,9 @@ export default function DashboardPage() {
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Website URL</label>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                  Website URL
+                </label>
                 <input
                   type="url"
                   required
@@ -1231,7 +1456,7 @@ export default function DashboardPage() {
                   disabled={isModalSubmitting}
                   className="px-4 py-2 bg-[#4E6BFF] hover:bg-[#3D5AF1] text-white rounded-xl text-xs font-bold disabled:opacity-50 transition-colors cursor-pointer shadow-sm"
                 >
-                  {isModalSubmitting ? 'Adding...' : 'Add Newspaper'}
+                  {isModalSubmitting ? "Adding..." : "Add Newspaper"}
                 </button>
               </div>
             </form>
@@ -1246,7 +1471,9 @@ export default function DashboardPage() {
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between pb-3 border-b mb-4">
-              <h3 className="font-bold text-slate-900 text-base">Add Facebook Page</h3>
+              <h3 className="font-bold text-slate-900 text-base">
+                Add Facebook Page
+              </h3>
               <button onClick={() => setIsAddFbPageOpen(false)}>
                 <X className="w-4 h-4 text-slate-400" />
               </button>
@@ -1259,7 +1486,9 @@ export default function DashboardPage() {
             )}
             <form onSubmit={handleCreateFbPage} className="space-y-3.5">
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Page Name</label>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                  Page Name
+                </label>
                 <input
                   type="text"
                   required
@@ -1270,7 +1499,9 @@ export default function DashboardPage() {
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Facebook Page URL</label>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                  Facebook Page URL
+                </label>
                 <input
                   type="url"
                   required
@@ -1281,7 +1512,9 @@ export default function DashboardPage() {
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Category</label>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                  Category
+                </label>
                 <select
                   value={fbPageCat}
                   onChange={(e) => setFbPageCat(e.target.value)}
@@ -1306,7 +1539,7 @@ export default function DashboardPage() {
                   disabled={isModalSubmitting}
                   className="px-4 py-2 bg-[#8B5CF6] hover:bg-[#7C3AED] text-white rounded-xl text-xs font-bold disabled:opacity-50 transition-colors cursor-pointer shadow-sm"
                 >
-                  {isModalSubmitting ? 'Adding...' : 'Add Facebook Page'}
+                  {isModalSubmitting ? "Adding..." : "Add Facebook Page"}
                 </button>
               </div>
             </form>

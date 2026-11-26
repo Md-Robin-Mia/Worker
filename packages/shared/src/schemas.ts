@@ -63,9 +63,9 @@ export const SubmitNewsSchema = z.object({
 
 export const SubmitVideoSchema = z.object({
   facebookPageId: z.string().min(1, 'Facebook page is required'),
-  title: z.string().min(5, 'Video title must be at least 5 characters'),
+  title: z.string().min(3, 'Video title must be at least 3 characters'),
   videoUrl: z.string().url('A valid Facebook Video URL is required'),
-  category: z.string().min(2, 'Category is required'),
+  category: z.string().optional().default('News & Media'),
   uploadedAt: z.string().min(1, 'Uploaded date and time are required'),
   screenshotUrl: z.string().optional(),
   notes: z.string().optional(),
