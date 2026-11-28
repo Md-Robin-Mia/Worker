@@ -42,10 +42,11 @@ export async function login(req: AuthRequest, res: Response): Promise<void> {
       { expiresIn: '7d' }
     );
 
+    const isProd = ENV.NODE_ENV === 'production';
     res.cookie(ENV.COOKIE_NAME, token, {
       httpOnly: true,
-      secure: ENV.NODE_ENV === 'production',
-      sameSite: 'lax',
+      secure: isProd,
+      sameSite: isProd ? 'none' : 'lax',
       maxAge: 7 * 24 * 60 * 60 * 1000,
     });
 
@@ -91,7 +92,12 @@ export async function logout(req: AuthRequest, res: Response): Promise<void> {
       });
     }
 
-    res.clearCookie(ENV.COOKIE_NAME);
+    const isProd = ENV.NODE_ENV === 'production';
+    res.clearCookie(ENV.COOKIE_NAME, {
+      httpOnly: true,
+      secure: isProd,
+      sameSite: isProd ? 'none' : 'lax',
+    });
     res.json({ success: true, message: 'Logged out successfully' });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });

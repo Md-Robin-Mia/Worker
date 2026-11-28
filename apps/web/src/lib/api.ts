@@ -1,6 +1,8 @@
 function getApiBaseUrl(): string {
-  if (process.env.NEXT_PUBLIC_API_URL) {
-    return process.env.NEXT_PUBLIC_API_URL;
+  const configuredUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
+  if (configuredUrl) {
+    const normalized = configuredUrl.replace(/\/+$/, '');
+    return normalized.endsWith('/api') ? normalized : `${normalized}/api`;
   }
   if (typeof window !== 'undefined') {
     const hostname = window.location.hostname || 'localhost';
@@ -32,6 +34,14 @@ export async function apiRequest<T = any>(
       headers,
       credentials: 'include',
     });
+
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return {
+        success: false,
+        message: `Request failed with status ${res.status}`,
+      };
+    }
 
     const data = await res.json();
     return data;

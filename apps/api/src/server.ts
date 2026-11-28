@@ -11,6 +11,9 @@ import apiRoutes from './routes';
 
 const app = express();
 
+// Trust reverse proxy headers on hosted platforms (Render, Cloudflare, Nginx)
+app.set('trust proxy', 1);
+
 // Security headers
 app.use(helmet());
 
@@ -49,7 +52,7 @@ const authLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
 });
-app.use('/api/auth/login', authLimiter);
+app.use(['/api/auth/login', '/auth/login'], authLimiter);
 
 // Health check endpoint
 app.get('/health', (req, res) => {
@@ -60,8 +63,9 @@ app.get('/health', (req, res) => {
   });
 });
 
-// Mount modular API routes
+// Mount modular API routes under /api (and / as fallback when NEXT_PUBLIC_API_URL omits /api)
 app.use('/api', apiRoutes);
+app.use('/', apiRoutes);
 
 // Global Error Handler
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
