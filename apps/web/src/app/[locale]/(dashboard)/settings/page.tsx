@@ -5,6 +5,7 @@ import { useRouter } from '@/i18n/routing';
 import { useAuth } from '@/lib/auth-context';
 import { apiRequest } from '@/lib/api';
 import { Settings, Clock, Globe, Shield, Save, CheckCircle, AlertCircle } from 'lucide-react';
+import PageHero from '@/components/layout/PageHero';
 
 export default function SettingsPage() {
   const router = useRouter();
@@ -75,18 +76,20 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">System Configuration</h1>
-        <p className="text-sm text-slate-500 mt-0.5">Manage operational parameters, timezone boundaries, and target presets</p>
-      </div>
+    <div className="mx-auto max-w-[1600px] space-y-5 pb-16">
+      <PageHero
+        title="System Configuration"
+        description="Manage operational parameters, timezone boundaries, and target presets."
+        eyebrow="Workspace controls"
+        icon={Settings}
+      />
 
       {feedback && (
         <div
-          className={`p-3.5 rounded-2xl border text-xs font-semibold flex items-center justify-between shadow-sm ${
+          className={`flex items-center justify-between rounded-2xl border p-4 text-xs font-semibold shadow-sm ${
             feedback.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-red-50 border-red-200 text-red-800'
+              ? 'border-emerald-200 bg-gradient-to-r from-emerald-50 to-teal-50 text-emerald-800'
+              : 'border-rose-200 bg-gradient-to-r from-rose-50 to-red-50 text-rose-800'
           }`}
         >
           <div className="flex items-center gap-2">
@@ -97,10 +100,12 @@ export default function SettingsPage() {
         </div>
       )}
 
-      <form onSubmit={handleSave} className="bg-white rounded-2xl border border-[#E5E9F2] shadow-sm p-6 space-y-6">
-        <div>
+      <form onSubmit={handleSave} className="space-y-5 rounded-[26px] border border-white bg-white p-5 shadow-[0_16px_45px_-30px_rgba(30,41,59,0.35)] ring-1 ring-slate-200/70 sm:p-7">
+        <div className="rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50/80 to-blue-50/60 p-4 sm:p-5">
           <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2 mb-4">
-            <Clock className="w-4 h-4 text-[#4E6BFF]" />
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-[#343182] to-[#5574FF] text-white shadow-sm">
+              <Clock className="h-4 w-4" />
+            </span>
             <span>Timezone & Daily Target Boundaries</span>
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -110,7 +115,7 @@ export default function SettingsPage() {
                 type="text"
                 disabled
                 value={timezone}
-                className="w-full px-3 py-2 bg-slate-100 border border-slate-200 rounded-xl text-xs font-mono text-slate-700 cursor-not-allowed"
+                className="w-full cursor-not-allowed rounded-xl border border-indigo-100 bg-white/80 px-3 py-2.5 text-xs font-mono text-indigo-900"
               />
               <p className="text-[11px] text-slate-400 mt-1">Configured strictly to UTC+6 (Asia/Dhaka) for daily target cycles.</p>
             </div>
@@ -122,7 +127,7 @@ export default function SettingsPage() {
                   id="autoApprove"
                   checked={autoApproval}
                   onChange={(e) => setAutoApproval(e.target.checked)}
-                  className="w-4 h-4 text-[#4E6BFF] rounded focus:ring-0 cursor-pointer"
+                  className="h-4 w-4 cursor-pointer rounded accent-[#5574FF] focus:ring-0"
                 />
                 <label htmlFor="autoApprove" className="text-xs font-semibold text-slate-700 cursor-pointer">
                   Automatic Instant Approval on Valid Submissions
@@ -135,9 +140,11 @@ export default function SettingsPage() {
           </div>
         </div>
 
-        <div className="pt-6 border-t border-slate-100">
+        <div className="rounded-2xl border border-emerald-100 bg-gradient-to-br from-emerald-50/80 to-teal-50/50 p-4 sm:p-5">
           <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2 mb-4">
-            <Shield className="w-4 h-4 text-[#16B981]" />
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-500 text-white shadow-sm">
+              <Shield className="h-4 w-4" />
+            </span>
             <span>Default Target Presets</span>
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -148,7 +155,7 @@ export default function SettingsPage() {
                 min="0"
                 value={defaultNewsTarget}
                 onChange={(e) => setDefaultNewsTarget(Number(e.target.value))}
-                className="w-full px-3 py-2 border rounded-xl text-xs outline-none focus:border-[#4E6BFF]"
+                className="w-full rounded-xl border border-emerald-200 bg-white px-3 py-2.5 text-xs text-slate-800 outline-none transition focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100"
               />
               <p className="text-[11px] text-slate-400 mt-1">Default number of articles assigned to newly created workers.</p>
             </div>
@@ -159,18 +166,18 @@ export default function SettingsPage() {
                 min="0"
                 value={defaultVideoTarget}
                 onChange={(e) => setDefaultVideoTarget(Number(e.target.value))}
-                className="w-full px-3 py-2 border rounded-xl text-xs outline-none focus:border-[#4E6BFF]"
+                className="w-full rounded-xl border border-teal-200 bg-white px-3 py-2.5 text-xs text-slate-800 outline-none transition focus:border-teal-500 focus:ring-4 focus:ring-teal-100"
               />
               <p className="text-[11px] text-slate-400 mt-1">Default number of video uploads assigned to newly created workers.</p>
             </div>
           </div>
         </div>
 
-        <div className="pt-6 border-t border-slate-100 flex justify-end">
+        <div className="flex justify-end border-t border-slate-100 pt-4">
           <button
             type="submit"
             disabled={isSaving}
-            className="px-5 py-2.5 bg-[#4E6BFF] hover:bg-[#3D5AF1] text-white text-xs font-bold rounded-xl flex items-center gap-2 shadow-sm transition-all active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+            className="flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-r from-[#343182] to-[#5574FF] px-5 py-2.5 text-xs font-bold text-white shadow-lg shadow-indigo-500/20 transition-all hover:brightness-110 active:scale-[0.98] disabled:opacity-50"
           >
             <Save className="w-4 h-4" />
             <span>{isSaving ? 'Saving...' : 'Save Configuration'}</span>

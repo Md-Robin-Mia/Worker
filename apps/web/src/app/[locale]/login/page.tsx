@@ -46,8 +46,10 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F4F7FE] flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-white rounded-3xl shadow-xl border border-slate-100 overflow-hidden">
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-gradient-to-br from-[#F4F7FE] via-[#EFF2FF] to-[#E8EAFE] p-4">
+      <div className="pointer-events-none absolute -left-24 top-0 h-72 w-72 rounded-full bg-[#5574FF]/15 blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-24 -right-20 h-80 w-80 rounded-full bg-[#9865FF]/15 blur-3xl" />
+      <div className="relative w-full max-w-md overflow-hidden rounded-[32px] border border-white bg-white shadow-[0_30px_90px_-35px_rgba(52,49,130,0.4)] ring-1 ring-indigo-100/70">
         {/* Top Header */}
         <div className="bg-gradient-to-br from-[#1E1C58] via-[#2D2B75] to-[#4E6BFF] p-8 text-white text-center relative overflow-hidden">
           <div className="absolute -top-12 -right-12 w-32 h-32 bg-white/10 rounded-full blur-2xl" />
@@ -59,12 +61,17 @@ export default function LoginPage() {
         </div>
 
         {/* Form Body */}
-        <div className="p-8">
-          <h3 className="text-lg font-bold text-slate-800 mb-1">Sign in to your account</h3>
+        <div className="p-7 sm:p-8">
+          <div className="mb-1 flex items-center gap-2">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-[#343182] to-[#5574FF] text-white">
+              <Lock className="h-3.5 w-3.5" />
+            </span>
+            <h3 className="text-lg font-bold text-slate-900">Sign in to your account</h3>
+          </div>
           <p className="text-xs text-slate-500 mb-6">Enter your organizational credentials to continue</p>
 
           {error && (
-            <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-xl flex items-center gap-2 text-xs text-red-600 font-semibold">
+            <div className="mb-4 flex items-center gap-2 rounded-xl border border-rose-200 bg-gradient-to-r from-rose-50 to-red-50 p-3 text-xs font-semibold text-rose-700">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{error}</span>
             </div>
@@ -76,14 +83,14 @@ export default function LoginPage() {
                 Email Address
               </label>
               <div className="relative">
-                <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Mail className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5574FF]" />
                 <input
                   type="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="name@organization.com"
-                  className="w-full pl-10 pr-4 py-2.5 bg-[#F4F7FE] rounded-xl text-sm text-slate-800 border border-slate-200 focus:border-[#4E6BFF] focus:bg-white outline-none transition-all"
+                  className="w-full rounded-xl border border-indigo-100 bg-[#F4F7FE] py-3 pl-10 pr-4 text-sm text-slate-800 outline-none transition-all focus:border-[#5574FF] focus:bg-white focus:ring-4 focus:ring-indigo-100"
                 />
               </div>
             </div>
@@ -93,21 +100,21 @@ export default function LoginPage() {
                 Password
               </label>
               <div className="relative">
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Lock className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5574FF]" />
                 <input
                   type="password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full pl-10 pr-4 py-2.5 bg-[#F4F7FE] rounded-xl text-sm text-slate-800 border border-slate-200 focus:border-[#4E6BFF] focus:bg-white outline-none transition-all"
+                  className="w-full rounded-xl border border-indigo-100 bg-[#F4F7FE] py-3 pl-10 pr-4 text-sm text-slate-800 outline-none transition-all focus:border-[#5574FF] focus:bg-white focus:ring-4 focus:ring-indigo-100"
                 />
               </div>
             </div>
 
             <div className="flex items-center justify-between text-xs pt-1">
               <label className="flex items-center gap-2 cursor-pointer text-slate-600 font-medium">
-                <input type="checkbox" className="w-3.5 h-3.5 rounded text-[#4E6BFF] border-slate-300" defaultChecked />
+                <input type="checkbox" className="h-4 w-4 rounded accent-[#5574FF]" defaultChecked />
                 <span>Remember me</span>
               </label>
               <a href="#" className="font-semibold text-[#4E6BFF] hover:underline">
@@ -118,7 +125,7 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full mt-2 py-3 bg-[#4E6BFF] hover:bg-[#3D5AF1] text-white font-bold rounded-2xl text-sm flex items-center justify-center gap-2 shadow-lg shadow-blue-500/25 transition-all disabled:opacity-70 cursor-pointer"
+              className="mt-2 flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#343182] to-[#5574FF] py-3 text-sm font-bold text-white shadow-lg shadow-indigo-500/25 transition-all hover:brightness-110 disabled:opacity-70"
             >
               <span>{loading ? 'Authenticating...' : 'Sign In'}</span>
               <ArrowRight className="w-4 h-4" />

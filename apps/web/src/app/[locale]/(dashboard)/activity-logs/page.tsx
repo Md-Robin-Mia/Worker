@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { apiRequest } from '@/lib/api';
 import { History, Search, Shield, Filter, Calendar } from 'lucide-react';
+import PageHero from '@/components/layout/PageHero';
 
 export default function ActivityLogsPage() {
   const [logs, setLogs] = useState<any[]>([]);
@@ -30,26 +31,31 @@ export default function ActivityLogsPage() {
   ];
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Immutable Activity & Audit Logs</h1>
-        <p className="text-sm text-slate-500 mt-0.5">
-          Tamper-evident system activity audit trail recording every submission, target update, and administrative action.
-        </p>
-      </div>
+    <div className="mx-auto max-w-[1600px] space-y-5 pb-16">
+      <PageHero
+        title="Immutable Activity & Audit Logs"
+        description="Tamper-evident system activity audit trail recording every submission, target update, and administrative action."
+        eyebrow="System oversight"
+        icon={History}
+      />
 
-      <div className="bg-white rounded-2xl border border-[#E5E9F2] shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+      <div className="overflow-hidden rounded-[26px] border border-white bg-white shadow-[0_16px_45px_-30px_rgba(30,41,59,0.35)] ring-1 ring-slate-200/70">
+        <div className="flex items-center justify-between border-b border-indigo-400/30 bg-gradient-to-r from-[#343182] via-[#4B55B9] to-[#5574FF] p-4">
           <div className="flex items-center gap-2">
-            <Shield className="w-4 h-4 text-[#4E6BFF]" />
-            <h3 className="font-bold text-slate-800 text-xs">Cryptographic Audit Sequence</h3>
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-white/15 text-white">
+              <Shield className="h-4 w-4" />
+            </span>
+            <h3 className="text-xs font-bold text-white">Cryptographic Audit Sequence</h3>
           </div>
-          <span className="text-xs text-slate-400">Total Entries: {displayLogs.length}</span>
+          <span className="rounded-full border border-white/20 bg-white/15 px-3 py-1 text-xs font-bold text-white">
+            Total Entries: {displayLogs.length}
+          </span>
         </div>
 
-        <table className="w-full text-left border-collapse text-xs">
+        <div className="overflow-x-auto">
+        <table className="w-full min-w-[700px] border-collapse text-left text-xs">
           <thead>
-            <tr className="bg-slate-50 text-slate-600 uppercase font-bold border-b text-[11px] tracking-wider">
+            <tr className="border-b border-indigo-400/30 bg-gradient-to-r from-[#343182] via-[#4B55B9] to-[#5574FF] text-[11px] font-bold uppercase tracking-wider text-white">
               <th className="py-3 px-4">User</th>
               <th className="py-3 px-4">Role</th>
               <th className="py-3 px-4">Action</th>
@@ -58,15 +64,21 @@ export default function ActivityLogsPage() {
           </thead>
           <tbody className="divide-y divide-slate-100">
             {displayLogs.map((log) => (
-              <tr key={log._id} className="hover:bg-slate-50/60">
+              <tr key={log._id} className="transition-colors hover:bg-gradient-to-r hover:from-indigo-50/70 hover:to-blue-50/30">
                 <td className="py-3 px-4 font-bold text-slate-900">{log.userName || 'System'}</td>
                 <td className="py-3 px-4">
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">
+                  <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                    log.userRole === 'SUPER_ADMIN'
+                      ? 'bg-rose-100 text-rose-700'
+                      : log.userRole === 'MANAGER'
+                        ? 'bg-purple-100 text-purple-700'
+                        : 'bg-blue-100 text-blue-700'
+                  }`}>
                     {log.userRole || 'SYSTEM'}
                   </span>
                 </td>
                 <td className="py-3 px-4">
-                  <span className="font-mono text-xs text-[#4E6BFF] font-bold">{log.action}</span>
+                  <span className="rounded-lg bg-indigo-50 px-2 py-1 font-mono text-xs font-bold text-[#343182]">{log.action}</span>
                 </td>
                 <td className="py-3 px-4 text-right text-slate-400 font-mono text-[11px]">
                   {new Date(log.createdAt).toLocaleString()}
@@ -75,6 +87,7 @@ export default function ActivityLogsPage() {
             ))}
           </tbody>
         </table>
+        </div>
       </div>
     </div>
   );

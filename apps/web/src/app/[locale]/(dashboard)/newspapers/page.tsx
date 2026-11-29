@@ -14,6 +14,7 @@ import {
   AlertCircle,
   Globe,
 } from 'lucide-react';
+import PageHero from '@/components/layout/PageHero';
 
 export default function NewspapersPage() {
   const { user } = useAuth();
@@ -122,30 +123,30 @@ export default function NewspapersPage() {
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Newspaper Management</h1>
-          <p className="text-sm text-slate-500 mt-0.5">Manage recognized news portals and monitor publishing distribution</p>
-        </div>
-
+    <div className="mx-auto max-w-[1600px] space-y-5 pb-16">
+      <PageHero
+        title="Newspaper Management"
+        description="Manage recognized news portals and monitor publishing distribution."
+        eyebrow="Publishing sources"
+        icon={Newspaper}
+      >
         {isAdmin && (
           <button
             onClick={handleOpenCreate}
-            className="self-start sm:self-auto px-4 py-2.5 bg-[#16B981] hover:bg-[#129A6B] text-white text-xs font-bold rounded-xl flex items-center gap-2 shadow-sm cursor-pointer transition-all active:scale-[0.98]"
+            className="flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-emerald-700 shadow-sm transition-all hover:bg-emerald-50 active:scale-[0.98]"
           >
             <Plus className="w-4 h-4" />
             <span>Add Newspaper</span>
           </button>
         )}
-      </div>
+      </PageHero>
 
       {feedback && (
         <div
           className={`p-3.5 rounded-2xl border text-xs font-semibold flex items-center justify-between ${
             feedback.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-red-50 border-red-200 text-red-800'
+              ? 'bg-gradient-to-r from-emerald-50 to-teal-50 border-emerald-200 text-emerald-800'
+              : 'bg-gradient-to-r from-rose-50 to-red-50 border-rose-200 text-rose-800'
           }`}
         >
           <div className="flex items-center gap-2">
@@ -158,12 +159,12 @@ export default function NewspapersPage() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {newspapers.map((np) => (
-          <div key={np._id} className="bg-white rounded-2xl p-5 border border-[#E5E9F2] shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
+          <div key={np._id} className="flex flex-col justify-between rounded-[26px] border border-white bg-white p-5 shadow-[0_16px_45px_-30px_rgba(30,41,59,0.35)] ring-1 ring-slate-200/70 transition-all hover:-translate-y-0.5 hover:shadow-lg">
             <div>
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-xl bg-slate-100 p-2 flex items-center justify-center border border-slate-200 shrink-0">
-                    <Newspaper className="w-6 h-6 text-[#101F40]" />
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#343182] to-[#5574FF] p-2 text-white shadow-lg shadow-indigo-500/20">
+                    <Newspaper className="h-6 w-6" />
                   </div>
                   <div>
                     <h3 className="font-bold text-slate-800 text-sm leading-tight">{np.name}</h3>
@@ -187,8 +188,8 @@ export default function NewspapersPage() {
                       title="Toggle active status"
                       className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold cursor-pointer transition-colors border ${
                         np.active
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                          : 'bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200'
+                          ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white border-transparent hover:brightness-110'
+                          : 'bg-gradient-to-r from-slate-400 to-slate-500 text-white border-transparent hover:brightness-110'
                       }`}
                     >
                       {np.active ? 'Active' : 'Inactive'}
@@ -196,7 +197,7 @@ export default function NewspapersPage() {
                   ) : (
                     <span
                       className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
-                        np.active ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-500 border-slate-200'
+                        np.active ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white border-transparent' : 'bg-gradient-to-r from-slate-400 to-slate-500 text-white border-transparent'
                       }`}
                     >
                       {np.active ? 'Active' : 'Inactive'}
@@ -205,9 +206,11 @@ export default function NewspapersPage() {
                 </div>
               </div>
 
-              <div className="mt-4 pt-4 border-t border-slate-100 flex items-center justify-between text-xs">
-                <span className="text-slate-500 font-medium">Total Published Articles:</span>
-                <span className="font-extrabold text-slate-800">{np.totalNewsCount || 0}</span>
+              <div className="mt-4 flex items-center justify-between rounded-xl border border-indigo-100 bg-gradient-to-r from-indigo-50 to-blue-50 p-3 text-xs">
+                <span className="font-semibold text-indigo-800">Total Published Articles</span>
+                <span className="rounded-full bg-gradient-to-r from-[#343182] to-[#5574FF] px-3 py-1 font-extrabold text-white">
+                  {np.totalNewsCount || 0}
+                </span>
               </div>
             </div>
 
@@ -215,7 +218,7 @@ export default function NewspapersPage() {
               <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
                 <button
                   onClick={() => handleOpenEdit(np)}
-                  className="px-2.5 py-1 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+                  className="flex cursor-pointer items-center gap-1 rounded-xl bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100"
                   title="Edit details"
                 >
                   <Edit2 className="w-3.5 h-3.5" />
@@ -223,7 +226,7 @@ export default function NewspapersPage() {
                 </button>
                 <button
                   onClick={() => setDeleteItem(np)}
-                  className="px-2.5 py-1 text-red-600 hover:bg-red-50 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+                  className="flex cursor-pointer items-center gap-1 rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100"
                   title="Delete newspaper"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -238,12 +241,20 @@ export default function NewspapersPage() {
       {/* Create / Edit Modal */}
       {modalOpen && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100">
-            <div className="flex items-center justify-between pb-3 border-b mb-4">
-              <h3 className="font-bold text-slate-800 text-sm">
-                {editItem ? 'Edit Recognized Newspaper' : 'Add Recognized Newspaper'}
-              </h3>
-              <button onClick={() => setModalOpen(false)} className="text-slate-400 hover:text-slate-600">✕</button>
+          <div className="w-full max-w-md rounded-[28px] border border-white bg-white p-6 shadow-[0_28px_90px_-28px_rgba(15,23,42,0.5)] ring-1 ring-slate-200/70">
+            <div className="mb-5 flex items-center justify-between border-b border-indigo-100 pb-4">
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-[#343182] to-[#5574FF] text-white shadow-md shadow-indigo-500/20">
+                  <Newspaper className="h-5 w-5" />
+                </span>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    {editItem ? 'Edit Recognized Newspaper' : 'Add Recognized Newspaper'}
+                  </h3>
+                  <p className="mt-0.5 text-[11px] text-slate-500">Maintain an approved publishing source.</p>
+                </div>
+              </div>
+              <button onClick={() => setModalOpen(false)} className="rounded-xl bg-slate-100 p-2 text-slate-500 transition-colors hover:bg-rose-100 hover:text-rose-600">✕</button>
             </div>
             <form onSubmit={handleSave} className="space-y-3">
               <div>
@@ -254,7 +265,7 @@ export default function NewspapersPage() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. Daily Star"
-                  className="w-full px-3 py-2 border rounded-xl text-xs outline-none focus:border-[#16B981]"
+                  className="w-full rounded-xl border border-emerald-100 bg-[#F4F7FE] px-3 py-2.5 text-xs outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-100"
                 />
               </div>
               <div>
@@ -265,13 +276,13 @@ export default function NewspapersPage() {
                   value={websiteUrl}
                   onChange={(e) => setWebsiteUrl(e.target.value)}
                   placeholder="https://www.thedailystar.net"
-                  className="w-full px-3 py-2 border rounded-xl text-xs outline-none focus:border-[#16B981]"
+                  className="w-full rounded-xl border border-emerald-100 bg-[#F4F7FE] px-3 py-2.5 text-xs outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-100"
                 />
               </div>
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full py-2.5 bg-[#16B981] hover:bg-[#129A6B] text-white font-bold rounded-xl text-xs mt-3 transition-all disabled:opacity-50 cursor-pointer shadow-md"
+                className="mt-3 w-full cursor-pointer rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 py-2.5 text-xs font-bold text-white shadow-lg shadow-emerald-500/20 transition-all hover:brightness-110 disabled:opacity-50"
               >
                 {isSubmitting ? 'Saving...' : editItem ? 'Update Newspaper' : 'Save Newspaper'}
               </button>
@@ -283,12 +294,12 @@ export default function NewspapersPage() {
       {/* Delete Confirmation Modal */}
       {deleteItem && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-100">
+          <div className="w-full max-w-sm rounded-[28px] border border-white bg-white p-6 shadow-[0_28px_90px_-28px_rgba(15,23,42,0.5)] ring-1 ring-slate-200/70">
             <div className="flex items-center gap-3 text-red-600 mb-3">
-              <div className="w-10 h-10 rounded-full bg-red-100 flex items-center justify-center shrink-0">
-                <Trash2 className="w-5 h-5 text-red-600" />
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#FB4568] to-[#D62F67] text-white shadow-md shadow-rose-500/20">
+                <Trash2 className="h-5 w-5" />
               </div>
-              <h3 className="font-bold text-slate-800 text-sm">Delete Newspaper</h3>
+              <h3 className="text-sm font-bold text-slate-900">Delete Newspaper</h3>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed mb-4">
               Are you sure you want to delete <strong className="text-slate-900">{deleteItem.name}</strong>? This action cannot be undone.
@@ -296,13 +307,13 @@ export default function NewspapersPage() {
             <div className="flex items-center justify-end gap-2">
               <button
                 onClick={() => setDeleteItem(null)}
-                className="px-3.5 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+                className="cursor-pointer rounded-xl bg-slate-100 px-3.5 py-2 text-xs font-bold text-slate-600 transition-colors hover:bg-slate-200"
               >
                 Cancel
               </button>
               <button
                 onClick={handleDelete}
-                className="px-4 py-2 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-xl transition-colors cursor-pointer shadow-sm"
+                className="cursor-pointer rounded-xl bg-gradient-to-r from-[#FB4568] to-[#D62F67] px-4 py-2 text-xs font-bold text-white shadow-md shadow-rose-500/20 transition-all hover:brightness-110"
               >
                 Confirm Delete
               </button>

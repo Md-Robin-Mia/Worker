@@ -1,11 +1,9 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { useTranslations, useLocale } from "next-intl";
 import { apiRequest } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { useNotifications } from "@/lib/notification-context";
-import { Link, useRouter, usePathname } from "@/i18n/routing";
+import { Link } from "@/i18n/routing";
 import {
   Users,
   FileText,
@@ -16,19 +14,18 @@ import {
   Plus,
   BarChart2,
   Calendar,
-  ChevronDown,
   X,
   ExternalLink,
   Target,
   ShieldCheck,
   Clock,
+  ChevronLeft,
+  ChevronRight,
   Search,
   Filter,
   CheckCircle2,
   AlertCircle,
-  Bell,
   Check,
-  Globe,
   Sparkles,
   TrendingUp,
 } from "lucide-react";
@@ -45,17 +42,57 @@ import {
   CartesianGrid,
 } from "recharts";
 
+const IN_PROGRESS_COLORS = [
+  {
+    gradient: "from-[#343182] via-[#29266F] to-[#191747]",
+    glow: "bg-indigo-200/20",
+  },
+  {
+    gradient: "from-[#5574FF] via-[#3F5DF7] to-[#2D49D8]",
+    glow: "bg-sky-200/20",
+  },
+  {
+    gradient: "from-[#9865FF] via-[#7C3AED] to-[#6424D3]",
+    glow: "bg-fuchsia-200/20",
+  },
+  {
+    gradient: "from-[#FB4568] via-[#E11D48] to-[#BE123C]",
+    glow: "bg-rose-200/20",
+  },
+] as const;
+
+const WORKER_MONITOR_COLORS = [
+  {
+    row: "from-[#343182] via-[#29266F] to-[#191747]",
+    avatar: "from-white/25 to-white/10",
+    progress: "bg-white",
+  },
+  {
+    row: "from-[#5574FF] via-[#3F5DF7] to-[#2D49D8]",
+    avatar: "from-white/25 to-white/10",
+    progress: "bg-white",
+  },
+  {
+    row: "from-[#9865FF] via-[#7C3AED] to-[#6424D3]",
+    avatar: "from-white/25 to-white/10",
+    progress: "bg-white",
+  },
+  {
+    row: "from-[#FB4568] via-[#E11D48] to-[#BE123C]",
+    avatar: "from-white/25 to-white/10",
+    progress: "bg-white",
+  },
+] as const;
+
 export default function DashboardPage() {
-  const { user, logout } = useAuth();
-  const { unreadCount } = useNotifications();
-  const t = useTranslations("dashboard");
-  const locale = useLocale();
-  const router = useRouter();
-  const pathname = usePathname();
+  const { user } = useAuth();
 
   const [stats, setStats] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
+  const [inProgressPage, setInProgressPage] = useState(0);
+  const [workerMonitorPage, setWorkerMonitorPage] = useState(0);
+  const [targetCompletionPage, setTargetCompletionPage] = useState(0);
   const [overviewTab, setOverviewTab] = useState<
     "daily" | "weekly" | "monthly" | "yearly"
   >("monthly");
@@ -88,7 +125,6 @@ export default function DashboardPage() {
   const [feedbackMsg, setFeedbackMsg] = useState("");
   const [modalError, setModalError] = useState<string | null>(null);
   const [isModalSubmitting, setIsModalSubmitting] = useState(false);
-  const [showUserDropdown, setShowUserDropdown] = useState(false);
 
   const fetchStats = async () => {
     try {
@@ -106,11 +142,6 @@ export default function DashboardPage() {
   useEffect(() => {
     fetchStats();
   }, [user]);
-
-  const toggleLanguage = () => {
-    const nextLocale = locale === "en" ? "bn" : "en";
-    router.replace(pathname, { locale: nextLocale });
-  };
 
   const handleCreateWorker = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -286,12 +317,35 @@ export default function DashboardPage() {
   const isSuperAdmin = user?.role === "SUPER_ADMIN";
   const isManager = user?.role === "MANAGER";
   const isWorker = user?.role === "WORKER";
+  const dailyTargetTotal = isWorker
+    ? (Number(displayStats.todayNewsTarget) || 0) +
+      (Number(displayStats.todayVideoTarget) || 0)
+    : (displayStats.dailyWorkersProgress || []).reduce(
+        (total: number, worker: any) =>
+          total +
+          (Number(worker.todayNewsTarget) || 0) +
+          (Number(worker.todayVideoTarget) || 0),
+        0,
+      );
+  const hasDailyTargets = dailyTargetTotal > 0;
 
   // Worker daily list filtering
   const workerDailyList = (displayStats.dailyWorkersProgress || []).filter(
     (w: any) =>
       w.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       (w.departmentName || "").toLowerCase().includes(searchTerm.toLowerCase()),
+  );
+  const workerMonitorPageSize = 3;
+  const workerMonitorPageCount = Math.ceil(
+    workerDailyList.length / workerMonitorPageSize,
+  );
+  const currentWorkerMonitorPage = Math.min(
+    workerMonitorPage,
+    Math.max(workerMonitorPageCount - 1, 0),
+  );
+  const paginatedWorkerDailyList = workerDailyList.slice(
+    currentWorkerMonitorPage * workerMonitorPageSize,
+    (currentWorkerMonitorPage + 1) * workerMonitorPageSize,
   );
 
   // Strictly real MongoDB Overview Analytics for Daily, Weekly, Monthly, Yearly
@@ -404,34 +458,101 @@ export default function DashboardPage() {
 
   // Active workers list
   const workersProgressList = displayStats.dailyWorkersProgress || [];
-  const inProgressWorkers = workersProgressList.slice(0, 4);
+  const workerProgressEntries =
+    isWorker && workersProgressList.length === 0
+      ? [
+          {
+            workerId: "current-worker",
+            name: user?.name || "You",
+            todayNewsCount: displayStats.todayNewsCount,
+            todayNewsTarget: displayStats.todayNewsTarget,
+            todayVideoCount: displayStats.todayVideoCount,
+            todayVideoTarget: displayStats.todayVideoTarget,
+          },
+        ]
+      : workersProgressList;
+  const targetProgressSummary = workerProgressEntries.reduce(
+    (summary: { completed: number; target: number }, worker: any) => {
+      const newsTarget = Math.max(0, Number(worker.todayNewsTarget) || 0);
+      const videoTarget = Math.max(0, Number(worker.todayVideoTarget) || 0);
+      const target = newsTarget + videoTarget;
+      const completed =
+        target > 0
+          ? Math.max(0, Number(worker.todayNewsCount) || 0) +
+            Math.max(0, Number(worker.todayVideoCount) || 0)
+          : 0;
+
+      return {
+        completed: summary.completed + completed,
+        target: summary.target + target,
+      };
+    },
+    { completed: 0, target: 0 },
+  );
+  const hasCompletionTargets = targetProgressSummary.target > 0;
+  const averageTargetCompletion = hasCompletionTargets
+    ? Math.min(
+        100,
+        Math.round(
+          (targetProgressSummary.completed / targetProgressSummary.target) *
+            100,
+        ),
+      )
+    : null;
+  const targetCompletionPageSize = 3;
+  const targetCompletionPageCount = Math.ceil(
+    workerProgressEntries.length / targetCompletionPageSize,
+  );
+  const currentTargetCompletionPage = Math.min(
+    targetCompletionPage,
+    Math.max(targetCompletionPageCount - 1, 0),
+  );
+  const paginatedTargetCompletionWorkers = workerProgressEntries.slice(
+    currentTargetCompletionPage * targetCompletionPageSize,
+    (currentTargetCompletionPage + 1) * targetCompletionPageSize,
+  );
+  const inProgressPageSize = 4;
+  const inProgressPageCount = Math.ceil(
+    workersProgressList.length / inProgressPageSize,
+  );
+  const currentInProgressPage = Math.min(
+    inProgressPage,
+    Math.max(inProgressPageCount - 1, 0),
+  );
+  const inProgressWorkers = workersProgressList.slice(
+    currentInProgressPage * inProgressPageSize,
+    (currentInProgressPage + 1) * inProgressPageSize,
+  );
 
   // Dynamic Worker Colors
   const WORKER_COLORS = [
-    "#4E6BFF",
-    "#F43F5E",
-    "#8B5CF6",
-    "#10B981",
-    "#F59E0B",
-    "#06B6D4",
+    "#343182",
+    "#5574FF",
+    "#9865FF",
+    "#E11D48",
   ];
 
   // Radial Gauge Data representing each worker's completed work towards targets
   const getWorkerGaugeData = () => {
-    if (!workersProgressList || workersProgressList.length === 0) {
-      return [{ name: "Pending Target", value: 100, color: "#F1F5F9" }];
+    if (!hasCompletionTargets) {
+      return [{ name: "No targets assigned", value: 100, color: "#CBD5E1" }];
     }
 
     const segments: Array<{ name: string; value: number; color: string }> = [];
     let totalCompleted = 0;
     let totalTarget = 0;
 
-    workersProgressList.forEach((w: any, idx: number) => {
-      const completed = (w.todayNewsCount || 0) + (w.todayVideoCount || 0);
-      const target = (w.todayNewsTarget || 0) + (w.todayVideoTarget || 0);
+    workerProgressEntries.forEach((w: any, idx: number) => {
+      const target =
+        (Number(w.todayNewsTarget) || 0) +
+        (Number(w.todayVideoTarget) || 0);
+      if (target <= 0) return;
+
+      const completed =
+        (Number(w.todayNewsCount) || 0) +
+        (Number(w.todayVideoCount) || 0);
       totalCompleted += completed;
       totalTarget += target;
-
       if (completed > 0) {
         segments.push({
           name: w.name,
@@ -443,25 +564,14 @@ export default function DashboardPage() {
 
     const pending = Math.max(totalTarget - totalCompleted, 0);
     if (segments.length === 0) {
-      return [
-        {
-          name: "Completed",
-          value: Math.max(displayStats.targetCompletionRate || 0, 1),
-          color: "#4E6BFF",
-        },
-        {
-          name: "Remaining Target",
-          value: Math.max(100 - (displayStats.targetCompletionRate || 0), 1),
-          color: "#F1F5F9",
-        },
-      ];
+      return [{ name: "Remaining Target", value: totalTarget, color: "#CBD5E1" }];
     }
 
     if (pending > 0) {
       segments.push({
         name: "Remaining Target",
         value: pending,
-        color: "#F1F5F9",
+        color: "#CBD5E1",
       });
     }
 
@@ -471,110 +581,52 @@ export default function DashboardPage() {
   const donutGaugeData = getWorkerGaugeData();
 
   return (
-    <div className="space-y-6 max-w-[1440px] mx-auto pb-16">
-      {/* ============================================================== */}
-      {/* 1. TASKATI TOP FLOATING CONTROLS BAR                           */}
-      {/* ============================================================== */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-        {/* Left: Pill Search Bar */}
-        <div className="relative w-full sm:max-w-md">
-          <input
-            type="text"
-            placeholder="Search anything..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full bg-white text-slate-800 placeholder-slate-400 pl-6 pr-11 py-3.5 rounded-full text-xs font-semibold border border-slate-100 shadow-sm outline-none focus:ring-2 focus:ring-[#4E6BFF]/20 focus:border-[#4E6BFF] transition-all"
-          />
-          <button className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors">
-            <Search className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Right Controls: Language Pill, Notification Bell, User Avatar */}
-        <div className="flex items-center gap-3 self-end sm:self-auto">
-          {/* Language Toggle Pill */}
-          <button
-            onClick={toggleLanguage}
-            className="flex items-center gap-2.5 px-4 py-2.5 bg-white border border-slate-100 rounded-full shadow-sm text-xs font-bold text-slate-700 hover:bg-slate-50 transition-all cursor-pointer"
-          >
-            <span className="text-base leading-none">
-              {locale === "en" ? "🇺🇸" : "🇧🇩"}
-            </span>
-            <span>{locale === "en" ? "Eng (US)" : "বাংলা"}</span>
-            <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-          </button>
-
-          {/* Notification Bell Button */}
-          <Link
-            href="/notifications"
-            aria-label="Notifications"
-            className="w-10 h-10 bg-white border border-slate-100 rounded-full shadow-sm flex items-center justify-center text-slate-700 hover:bg-slate-50 transition-all cursor-pointer relative"
-          >
-            <Bell className="w-4 h-4 text-slate-700" />
-            {unreadCount > 0 && (
-              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#F43F5E] text-white text-[10px] font-extrabold flex items-center justify-center ring-2 ring-white">
-                {unreadCount > 99 ? "99+" : unreadCount}
+    <div className="space-y-5 max-w-[1600px] mx-auto pb-16">
+      <section className="relative isolate overflow-hidden rounded-[28px] bg-gradient-to-br from-[#101735] via-[#1B2860] to-[#3556E8] px-6 py-7 text-white shadow-[0_24px_70px_-34px_rgba(27,40,96,0.65)] sm:px-8 sm:py-8">
+        <div className="pointer-events-none absolute -right-20 -top-32 h-72 w-72 rounded-full bg-[#90A2FF]/20 blur-3xl" />
+        <div className="pointer-events-none absolute bottom-[-120px] right-[22%] h-56 w-56 rounded-full bg-[#7C3AED]/20 blur-3xl" />
+        <div className="relative flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
+          <div className="max-w-2xl">
+            <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-indigo-100 backdrop-blur">
+              <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+              Newsroom intelligence
+            </div>
+            <h1 className="mt-4 text-2xl font-black tracking-tight sm:text-3xl">
+              Welcome back, {user?.name?.split(" ")[0] || "Admin"}
+            </h1>
+            <p className="mt-2 max-w-xl text-sm leading-6 text-indigo-100/80">
+              A clear view of your team&apos;s publishing output, daily targets,
+              and newsroom momentum.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2.5 text-xs font-semibold text-white/90 backdrop-blur">
+              <span className="relative flex h-2 w-2">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300 opacity-60" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-300" />
               </span>
-            )}
-          </Link>
-
-          {/* User Profile Pill */}
-          <div className="relative">
-            <button
-              onClick={() => setShowUserDropdown(!showUserDropdown)}
-              className="flex items-center gap-2.5 pl-1.5 pr-4 py-1.5 bg-white border border-slate-100 rounded-full shadow-sm hover:bg-slate-50 transition-all cursor-pointer"
-            >
-              <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-[#4E6BFF] to-[#8B5CF6] text-white font-black flex items-center justify-center text-xs overflow-hidden shadow-sm">
-                {user?.name ? user.name.slice(0, 1).toUpperCase() : "A"}
-              </div>
-              <div className="text-left hidden md:block">
-                <p className="text-xs font-bold text-slate-900 leading-tight">
-                  {user?.name || "Admin"}
-                </p>
-                <p className="text-[10px] text-slate-400 font-semibold">
-                  {isSuperAdmin
-                    ? "Super Admin"
-                    : isManager
-                      ? "Manager"
-                      : "Worker"}
-                </p>
-              </div>
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-            </button>
-
-            {showUserDropdown && (
-              <div className="absolute right-0 mt-2 w-48 bg-white rounded-2xl shadow-xl border border-slate-100 py-2 z-50 animate-in fade-in zoom-in-95">
-                <div className="px-4 py-2 border-b border-slate-100">
-                  <p className="text-xs font-bold text-slate-900">
-                    {user?.name}
-                  </p>
-                  <p className="text-[11px] text-slate-400 truncate">
-                    {user?.email}
-                  </p>
-                </div>
-                {!isWorker && (
-                  <Link
-                    href="/settings"
-                    onClick={() => setShowUserDropdown(false)}
-                    className="block px-4 py-2 text-xs text-slate-700 hover:bg-slate-50 font-medium"
-                  >
-                    Settings
-                  </Link>
-                )}
-                <button
-                  onClick={() => {
-                    setShowUserDropdown(false);
-                    logout();
-                  }}
-                  className="w-full text-left px-4 py-2 text-xs text-rose-600 hover:bg-rose-50 font-bold cursor-pointer"
-                >
-                  Sign Out
-                </button>
-              </div>
+              Live overview
+            </span>
+            {isWorker ? (
+              <Link
+                href="/submissions/news?submit=1"
+                className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-[#233578] shadow-lg shadow-slate-950/10 transition hover:bg-indigo-50"
+              >
+                <Plus className="h-4 w-4" />
+                Submit work
+              </Link>
+            ) : (
+              <button
+                onClick={() => setIsAddWorkerOpen(true)}
+                className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-[#233578] shadow-lg shadow-slate-950/10 transition hover:bg-indigo-50"
+              >
+                <Plus className="h-4 w-4" />
+                Add a worker
+              </button>
             )}
           </div>
         </div>
-      </div>
+      </section>
 
       {feedbackMsg && (
         <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold rounded-2xl flex items-center justify-between shadow-sm animate-in fade-in">
@@ -588,35 +640,29 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* ============================================================== */}
-      {/* 2. MAIN TASKATI GRID LAYOUT (8 COLS LEFT, 4 COLS RIGHT)         */}
-      {/* ============================================================== */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* ============================================================ */}
-        {/* LEFT COLUMN: OVERVIEW, TASKS, METRICS, MONITOR (SPAN 8)      */}
-        {/* ============================================================ */}
-        <div className="lg:col-span-8 space-y-6">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <div className="contents">
           {/* CARD 1: OVERVIEW BAR CHART (100% REAL MONGODB DATA) */}
-          <div className="relative overflow-hidden bg-white rounded-3xl p-6 md:p-7 border border-slate-200/75 shadow-[0_10px_35px_-12px_rgba(15,23,42,0.07)]">
+          <div className="relative overflow-hidden bg-white/95 rounded-[28px] p-5 md:p-7 border border-white shadow-[0_20px_60px_-34px_rgba(15,23,42,0.24)] ring-1 ring-slate-200/70 order-1 lg:order-none lg:col-span-8 lg:row-start-1">
             <div className="pointer-events-none absolute -top-24 -right-24 w-64 h-64 rounded-full bg-gradient-to-br from-[#4E6BFF]/10 via-[#8B5CF6]/10 to-transparent blur-3xl" />
 
             <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
               <div className="flex items-start gap-3">
-                <div className="hidden sm:flex w-10 h-10 rounded-2xl bg-gradient-to-br from-[#4E6BFF]/15 to-[#8B5CF6]/15 border border-[#4E6BFF]/20 items-center justify-center text-[#4E6BFF] shrink-0 mt-0.5 shadow-xs">
+                <div className="hidden sm:flex w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 items-center justify-center text-[#4E6BFF] shrink-0 mt-0.5">
                   <BarChart2 className="w-5 h-5" />
                 </div>
                 <div>
                   <div className="flex items-center gap-2.5 flex-wrap">
                     <h3 className="text-lg font-extrabold text-slate-900 tracking-tight">
-                      Overview
+                      Production overview
                     </h3>
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50/90 border border-emerald-200/80 text-[10px] font-bold text-emerald-700 shadow-2xs">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200/80 text-[10px] font-bold text-emerald-700">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                       Live • Asia/Dhaka
                     </span>
                   </div>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Real-time production and target allocation analytics
+                  <p className="text-xs text-slate-500 mt-1">
+                    Production output and target allocation across your team
                   </p>
                 </div>
               </div>
@@ -642,7 +688,7 @@ export default function DashboardPage() {
             </div>
 
             {/* Real Period KPI Summary Strip */}
-            <div className="relative grid grid-cols-2 sm:grid-cols-4 gap-3.5 mb-7">
+            <div className="relative grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
               {overviewKpis.map((kpi) => {
                 const Icon = kpi.icon;
                 const clampedProgress = Math.max(
@@ -657,7 +703,7 @@ export default function DashboardPage() {
                 return (
                   <div
                     key={kpi.key}
-                    className={`group relative overflow-hidden bg-gradient-to-br ${kpi.cardGradient} text-white rounded-3xl p-4 sm:p-5 shadow-lg border border-white/10 flex flex-col justify-between min-h-[148px] hover:-translate-y-0.5 transition-all duration-300`}
+                    className={`group relative overflow-hidden bg-gradient-to-br ${kpi.cardGradient} text-white rounded-[24px] p-3.5 sm:p-4 shadow-lg border border-white/15 flex flex-col justify-between min-h-[128px] hover:-translate-y-1 hover:shadow-xl transition-all duration-300`}
                   >
                     {/* Subtle ambient glass highlights */}
                     <div className="pointer-events-none absolute -right-6 -top-6 w-24 h-24 rounded-full bg-white/15 blur-xl group-hover:bg-white/20 transition-colors" />
@@ -665,8 +711,8 @@ export default function DashboardPage() {
 
                     {/* Top row: Frosted Icon + Status Pill */}
                     <div className="relative flex items-center justify-between gap-2">
-                      <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/15 shrink-0 transition-transform duration-300 group-hover:scale-105">
-                        <Icon className="w-5 h-5 text-white" />
+                      <div className="w-9 h-9 rounded-[14px] bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/15 shrink-0 transition-transform duration-300 group-hover:scale-105">
+                        <Icon className="w-[18px] h-[18px] text-white" />
                       </div>
                       <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-white/15 backdrop-blur-sm text-white/95 border border-white/10 whitespace-nowrap">
                         {kpi.badge}
@@ -937,125 +983,139 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          {/* CARD 4: MAIN PRODUCTION METRICS (TASKATI MAIN HABITS STYLE) */}
-          <div className="mt-8 space-y-4">
+          {/* Today's production summary */}
+          {!isWorker && (
+          <div className="mt-0 space-y-4 order-2 lg:order-none lg:col-span-12 lg:row-start-2">
             <div className="flex items-center justify-between">
-              <h4 className="font-bold text-slate-900 text-base tracking-tight">
-                Main Production Metrics{" "}
-                <span className="text-xs font-normal text-slate-400">
-                  (Today)
-                </span>
-              </h4>
+              <div>
+                <h4 className="font-extrabold text-slate-900 text-[17px] tracking-tight">
+                  Main Production Metrics{" "}
+                  <span className="text-xs font-semibold text-slate-400">
+                    (Today)
+                  </span>
+                </h4>
+              </div>
               <Link
                 href={isWorker ? "/submissions/news" : "/reports"}
-                className="px-3.5 py-1 bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-bold rounded-full transition-colors shadow-xs"
+                className="px-3.5 py-2 bg-white hover:bg-indigo-50/70 border border-slate-200/80 hover:border-indigo-200 text-slate-700 text-xs font-bold rounded-xl transition-all shadow-sm"
               >
                 View All
               </Link>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-              {/* Block 1: Deep Navy/Indigo */}
-              <div className="bg-gradient-to-br from-[#2D2B75] via-[#242265] to-[#1A184D] text-white rounded-3xl p-5 shadow-lg shadow-indigo-950/15 flex flex-col justify-between h-36 border border-white/5 hover:-translate-y-0.5 transition-transform">
-                <div className="flex items-center justify-between">
-                  <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/10">
-                    <Users className="w-5 h-5 text-white" />
+            <div className={`grid grid-cols-2 gap-3.5 ${isWorker ? "sm:grid-cols-2" : "sm:grid-cols-4"}`}>
+              {!isWorker && (
+              <div className="group relative isolate overflow-hidden bg-gradient-to-br from-[#343182] via-[#29266F] to-[#191747] text-white rounded-[24px] p-4 sm:p-5 shadow-[0_16px_30px_-18px_rgba(35,32,104,0.55)] ring-1 ring-white/15 flex flex-col justify-between min-h-[136px] hover:-translate-y-1 hover:shadow-[0_22px_38px_-18px_rgba(35,32,104,0.6)] transition-all duration-200">
+                <div className="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full bg-indigo-300/20 blur-2xl transition-colors group-hover:bg-indigo-200/25" />
+                <div className="pointer-events-none absolute inset-x-5 top-0 h-px bg-gradient-to-r from-transparent via-white/45 to-transparent" />
+                <div className="relative flex items-center justify-between gap-2">
+                  <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/15 shadow-inner">
+                    <Users className="w-[18px] h-[18px] text-white" />
                   </div>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/10 text-white/90">
+                  <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-white/15 text-white/95 border border-white/10 backdrop-blur-sm">
                     {isWorker
                       ? "Active"
                       : `${displayStats.activeWorkers ?? displayStats.totalWorkers ?? 0} active`}
                   </span>
                 </div>
-                <div>
-                  <h3 className="text-3xl font-black tracking-tight tabular-nums">
+                <div className="relative">
+                  <p className="text-[11px] text-white/75 font-semibold truncate">
+                    {isWorker ? "Active Account" : "Total Staff"}
+                  </p>
+                  <h3 className="text-[34px] font-black tracking-[-0.04em] tabular-nums text-white leading-none mt-1">
                     {isWorker
                       ? "1"
                       : (displayStats.totalWorkers || 0).toLocaleString()}
                   </h3>
-                  <p className="text-[11px] text-white/80 font-semibold mt-0.5 truncate">
-                    {isWorker ? "Active Account" : "Total Staff"}
-                  </p>
                 </div>
               </div>
+              )}
 
-              {/* Block 2: Vibrant Blue */}
-              <div className="bg-gradient-to-br from-[#4E6BFF] via-[#3F5DF7] to-[#2F4EE8] text-white rounded-3xl p-5 shadow-lg shadow-blue-500/20 flex flex-col justify-between h-36 border border-white/5 hover:-translate-y-0.5 transition-transform">
-                <div className="flex items-center justify-between">
-                  <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/10">
-                    <FileText className="w-5 h-5 text-white" />
+              <div className="group relative isolate overflow-hidden bg-gradient-to-br from-[#5574FF] via-[#3F5DF7] to-[#2D49D8] text-white rounded-[24px] p-4 sm:p-5 shadow-[0_16px_30px_-18px_rgba(63,93,247,0.55)] ring-1 ring-white/20 flex flex-col justify-between min-h-[136px] hover:-translate-y-1 hover:shadow-[0_22px_38px_-18px_rgba(63,93,247,0.6)] transition-all duration-200">
+                <div className="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full bg-sky-200/20 blur-2xl transition-colors group-hover:bg-sky-100/25" />
+                <div className="pointer-events-none absolute inset-x-5 top-0 h-px bg-gradient-to-r from-transparent via-white/55 to-transparent" />
+                <div className="relative flex items-center justify-between gap-2">
+                  <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/20 shadow-inner">
+                    <FileText className="w-[18px] h-[18px] text-white" />
                   </div>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/15 text-white/95">
+                  <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-white/15 text-white/95 border border-white/10 backdrop-blur-sm">
                     {isWorker
                       ? `Target ${displayStats.todayNewsTarget || 0}`
-                      : `Total ${(displayStats.totalNews || 0).toLocaleString()}`}
+                      : `All-time ${(displayStats.totalNews || 0).toLocaleString()}`}
                   </span>
                 </div>
-                <div>
-                  <h3 className="text-3xl font-black tracking-tight tabular-nums">
+                <div className="relative">
+                  <p className="text-[11px] text-white/80 font-semibold truncate">
+                    Today News
+                  </p>
+                  <h3 className="text-[34px] font-black tracking-[-0.04em] tabular-nums text-white leading-none mt-1">
                     {isWorker
                       ? `${displayStats.todayNewsCount || 0}`
                       : (displayStats.todayNews || 0).toLocaleString()}
                   </h3>
-                  <p className="text-[11px] text-white/80 font-semibold mt-0.5 truncate">
-                    Today News
-                  </p>
                 </div>
               </div>
 
-              {/* Block 3: Rich Violet/Purple */}
-              <div className="bg-gradient-to-br from-[#8B5CF6] via-[#7C3AED] to-[#6D28D9] text-white rounded-3xl p-5 shadow-lg shadow-purple-500/20 flex flex-col justify-between h-36 border border-white/5 hover:-translate-y-0.5 transition-transform">
-                <div className="flex items-center justify-between">
-                  <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/10">
-                    <Video className="w-5 h-5 text-white" />
+              <div className="group relative isolate overflow-hidden bg-gradient-to-br from-[#9865FF] via-[#7C3AED] to-[#6424D3] text-white rounded-[24px] p-4 sm:p-5 shadow-[0_16px_30px_-18px_rgba(124,58,237,0.55)] ring-1 ring-white/20 flex flex-col justify-between min-h-[136px] hover:-translate-y-1 hover:shadow-[0_22px_38px_-18px_rgba(124,58,237,0.6)] transition-all duration-200">
+                <div className="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full bg-fuchsia-200/20 blur-2xl transition-colors group-hover:bg-fuchsia-100/25" />
+                <div className="pointer-events-none absolute inset-x-5 top-0 h-px bg-gradient-to-r from-transparent via-white/55 to-transparent" />
+                <div className="relative flex items-center justify-between gap-2">
+                  <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/20 shadow-inner">
+                    <Video className="w-[18px] h-[18px] text-white" />
                   </div>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/15 text-white/95">
+                  <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-white/15 text-white/95 border border-white/10 backdrop-blur-sm">
                     {isWorker
                       ? `Target ${displayStats.todayVideoTarget || 0}`
-                      : `Total ${(displayStats.totalVideos || 0).toLocaleString()}`}
+                      : `All-time ${(displayStats.totalVideos || 0).toLocaleString()}`}
                   </span>
                 </div>
-                <div>
-                  <h3 className="text-3xl font-black tracking-tight tabular-nums">
+                <div className="relative">
+                  <p className="text-[11px] text-white/80 font-semibold truncate">
+                    Today Videos
+                  </p>
+                  <h3 className="text-[34px] font-black tracking-[-0.04em] tabular-nums text-white leading-none mt-1">
                     {isWorker
                       ? `${displayStats.todayVideoCount || 0}`
                       : (displayStats.todayVideos || 0).toLocaleString()}
                   </h3>
-                  <p className="text-[11px] text-white/80 font-semibold mt-0.5 truncate">
-                    Today Videos
-                  </p>
                 </div>
               </div>
 
-              {/* Block 4: Pink / Rose */}
-              <div className="bg-gradient-to-br from-[#F43F5E] via-[#E11D48] to-[#BE123C] text-white rounded-3xl p-5 shadow-lg shadow-rose-500/20 flex flex-col justify-between h-36 border border-white/5 hover:-translate-y-0.5 transition-transform">
-                <div className="flex items-center justify-between">
-                  <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/10">
-                    <Target className="w-5 h-5 text-white" />
+              {!isWorker && (
+              <div className="group relative isolate overflow-hidden bg-gradient-to-br from-[#FB4568] via-[#E11D48] to-[#BE123C] text-white rounded-[24px] p-4 sm:p-5 shadow-[0_16px_30px_-18px_rgba(225,29,72,0.5)] ring-1 ring-white/20 flex flex-col justify-between min-h-[136px] hover:-translate-y-1 hover:shadow-[0_22px_38px_-18px_rgba(225,29,72,0.58)] transition-all duration-200">
+                <div className="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full bg-rose-200/20 blur-2xl transition-colors group-hover:bg-rose-100/25" />
+                <div className="pointer-events-none absolute inset-x-5 top-0 h-px bg-gradient-to-r from-transparent via-white/55 to-transparent" />
+                <div className="relative flex items-center justify-between gap-2">
+                  <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/20 shadow-inner">
+                    <Target className="w-[18px] h-[18px] text-white" />
                   </div>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/15 text-white/95">
+                  <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-white/15 text-white/95 border border-white/10 backdrop-blur-sm">
                     {displayStats.flaggedCount || 0} flagged
                   </span>
                 </div>
-                <div>
-                  <h3 className="text-3xl font-black tracking-tight tabular-nums">
-                    {displayStats.targetCompletionRate || 0}%
-                  </h3>
-                  <p className="text-[11px] text-white/80 font-semibold mt-0.5 truncate">
-                    Target Met
+                <div className="relative">
+                  <p className="text-[11px] text-white/80 font-semibold truncate">
+                    {hasDailyTargets ? "Target Met" : "No daily target"}
                   </p>
+                  <h3 className="text-[34px] font-black tracking-[-0.04em] tabular-nums text-white leading-none mt-1">
+                    {hasDailyTargets
+                      ? `${displayStats.targetCompletionRate || 0}%`
+                      : "N/A"}
+                  </h3>
                 </div>
               </div>
+              )}
             </div>
           </div>
+          )}
 
           {/* CARD 5: WORKER DAILY SUBMISSION & TARGET MONITOR TABLE */}
           {(isSuperAdmin || isManager) && (
-            <div className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden mt-8">
-              <div className="p-6 md:p-7 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="bg-white/95 rounded-[26px] border border-white shadow-[0_18px_52px_-34px_rgba(15,23,42,0.24)] ring-1 ring-slate-200/70 overflow-hidden mt-1 order-5 lg:order-none lg:col-span-8 lg:row-start-3">
+              <div className="p-5 md:p-6 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-xl bg-[#4E6BFF]/10 text-[#4E6BFF] flex items-center justify-center">
+                    <div className="w-9 h-9 rounded-xl bg-indigo-50 text-[#4E6BFF] border border-indigo-100 flex items-center justify-center">
                       <Target className="w-4 h-4" />
                     </div>
                     <h3 className="font-bold text-slate-900 text-base">
@@ -1070,10 +1130,23 @@ export default function DashboardPage() {
                   </p>
                 </div>
 
-                <div className="flex items-center gap-3">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <div className="relative w-full sm:w-56">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="search"
+                      placeholder="Search workers..."
+                      value={searchTerm}
+                      onChange={(e) => {
+                        setSearchTerm(e.target.value);
+                        setWorkerMonitorPage(0);
+                      }}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/80 py-2.5 pl-9 pr-3 text-xs font-medium text-slate-700 outline-none transition focus:border-indigo-300 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
+                    />
+                  </div>
                   <button
                     onClick={() => setIsAddWorkerOpen(true)}
-                    className="px-4 py-2 bg-[#4E6BFF] hover:bg-[#3D5AF1] text-white text-xs font-bold rounded-xl transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
+                    className="px-4 py-2.5 bg-gradient-to-r from-[#4E6BFF] to-[#6D5DFB] hover:brightness-105 text-white text-xs font-bold rounded-xl transition-all shadow-md shadow-indigo-500/20 flex items-center gap-1.5 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Add Worker</span>
@@ -1082,9 +1155,9 @@ export default function DashboardPage() {
               </div>
 
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
+                <table className="w-full border-separate border-spacing-x-0 border-spacing-y-2 text-left text-xs">
                   <thead>
-                    <tr className="bg-slate-50/70 text-slate-500 uppercase font-bold border-b border-slate-100 text-[11px] tracking-wider">
+                    <tr className="bg-slate-50/80 text-slate-500 uppercase font-bold border-b border-slate-100 text-[10px] tracking-[0.12em]">
                       <th className="py-3.5 px-5">Worker Name</th>
                       <th className="py-3.5 px-4">Department</th>
                       <th className="py-3.5 px-4 text-center">Today's News</th>
@@ -1096,7 +1169,7 @@ export default function DashboardPage() {
                       <th className="py-3.5 px-5 text-right">Action</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody>
                     {workerDailyList.length === 0 ? (
                       <tr>
                         <td
@@ -1114,29 +1187,51 @@ export default function DashboardPage() {
                         </td>
                       </tr>
                     ) : (
-                      workerDailyList.map((w: any) => {
+                      paginatedWorkerDailyList.map((w: any, index: number) => {
+                        const workerIndex =
+                          currentWorkerMonitorPage * workerMonitorPageSize +
+                          index;
+                        const color =
+                          WORKER_MONITOR_COLORS[
+                            workerIndex % WORKER_MONITOR_COLORS.length
+                          ];
+                        const hasDailyTarget =
+                          Number(w.todayNewsTarget || 0) +
+                            Number(w.todayVideoTarget || 0) >
+                          0;
+                        const completion = hasDailyTarget
+                          ? Math.min(
+                              100,
+                              Math.max(
+                                0,
+                                Number(w.targetCompletionPercentage) || 0,
+                              ),
+                            )
+                          : 0;
                         const isAllMet =
-                          w.status === "TARGET_MET" ||
-                          w.targetCompletionPercentage >= 100;
+                          hasDailyTarget &&
+                          (w.status === "TARGET_MET" || completion >= 100);
 
                         return (
                           <tr
                             key={w.workerId}
-                            className="hover:bg-slate-50/60 transition-colors"
+                            className={`bg-gradient-to-r text-white shadow-sm transition hover:brightness-110 ${color.row}`}
                           >
                             {/* Worker Name & Avatar */}
-                            <td className="py-3.5 px-5">
+                            <td className="rounded-l-xl py-3.5 px-5">
                               <div className="flex items-center gap-3">
-                                <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-[#4E6BFF] to-[#8B5CF6] text-white font-bold flex items-center justify-center text-xs shrink-0 shadow-xs">
+                                <div
+                                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-gradient-to-br text-xs font-bold text-white shadow-sm ${color.avatar}`}
+                                >
                                   {w.name
                                     ? w.name.slice(0, 1).toUpperCase()
                                     : "W"}
                                 </div>
                                 <div>
-                                  <p className="font-bold text-slate-900 leading-tight">
+                                  <p className="font-bold leading-tight text-white">
                                     {w.name}
                                   </p>
-                                  <p className="text-[11px] text-slate-400 mt-0.5">
+                                  <p className="mt-0.5 text-[11px] text-white/75">
                                     {w.email}
                                   </p>
                                 </div>
@@ -1145,84 +1240,88 @@ export default function DashboardPage() {
 
                             {/* Department */}
                             <td className="py-3.5 px-4">
-                              <span className="px-2.5 py-0.5 bg-slate-100 text-slate-700 font-semibold rounded-md text-[11px]">
+                              <span className="rounded-md border border-white/25 bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white">
                                 {w.departmentName || "General Desk"}
                               </span>
                             </td>
 
                             {/* Today's News */}
                             <td className="py-3.5 px-4 text-center">
-                              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-blue-50/80 border border-blue-100 rounded-lg">
-                                <FileText className="w-3.5 h-3.5 text-[#4E6BFF]" />
-                                <span className="font-extrabold text-slate-900 text-xs">
+                              <div className="mx-auto inline-flex min-w-[72px] flex-col items-center rounded-xl border border-white/25 bg-white/15 px-3 py-1.5 shadow-sm">
+                                <span className="text-base font-black leading-none tabular-nums text-white">
                                   {w.todayNewsCount}
                                 </span>
-                                <span className="text-[11px] text-slate-400">
-                                  / {w.todayNewsTarget}
+                                <span className="mt-1 text-[10px] font-semibold leading-none text-white/75">
+                                  of {w.todayNewsTarget}
                                 </span>
                               </div>
                             </td>
 
                             {/* Today's Videos */}
                             <td className="py-3.5 px-4 text-center">
-                              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-purple-50/80 border border-purple-100 rounded-lg">
-                                <Video className="w-3.5 h-3.5 text-[#8B5CF6]" />
-                                <span className="font-extrabold text-slate-900 text-xs">
+                              <div className="mx-auto inline-flex min-w-[72px] flex-col items-center rounded-xl border border-white/25 bg-white/15 px-3 py-1.5 shadow-sm">
+                                <span className="text-base font-black leading-none tabular-nums text-white">
                                   {w.todayVideoCount}
                                 </span>
-                                <span className="text-[11px] text-slate-400">
-                                  / {w.todayVideoTarget}
+                                <span className="mt-1 text-[10px] font-semibold leading-none text-white/75">
+                                  of {w.todayVideoTarget}
                                 </span>
                               </div>
                             </td>
 
                             {/* Progress Bar */}
                             <td className="py-3.5 px-4 text-center">
-                              <div className="max-w-[120px] mx-auto">
-                                <div className="flex items-center justify-between text-[11px] font-bold text-slate-700 mb-1">
-                                  <span>{w.targetCompletionPercentage}%</span>
-                                  <span className="text-slate-400 font-normal">
-                                    {w.todayNewsCount + w.todayVideoCount}/
-                                    {w.todayNewsTarget + w.todayVideoTarget}
+                              <div className="mx-auto max-w-[120px]">
+                                {hasDailyTarget ? (
+                                  <>
+                                    <div className="mb-1 flex items-center justify-between text-[11px] font-bold text-white">
+                                      <span>{completion}%</span>
+                                      <span className="font-normal text-white/75">
+                                        {Number(w.todayNewsCount || 0) +
+                                          Number(w.todayVideoCount || 0)}
+                                        /{Number(w.todayNewsTarget || 0) +
+                                          Number(w.todayVideoTarget || 0)}
+                                      </span>
+                                    </div>
+                                    <div className="h-2 w-full overflow-hidden rounded-full bg-black/20">
+                                      <div
+                                        className={`h-full rounded-full transition-all duration-300 ${color.progress}`}
+                                        style={{ width: `${completion}%` }}
+                                      />
+                                    </div>
+                                  </>
+                                ) : (
+                                  <span className="inline-flex rounded-full border border-white/25 bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white/90">
+                                    No target
                                   </span>
-                                </div>
-                                <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                                  <div
-                                    className={`h-full transition-all duration-300 ${
-                                      w.targetCompletionPercentage >= 100
-                                        ? "bg-[#10B981]"
-                                        : w.targetCompletionPercentage >= 50
-                                          ? "bg-[#4E6BFF]"
-                                          : "bg-[#F43F5E]"
-                                    }`}
-                                    style={{
-                                      width: `${Math.min(100, w.targetCompletionPercentage)}%`,
-                                    }}
-                                  />
-                                </div>
+                                )}
                               </div>
                             </td>
 
                             {/* Status */}
                             <td className="py-3.5 px-4 text-center">
-                              {isAllMet ? (
-                                <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-extrabold rounded-full inline-flex items-center gap-1">
-                                  <CheckCircle2 className="w-3 h-3" />
+                              {!hasDailyTarget ? (
+                                <span className="inline-flex items-center rounded-full border border-white/25 bg-white/15 px-2.5 py-1 text-[10px] font-bold text-white">
+                                  Not assigned
+                                </span>
+                              ) : isAllMet ? (
+                                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10px] font-extrabold text-emerald-700">
+                                  <CheckCircle2 className="h-3 w-3" />
                                   Target Met
                                 </span>
                               ) : (
-                                <span className="px-2.5 py-1 bg-blue-50 text-[#4E6BFF] border border-blue-200 text-[10px] font-extrabold rounded-full inline-flex items-center gap-1">
-                                  <Clock className="w-3 h-3" />
+                                <span className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-[10px] font-extrabold text-blue-700">
+                                  <Clock className="h-3 w-3" />
                                   In Progress
                                 </span>
                               )}
                             </td>
 
                             {/* Actions */}
-                            <td className="py-3.5 px-5 text-right">
+                            <td className="rounded-r-xl py-3.5 px-5 text-right">
                               <button
                                 onClick={() => openTargetModal(w)}
-                                className="px-3 py-1.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold rounded-lg shadow-xs transition-colors cursor-pointer"
+                                className="cursor-pointer rounded-lg border border-white/80 bg-white/80 px-3 py-2 text-[11px] font-bold text-slate-700 transition-colors hover:bg-white"
                               >
                                 Assign Target
                               </button>
@@ -1234,28 +1333,69 @@ export default function DashboardPage() {
                   </tbody>
                 </table>
               </div>
+              {workerMonitorPageCount > 1 && (
+                <div className="flex items-center justify-between border-t border-slate-100 px-5 py-3">
+                  <span className="text-[11px] font-medium text-slate-500">
+                    Showing{" "}
+                    {currentWorkerMonitorPage * workerMonitorPageSize + 1}-
+                    {Math.min(
+                      (currentWorkerMonitorPage + 1) * workerMonitorPageSize,
+                      workerDailyList.length,
+                    )}{" "}
+                    of {workerDailyList.length}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      aria-label="Previous worker monitor page"
+                      onClick={() =>
+                        setWorkerMonitorPage(currentWorkerMonitorPage - 1)
+                      }
+                      disabled={currentWorkerMonitorPage === 0}
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                    </button>
+                    <span className="min-w-10 text-center text-[11px] font-bold text-slate-600">
+                      {currentWorkerMonitorPage + 1}/{workerMonitorPageCount}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Next worker monitor page"
+                      onClick={() =>
+                        setWorkerMonitorPage(currentWorkerMonitorPage + 1)
+                      }
+                      disabled={
+                        currentWorkerMonitorPage >= workerMonitorPageCount - 1
+                      }
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
 
-        {/* ============================================================ */}
-        {/* RIGHT COLUMN: IN PROGRESS & TARGET COMPLETION (SPAN 4)       */}
-        {/* ============================================================ */}
-        <div className="lg:col-span-4 space-y-6">
+        <div className="contents">
           {/* CARD 1: IN PROGRESS (ADMIN & MANAGER ONLY - REAL USER DATA ONLY) */}
           {(isSuperAdmin || isManager) && (
-            <div className="bg-white rounded-3xl p-6 md:p-7 border border-slate-100 shadow-sm flex flex-col justify-between">
+            <div className="bg-white/95 rounded-[26px] p-5 md:p-6 border border-white shadow-[0_18px_52px_-34px_rgba(15,23,42,0.24)] ring-1 ring-slate-200/70 flex flex-col justify-between order-3 lg:order-none lg:col-span-4 lg:row-start-1">
               <div>
                 <div className="flex items-center justify-between mb-5">
                   <div className="flex items-center gap-2">
-                    <Clock className="w-4 h-4 text-[#4E6BFF]" />
-                    <h4 className="font-bold text-slate-900 text-base tracking-tight">
+                    <span className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center">
+                      <Clock className="w-4 h-4 text-[#4E6BFF]" />
+                    </span>
+                    <h4 className="font-extrabold text-slate-900 text-base tracking-tight">
                       In Progress
                     </h4>
                   </div>
                   <Link
                     href="/workers"
-                    className="px-3.5 py-1 bg-[#4E6BFF] hover:bg-[#3D5AF1] text-white text-[11px] font-bold rounded-full transition-colors shadow-sm"
+                    className="px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-[#3D50BD] text-[11px] font-bold rounded-xl transition-colors"
                   >
                     View all
                   </Link>
@@ -1265,74 +1405,99 @@ export default function DashboardPage() {
                 <div className="space-y-3">
                   {inProgressWorkers.length > 0 ? (
                     inProgressWorkers.map((w: any, index: number) => {
-                      const colors = [
-                        {
-                          pill: "bg-[#4E6BFF] text-white shadow-xs",
-                          bar: "bg-[#4E6BFF]",
-                        },
-                        {
-                          pill: "bg-[#F43F5E] text-white shadow-xs",
-                          bar: "bg-[#F43F5E]",
-                        },
-                        {
-                          pill: "bg-[#8B5CF6] text-white shadow-xs",
-                          bar: "bg-[#8B5CF6]",
-                        },
-                        {
-                          pill: "bg-[#10B981] text-white shadow-xs",
-                          bar: "bg-[#10B981]",
-                        },
+                      const color = IN_PROGRESS_COLORS[
+                        index % IN_PROGRESS_COLORS.length
                       ];
-                      const c = colors[index % colors.length];
-
+                      const hasDailyTarget =
+                        Number(w.todayNewsTarget || 0) +
+                          Number(w.todayVideoTarget || 0) >
+                        0;
+                      const completion = hasDailyTarget
+                        ? Math.min(
+                            100,
+                            Math.max(
+                              0,
+                              Number(w.targetCompletionPercentage) || 0,
+                            ),
+                          )
+                        : 0;
                       return (
                         <div
                           key={w.workerId || index}
-                          className="space-y-2 p-3 rounded-2xl bg-slate-50/70 border border-slate-100"
+                          className={`group relative isolate overflow-hidden rounded-[20px] bg-gradient-to-br p-3.5 text-white shadow-[0_10px_24px_-16px_rgba(15,23,42,0.6)] ring-1 ring-white/15 transition-all duration-200 hover:-translate-y-0.5 ${color.gradient}`}
                         >
-                          <div className="flex items-center justify-between">
-                            <span
-                              className={`text-[11px] font-bold px-3 py-0.5 rounded-full ${c.pill}`}
-                            >
-                              {w.name}
-                            </span>
-                            <span className="text-xs font-black text-slate-800">
-                              {w.targetCompletionPercentage || 0}%
-                            </span>
-                          </div>
+                          <div
+                            className={`pointer-events-none absolute -right-5 -top-6 h-20 w-20 rounded-full blur-2xl ${color.glow}`}
+                          />
+                          <div className="pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent via-white/45 to-transparent" />
+                          <div className="relative space-y-3">
+                            <div className="flex items-center justify-between gap-3">
+                              <div className="flex min-w-0 items-center gap-2.5">
+                                <span
+                                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/15 text-xs font-bold text-white shadow-inner backdrop-blur-md"
+                                >
+                                  {w.name?.charAt(0)?.toUpperCase() || "W"}
+                                </span>
+                                <span className="truncate text-sm font-semibold text-white">
+                                  {w.name}
+                                </span>
+                              </div>
+                              {hasDailyTarget ? (
+                                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/15 bg-white/10 px-2 py-1 text-xs font-semibold tabular-nums text-white">
+                                  {completion}%
+                                  <span className="text-[10px] font-medium text-white/70">
+                                    done
+                                  </span>
+                                </span>
+                              ) : (
+                                <span className="shrink-0 rounded-full border border-white/15 bg-white/10 px-2 py-1 text-[10px] font-medium text-white/75">
+                                  No target
+                                </span>
+                              )}
+                            </div>
 
-                          {/* Real count of News and Videos posted */}
-                          <div className="flex items-center justify-between text-xs font-semibold text-slate-600 pt-0.5">
-                            <div className="flex items-center gap-1.5">
-                              <FileText className="w-3.5 h-3.5 text-[#4E6BFF]" />
-                              <span>
-                                News:{" "}
-                                <strong className="text-slate-900">
+                            <div className="grid grid-cols-2 gap-2">
+                              <div className="min-w-0 rounded-xl border border-white/10 bg-white/10 px-2.5 py-2">
+                                <div className="flex items-center gap-1.5 text-[10px] font-medium text-white/75">
+                                  <FileText className="h-3.5 w-3.5 shrink-0" />
+                                  <span>News</span>
+                                </div>
+                                <div className="mt-1 text-sm font-bold tabular-nums text-white">
                                   {w.todayNewsCount || 0}
-                                </strong>
-                                /{w.todayNewsTarget || 0}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-1.5">
-                              <Video className="w-3.5 h-3.5 text-[#F43F5E]" />
-                              <span>
-                                Videos:{" "}
-                                <strong className="text-slate-900">
+                                  <span className="ml-1 text-xs font-medium text-white/65">
+                                    / {w.todayNewsTarget || 0}
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="min-w-0 rounded-xl border border-white/10 bg-white/10 px-2.5 py-2">
+                                <div className="flex items-center gap-1.5 text-[10px] font-medium text-white/75">
+                                  <Video className="h-3.5 w-3.5 shrink-0" />
+                                  <span>Videos</span>
+                                </div>
+                                <div className="mt-1 text-sm font-bold tabular-nums text-white">
                                   {w.todayVideoCount || 0}
-                                </strong>
-                                /{w.todayVideoTarget || 0}
-                              </span>
+                                  <span className="ml-1 text-xs font-medium text-white/65">
+                                    / {w.todayVideoTarget || 0}
+                                  </span>
+                                </div>
+                              </div>
                             </div>
-                          </div>
 
-                          {/* Progress bar */}
-                          <div className="w-full bg-slate-200/70 h-2 rounded-full overflow-hidden">
-                            <div
-                              className={`h-full ${c.bar} transition-all duration-300 rounded-full`}
-                              style={{
-                                width: `${Math.min(100, Math.max(0, w.targetCompletionPercentage || 0))}%`,
-                              }}
-                            />
+                            {hasDailyTarget && (
+                              <div
+                                role="progressbar"
+                                aria-label={`${w.name} daily target completion`}
+                                aria-valuemin={0}
+                                aria-valuemax={100}
+                                aria-valuenow={completion}
+                                className="h-1.5 w-full overflow-hidden rounded-full bg-white/20"
+                              >
+                                <div
+                                  className="h-full rounded-full bg-white/90 transition-[width] duration-300"
+                                  style={{ width: `${completion}%` }}
+                                />
+                              </div>
+                            )}
                           </div>
                         </div>
                       );
@@ -1344,37 +1509,73 @@ export default function DashboardPage() {
                         No active workers registered
                       </p>
                       <p className="text-[11px] text-slate-400 mt-0.5">
-                        Add workers below to track live submissions.
+                        Worker progress will appear here once they are active.
                       </p>
                     </div>
                   )}
                 </div>
+                {inProgressPageCount > 1 && (
+                  <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
+                    <span className="text-xs font-medium text-slate-500">
+                      Showing {currentInProgressPage * inProgressPageSize + 1}-
+                      {Math.min(
+                        (currentInProgressPage + 1) * inProgressPageSize,
+                        workersProgressList.length,
+                      )}{" "}
+                      of {workersProgressList.length}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        aria-label="Previous page"
+                        onClick={() =>
+                          setInProgressPage(currentInProgressPage - 1)
+                        }
+                        disabled={currentInProgressPage === 0}
+                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Next page"
+                        onClick={() =>
+                          setInProgressPage(currentInProgressPage + 1)
+                        }
+                        disabled={
+                          currentInProgressPage >= inProgressPageCount - 1
+                        }
+                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
-              {/* Taskati Big Blue Button at bottom of card */}
-              <button
-                onClick={() => setIsAddWorkerOpen(true)}
-                className="w-full mt-6 py-3.5 px-4 bg-[#4E6BFF] hover:bg-[#3D5AF1] text-white font-bold rounded-2xl text-xs flex items-center justify-center gap-2 shadow-lg shadow-blue-500/25 transition-all cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>+ Add New Worker</span>
-              </button>
             </div>
           )}
 
           {/* FOR WORKERS ONLY: QUICK SUBMISSION CARD */}
           {isWorker && (
-            <div className="bg-white rounded-3xl p-6 md:p-7 border border-slate-100 shadow-sm flex flex-col justify-between">
-              <div>
-                <div className="flex items-center gap-2.5 mb-2">
-                  <div className="w-8 h-8 rounded-xl bg-[#4E6BFF]/10 text-[#4E6BFF] flex items-center justify-center">
-                    <Target className="w-4 h-4" />
+            <div className="relative isolate h-fit self-start overflow-hidden rounded-[26px] border border-indigo-100 bg-gradient-to-br from-white via-white to-indigo-50/80 p-5 shadow-[0_20px_50px_-32px_rgba(63,93,247,0.35)] ring-1 ring-white md:p-6 order-3 lg:order-none lg:col-span-4 lg:row-start-1">
+              <div className="pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full bg-indigo-200/35 blur-3xl" />
+              <div className="relative">
+                <div className="mb-2 flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-[#5574FF] to-[#343182] text-white shadow-lg shadow-indigo-500/25">
+                    <Target className="h-[18px] w-[18px]" />
                   </div>
-                  <h4 className="font-bold text-slate-900 text-base tracking-tight">
-                    Daily Production
-                  </h4>
+                  <div>
+                    <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-indigo-500">
+                      Worker tools
+                    </p>
+                    <h4 className="text-base font-extrabold tracking-tight text-slate-900">
+                      Daily Production
+                    </h4>
+                  </div>
                 </div>
-                <p className="text-xs text-slate-500 mb-6 leading-relaxed">
+                <p className="mb-5 text-xs leading-relaxed text-slate-500">
                   Submit news articles and video links to meet your daily
                   production target. Valid submissions are auto-verified in real
                   time.
@@ -1382,8 +1583,8 @@ export default function DashboardPage() {
 
                 <div className="space-y-3">
                   <Link
-                    href="/submissions/news"
-                    className="w-full py-3.5 px-4 bg-[#4E6BFF] hover:bg-[#3D5AF1] text-white font-bold text-xs rounded-2xl flex items-center justify-center gap-2 shadow-lg shadow-blue-500/20 transition-all text-center"
+                    href="/submissions/news?submit=1"
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#5574FF] to-[#3D5AF1] px-4 py-3.5 text-center text-xs font-bold text-white shadow-lg shadow-blue-500/25 transition-all hover:-translate-y-0.5 hover:shadow-xl hover:shadow-blue-500/30 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200"
                   >
                     <Plus className="w-4 h-4" />
                     <span>Submit News Article</span>
@@ -1391,7 +1592,7 @@ export default function DashboardPage() {
 
                   <Link
                     href="/submissions/videos"
-                    className="w-full py-3.5 px-4 bg-[#8B5CF6] hover:bg-[#7C3AED] text-white font-bold text-xs rounded-2xl flex items-center justify-center gap-2 shadow-lg shadow-purple-500/20 transition-all text-center"
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#9865FF] to-[#6424D3] px-4 py-3.5 text-center text-xs font-bold text-white shadow-lg shadow-purple-500/25 transition-all hover:-translate-y-0.5 hover:shadow-xl hover:shadow-purple-500/30 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-purple-200"
                   >
                     <Plus className="w-4 h-4" />
                     <span>Submit Facebook Video</span>
@@ -1402,17 +1603,23 @@ export default function DashboardPage() {
           )}
 
           {/* CARD 2: WORKER TARGET COMPLETION GAUGE & RATES */}
-          <div className="bg-white rounded-3xl p-6 md:p-7 border border-slate-100 shadow-sm">
+          {!isWorker && (
+          <div className="bg-white/95 rounded-[26px] p-5 md:p-6 border border-white shadow-[0_18px_52px_-34px_rgba(15,23,42,0.24)] ring-1 ring-slate-200/70 order-4 lg:order-none lg:col-span-4 lg:row-start-3">
             <div className="flex items-center justify-between mb-4">
-              <div>
-                <h4 className="font-bold text-slate-900 text-base tracking-tight">
-                  Target Completion
-                </h4>
-                <p className="text-[11px] text-slate-400 font-medium">
-                  Worker individual completion rate
-                </p>
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#5574FF] to-[#2D49D8] text-white shadow-md shadow-blue-900/20">
+                  <Target className="h-4 w-4" />
+                </div>
+                <div>
+                  <h4 className="font-extrabold text-slate-900 text-base tracking-tight">
+                    Target Completion
+                  </h4>
+                  <p className="text-[11px] text-slate-500 font-medium">
+                    Worker individual completion rate
+                  </p>
+                </div>
               </div>
-              <span className="text-[11px] font-extrabold text-[#4E6BFF] px-2.5 py-1 rounded-full bg-[#4E6BFF]/10">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-white px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#5574FF] to-[#2D49D8] shadow-sm">
                 Today
               </span>
             </div>
@@ -1441,66 +1648,150 @@ export default function DashboardPage() {
 
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
                 <span className="text-4xl font-black text-slate-900 tracking-tight">
-                  {displayStats.targetCompletionRate || 0}%
+                  {averageTargetCompletion === null
+                    ? "N/A"
+                    : `${averageTargetCompletion}%`}
                 </span>
-                <span className="text-xs text-slate-400 font-bold mt-1">
-                  Average Met
+                <span className="text-xs text-slate-500 font-bold mt-1">
+                  {hasCompletionTargets ? "Average Met" : "No targets"}
                 </span>
               </div>
             </div>
 
             {/* Bottom Worker Completion List (K Koto % Complete Korse) */}
-            <div className="space-y-3.5 mt-6 pt-5 border-t border-slate-100">
-              {workersProgressList.length === 0 ? (
+            <div className="space-y-2.5 mt-6 pt-5 border-t border-slate-100">
+              {workerProgressEntries.length === 0 ? (
                 <div className="py-2 text-center text-slate-400 text-xs font-semibold">
                   No workers assigned yet.
                 </div>
               ) : (
-                workersProgressList.slice(0, 5).map((w: any, idx: number) => {
-                  const workerColor = WORKER_COLORS[idx % WORKER_COLORS.length];
-                  const totalDone =
-                    (w.todayNewsCount || 0) + (w.todayVideoCount || 0);
-                  const totalTarget =
-                    (w.todayNewsTarget || 0) + (w.todayVideoTarget || 0);
+                <>
+                  {paginatedTargetCompletionWorkers.map(
+                    (w: any, idx: number) => {
+                      const workerIndex =
+                        currentTargetCompletionPage * targetCompletionPageSize +
+                        idx;
+                      const workerColor =
+                        WORKER_COLORS[workerIndex % WORKER_COLORS.length];
+                      const color =
+                        IN_PROGRESS_COLORS[
+                          workerIndex % IN_PROGRESS_COLORS.length
+                        ];
+                      const totalDone =
+                        (Number(w.todayNewsCount) || 0) +
+                        (Number(w.todayVideoCount) || 0);
+                      const totalTarget =
+                        (Number(w.todayNewsTarget) || 0) +
+                        (Number(w.todayVideoTarget) || 0);
+                      const hasTarget = totalTarget > 0;
+                      const completion = hasTarget
+                        ? Math.min(
+                            100,
+                            Math.round(
+                              (Math.max(0, totalDone) / totalTarget) * 100,
+                            ),
+                          )
+                        : null;
 
-                  return (
-                    <div key={w.workerId || idx} className="space-y-1.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            className="w-2.5 h-2.5 rounded-full shrink-0"
-                            style={{ backgroundColor: workerColor }}
-                          />
-                          <span className="font-bold text-slate-800 truncate">
-                            {w.name}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span className="text-[11px] text-slate-400 font-medium">
-                            {totalDone}/{totalTarget} works
-                          </span>
-                          <span className="font-extrabold text-slate-900 px-2 py-0.5 rounded-md bg-slate-100 text-[11px]">
-                            {w.targetCompletionPercentage || 0}%
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Mini progress bar for each worker */}
-                      <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
+                      return (
                         <div
-                          className="h-full transition-all duration-300 rounded-full"
-                          style={{
-                            backgroundColor: workerColor,
-                            width: `${Math.min(100, Math.max(0, w.targetCompletionPercentage || 0))}%`,
-                          }}
-                        />
+                          key={w.workerId || idx}
+                          className={`rounded-xl bg-gradient-to-r px-3 py-2.5 text-white shadow-sm transition hover:brightness-110 ${color.gradient}`}
+                        >
+                          <div className="flex items-center justify-between text-xs">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0 ring-2 ring-white/35"
+                                style={{ backgroundColor: workerColor }}
+                              />
+                              <span className="font-bold text-white truncate">
+                                {w.name}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="text-[11px] text-white/75 font-medium">
+                                {hasTarget
+                                  ? `${totalDone}/${totalTarget} works`
+                                  : `${totalDone} works`}
+                              </span>
+                              <span className="font-extrabold text-white px-2 py-0.5 rounded-md border border-white/25 bg-white/15 text-[11px]">
+                                {hasTarget ? `${completion}%` : "No target"}
+                              </span>
+                            </div>
+                          </div>
+
+                          {hasTarget && (
+                            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-black/20">
+                              <div
+                                className="h-full rounded-full transition-all duration-300"
+                                style={{
+                                  backgroundColor: workerColor,
+                                  width: `${completion}%`,
+                                }}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    },
+                  )}
+                  {targetCompletionPageCount > 1 && (
+                    <div className="flex items-center justify-between pt-1">
+                      <span className="text-[10px] font-medium text-slate-500">
+                        Showing{" "}
+                        {currentTargetCompletionPage *
+                          targetCompletionPageSize +
+                          1}
+                        -
+                        {Math.min(
+                          (currentTargetCompletionPage + 1) *
+                            targetCompletionPageSize,
+                          workerProgressEntries.length,
+                        )}{" "}
+                        of {workerProgressEntries.length}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          aria-label="Previous target completion page"
+                          onClick={() =>
+                            setTargetCompletionPage(
+                              currentTargetCompletionPage - 1,
+                            )
+                          }
+                          disabled={currentTargetCompletionPage === 0}
+                          className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <ChevronLeft className="h-3.5 w-3.5" />
+                        </button>
+                        <span className="min-w-8 text-center text-[10px] font-bold text-slate-600">
+                          {currentTargetCompletionPage + 1}/
+                          {targetCompletionPageCount}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label="Next target completion page"
+                          onClick={() =>
+                            setTargetCompletionPage(
+                              currentTargetCompletionPage + 1,
+                            )
+                          }
+                          disabled={
+                            currentTargetCompletionPage >=
+                            targetCompletionPageCount - 1
+                          }
+                          className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        </button>
                       </div>
                     </div>
-                  );
-                })
+                  )}
+                </>
               )}
             </div>
           </div>
+          )}
         </div>
       </div>
 
@@ -1508,8 +1799,8 @@ export default function DashboardPage() {
       {/* MODAL: ASSIGN DAILY TARGET                                     */}
       {/* ============================================================== */}
       {targetModalOpen && selectedWorker && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 bg-slate-950/45 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-[28px] max-w-md w-full p-6 shadow-[0_28px_90px_-28px_rgba(15,23,42,0.5)] border border-white animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between pb-3 border-b mb-4">
               <div>
                 <h3 className="font-bold text-slate-900 text-base">
@@ -1596,8 +1887,8 @@ export default function DashboardPage() {
       {/* MODAL: ADD WORKER                                              */}
       {/* ============================================================== */}
       {isAddWorkerOpen && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 bg-slate-950/45 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-[28px] max-w-md w-full p-6 shadow-[0_28px_90px_-28px_rgba(15,23,42,0.5)] border border-white animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between pb-3 border-b mb-4">
               <h3 className="font-bold text-slate-900 text-base">
                 Add New Worker
@@ -1676,8 +1967,8 @@ export default function DashboardPage() {
       {/* MODAL: ADD NEWSPAPER                                           */}
       {/* ============================================================== */}
       {isAddNewspaperOpen && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 bg-slate-950/45 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-[28px] max-w-md w-full p-6 shadow-[0_28px_90px_-28px_rgba(15,23,42,0.5)] border border-white animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between pb-3 border-b mb-4">
               <h3 className="font-bold text-slate-900 text-base">
                 Add Newspaper (Website)
@@ -1744,8 +2035,8 @@ export default function DashboardPage() {
       {/* MODAL: ADD FACEBOOK PAGE                                       */}
       {/* ============================================================== */}
       {isAddFbPageOpen && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 bg-slate-950/45 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-[28px] max-w-md w-full p-6 shadow-[0_28px_90px_-28px_rgba(15,23,42,0.5)] border border-white animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between pb-3 border-b mb-4">
               <h3 className="font-bold text-slate-900 text-base">
                 Add Facebook Page
