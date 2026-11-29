@@ -325,34 +325,14 @@ export default function DashboardPage() {
       ? Math.round((overviewTotals.videos / overviewProduced) * 100)
       : 0;
   const targetRemaining = Math.max(overviewTotals.target - overviewProduced, 0);
-  const attainmentStatus =
+  const attainmentLabel =
     overviewTotals.target === 0
-      ? {
-          label: "No target",
-          badgeClass: "bg-slate-100 text-slate-600 ring-slate-200/80",
-          barClass: "from-slate-300 to-slate-400",
-          ringColor: "#94A3B8",
-        }
+      ? "No quota"
       : overviewAchievement >= 100
-        ? {
-            label: "Achieved",
-            badgeClass: "bg-emerald-50 text-emerald-700 ring-emerald-200/80",
-            barClass: "from-emerald-400 to-emerald-600",
-            ringColor: "#10B981",
-          }
+        ? "Achieved"
         : overviewAchievement >= 50
-          ? {
-              label: "On track",
-              badgeClass: "bg-blue-50 text-[#3D5AF1] ring-blue-200/80",
-              barClass: "from-[#607BFF] to-[#3B55E6]",
-              ringColor: "#4E6BFF",
-            }
-          : {
-              label: "In progress",
-              badgeClass: "bg-amber-50 text-amber-700 ring-amber-200/80",
-              barClass: "from-amber-400 to-orange-500",
-              ringColor: "#F59E0B",
-            };
+          ? "On track"
+          : "In progress";
   const overviewKpis = [
     {
       key: "news",
@@ -365,15 +345,8 @@ export default function DashboardPage() {
       badge: overviewProduced > 0 ? `${newsSharePct}% mix` : "Articles",
       progress: newsSharePct,
       icon: FileText,
-      accentBar: "from-[#607BFF] to-[#3B55E6]",
-      glowBg: "bg-[#4E6BFF]/15",
-      cardStyle:
-        "from-white via-white to-[#4E6BFF]/[0.05] border-[#4E6BFF]/15 hover:border-[#4E6BFF]/35 hover:shadow-[0_12px_28px_-8px_rgba(78,107,255,0.2)]",
-      iconWrap:
-        "bg-gradient-to-br from-[#4E6BFF]/15 to-[#4E6BFF]/5 text-[#3D5AF1] ring-1 ring-[#4E6BFF]/20",
-      badgeStyle: "bg-[#4E6BFF]/10 text-[#3D5AF1] ring-1 ring-[#4E6BFF]/15",
-      valueStyle: "text-slate-900 group-hover:text-[#3D5AF1] transition-colors",
-      barFill: "from-[#607BFF] to-[#3B55E6]",
+      cardGradient:
+        "from-[#4E6BFF] via-[#3F5DF7] to-[#2F4EE8] shadow-blue-500/20",
     },
     {
       key: "videos",
@@ -386,15 +359,8 @@ export default function DashboardPage() {
       badge: overviewProduced > 0 ? `${videoSharePct}% mix` : "Reels",
       progress: videoSharePct,
       icon: Video,
-      accentBar: "from-[#FB5A77] to-[#E11D48]",
-      glowBg: "bg-[#F43F5E]/15",
-      cardStyle:
-        "from-white via-white to-[#F43F5E]/[0.05] border-[#F43F5E]/15 hover:border-[#F43F5E]/35 hover:shadow-[0_12px_28px_-8px_rgba(244,63,94,0.2)]",
-      iconWrap:
-        "bg-gradient-to-br from-[#F43F5E]/15 to-[#F43F5E]/5 text-[#E11D48] ring-1 ring-[#F43F5E]/20",
-      badgeStyle: "bg-[#F43F5E]/10 text-[#E11D48] ring-1 ring-[#F43F5E]/15",
-      valueStyle: "text-slate-900 group-hover:text-[#E11D48] transition-colors",
-      barFill: "from-[#FB5A77] to-[#E11D48]",
+      cardGradient:
+        "from-[#F43F5E] via-[#E11D48] to-[#BE123C] shadow-rose-500/20",
     },
     {
       key: "target",
@@ -402,7 +368,7 @@ export default function DashboardPage() {
       value: overviewTotals.target.toLocaleString(),
       subtext:
         overviewTotals.target > 0
-          ? `${overviewProduced.toLocaleString()} produced so far`
+          ? `${overviewProduced.toLocaleString()} produced`
           : "No quota assigned",
       badge:
         overviewTotals.target > 0
@@ -412,15 +378,8 @@ export default function DashboardPage() {
           : "Quota",
       progress: overviewTotals.target > 0 ? overviewAchievement : 0,
       icon: Target,
-      accentBar: "from-[#A78BFA] to-[#7C3AED]",
-      glowBg: "bg-[#8B5CF6]/15",
-      cardStyle:
-        "from-white via-white to-[#8B5CF6]/[0.05] border-[#8B5CF6]/15 hover:border-[#8B5CF6]/35 hover:shadow-[0_12px_28px_-8px_rgba(139,92,246,0.2)]",
-      iconWrap:
-        "bg-gradient-to-br from-[#8B5CF6]/15 to-[#8B5CF6]/5 text-[#7C3AED] ring-1 ring-[#8B5CF6]/20",
-      badgeStyle: "bg-[#8B5CF6]/10 text-[#7C3AED] ring-1 ring-[#8B5CF6]/15",
-      valueStyle: "text-slate-900 group-hover:text-[#7C3AED] transition-colors",
-      barFill: "from-[#A78BFA] to-[#7C3AED]",
+      cardGradient:
+        "from-[#8B5CF6] via-[#7C3AED] to-[#6D28D9] shadow-purple-500/20",
     },
     {
       key: "attainment",
@@ -430,18 +389,13 @@ export default function DashboardPage() {
         overviewTotals.target > 0
           ? `${overviewProduced}/${overviewTotals.target} target met`
           : "Awaiting period target",
-      badge: attainmentStatus.label,
+      badge: attainmentLabel,
       progress: overviewAchievement,
       icon: Trophy,
-      accentBar: attainmentStatus.barClass,
-      glowBg: "bg-emerald-500/12",
-      cardStyle:
-        "from-white via-white to-slate-100/70 border-slate-200/80 hover:border-slate-300 hover:shadow-[0_12px_28px_-8px_rgba(15,23,42,0.12)]",
-      iconWrap:
-        "bg-gradient-to-br from-slate-900/10 to-slate-900/5 text-slate-800 ring-1 ring-slate-900/10",
-      badgeStyle: `${attainmentStatus.badgeClass} ring-1`,
-      valueStyle: "text-slate-900",
-      barFill: attainmentStatus.barClass,
+      cardGradient:
+        overviewTotals.target > 0 && overviewAchievement >= 100
+          ? "from-[#10B981] via-[#059669] to-[#047857] shadow-emerald-500/20"
+          : "from-[#2D2B75] via-[#242265] to-[#1A184D] shadow-indigo-950/20",
       showRing: true,
     },
   ];
@@ -703,41 +657,30 @@ export default function DashboardPage() {
                 return (
                   <div
                     key={kpi.key}
-                    className={`group relative overflow-hidden rounded-2xl p-4 bg-gradient-to-br border shadow-[0_2px_12px_rgba(15,23,42,0.03)] transition-all duration-300 hover:-translate-y-0.5 ${kpi.cardStyle}`}
+                    className={`group relative overflow-hidden bg-gradient-to-br ${kpi.cardGradient} text-white rounded-3xl p-4 sm:p-5 shadow-lg border border-white/10 flex flex-col justify-between min-h-[148px] hover:-translate-y-0.5 transition-all duration-300`}
                   >
-                    {/* Top gradient accent hairline */}
-                    <div
-                      className={`absolute inset-x-0 top-0 h-[2.5px] bg-gradient-to-r ${kpi.accentBar} opacity-75 group-hover:opacity-100 transition-opacity`}
-                    />
-                    {/* Ambient corner glow */}
-                    <div
-                      className={`pointer-events-none absolute -right-6 -top-6 w-20 h-20 rounded-full blur-2xl opacity-50 group-hover:opacity-90 transition-opacity ${kpi.glowBg}`}
-                    />
+                    {/* Subtle ambient glass highlights */}
+                    <div className="pointer-events-none absolute -right-6 -top-6 w-24 h-24 rounded-full bg-white/15 blur-xl group-hover:bg-white/20 transition-colors" />
+                    <div className="pointer-events-none absolute -left-6 -bottom-8 w-20 h-20 rounded-full bg-black/10 blur-xl" />
 
-                    {/* Top row: Icon + Micro-badge */}
+                    {/* Top row: Frosted Icon + Status Pill */}
                     <div className="relative flex items-center justify-between gap-2">
-                      <div
-                        className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-105 ${kpi.iconWrap}`}
-                      >
-                        <Icon className="w-4 h-4" />
+                      <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/15 shrink-0 transition-transform duration-300 group-hover:scale-105">
+                        <Icon className="w-5 h-5 text-white" />
                       </div>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold tracking-tight whitespace-nowrap ${kpi.badgeStyle}`}
-                      >
+                      <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-white/15 backdrop-blur-sm text-white/95 border border-white/10 whitespace-nowrap">
                         {kpi.badge}
                       </span>
                     </div>
 
-                    {/* Middle: Label, Big Value & Optional Radial Gauge */}
+                    {/* Middle: Big Tabular Figure, Label & Optional Radial Ring */}
                     <div className="relative mt-3.5 flex items-end justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="text-[11px] font-bold text-slate-500 tracking-tight truncate">
-                          {kpi.label}
-                        </p>
-                        <p
-                          className={`text-2xl sm:text-[26px] font-black tracking-tight tabular-nums leading-none mt-1.5 ${kpi.valueStyle}`}
-                        >
+                        <h3 className="text-2xl sm:text-3xl font-black tracking-tight tabular-nums leading-none text-white">
                           {kpi.value}
+                        </h3>
+                        <p className="text-[11px] text-white/85 font-semibold mt-1.5 truncate">
+                          {kpi.label}
                         </p>
                       </div>
 
@@ -753,7 +696,7 @@ export default function DashboardPage() {
                               cy="19"
                               r={radius}
                               fill="none"
-                              stroke="#E2E8F0"
+                              stroke="rgba(255,255,255,0.22)"
                               strokeWidth="3.5"
                             />
                             <circle
@@ -761,7 +704,7 @@ export default function DashboardPage() {
                               cy="19"
                               r={radius}
                               fill="none"
-                              stroke={attainmentStatus.ringColor}
+                              stroke="#FFFFFF"
                               strokeWidth="3.5"
                               strokeLinecap="round"
                               strokeDasharray={circumference}
@@ -773,17 +716,17 @@ export default function DashboardPage() {
                       )}
                     </div>
 
-                    {/* Bottom micro-progress bar & caption */}
-                    <div className="relative mt-3.5">
-                      <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                    {/* Bottom micro-progress bar & subtext */}
+                    <div className="relative mt-3">
+                      <div className="h-1.5 w-full rounded-full bg-white/20 overflow-hidden">
                         <div
-                          className={`h-full rounded-full bg-gradient-to-r ${kpi.barFill} transition-all duration-500`}
+                          className="h-full rounded-full bg-white transition-all duration-500"
                           style={{
                             width: `${clampedProgress > 0 ? Math.max(clampedProgress, 6) : 0}%`,
                           }}
                         />
                       </div>
-                      <p className="text-[10px] font-semibold text-slate-400 mt-1.5 truncate">
+                      <p className="text-[10px] font-medium text-white/75 mt-1.5 truncate">
                         {kpi.subtext}
                       </p>
                     </div>
