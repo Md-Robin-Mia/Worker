@@ -1,7 +1,7 @@
-﻿'use client';
+'use client';
 
 import React, { useState, useEffect } from 'react';
-import { apiRequest } from '@/lib/api';
+import { apiRequest, getApiBaseUrl } from '@/lib/api';
 import { BarChart3, Download, Printer, Filter, Calendar } from 'lucide-react';
 
 export default function ReportsPage() {
@@ -15,8 +15,22 @@ export default function ReportsPage() {
     });
   }, []);
 
-  const handleDownloadCSV = () => {
-    window.open('http://localhost:5000/api/reports/export', '_blank');
+  const handleDownloadCSV = async () => {
+    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+    const res = await fetch(`${getApiBaseUrl()}/reports/export`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      credentials: 'include',
+    });
+    if (!res.ok) return;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'newswork-report.csv';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   };
 
   const handlePrint = () => {

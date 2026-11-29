@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { useTranslations, useLocale } from "next-intl";
 import { apiRequest } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { useNotifications } from "@/lib/notification-context";
 import { Link, useRouter, usePathname } from "@/i18n/routing";
 import {
   Users,
@@ -46,6 +47,7 @@ import {
 
 export default function DashboardPage() {
   const { user, logout } = useAuth();
+  const { unreadCount } = useNotifications();
   const t = useTranslations("dashboard");
   const locale = useLocale();
   const router = useRouter();
@@ -267,7 +269,14 @@ export default function DashboardPage() {
     revokedCount: 0,
     targetCompletionRate: 0,
     publishingTrend: [],
+    overviewAnalytics: {
+      daily: [],
+      weekly: [],
+      monthly: [],
+      yearly: [],
+    },
     newspaperDistribution: [],
+    facebookPageDistribution: [],
     topPerformers: [],
     workerPerformanceOverview: [],
     dailyWorkersProgress: [],
@@ -285,106 +294,30 @@ export default function DashboardPage() {
       (w.departmentName || "").toLowerCase().includes(searchTerm.toLowerCase()),
   );
 
-  // Dynamic Overview Bar Chart Data matching selected timeframe (Daily, Weekly, Monthly, Yearly)
-  const getOverviewData = () => {
-    const totalNews = displayStats.totalNews || 0;
-    const totalVideos = displayStats.totalVideos || 0;
-    const todayNews = displayStats.todayNews || 0;
-    const todayVideos = displayStats.todayVideos || 0;
+  // Strictly real MongoDB Overview Analytics for Daily, Weekly, Monthly, Yearly
+  const overviewChartData: Array<{
+    name: string;
+    news: number;
+    videos: number;
+    target: number;
+  }> = displayStats.overviewAnalytics?.[overviewTab] || [];
 
-    if (overviewTab === "daily") {
-      if (
-        displayStats.publishingTrend &&
-        displayStats.publishingTrend.length > 0
-      ) {
-        return displayStats.publishingTrend.map((item: any) => ({
-          name: item.date || "Day",
-          news: item.news || 0,
-          videos: item.videos || 0,
-          target: Math.max((item.news || 0) + (item.videos || 0), 6),
-        }));
-      }
-      return [
-        { name: "Mon", news: 4, videos: 2, target: 8 },
-        { name: "Tue", news: 6, videos: 3, target: 10 },
-        { name: "Wed", news: 5, videos: 4, target: 8 },
-        { name: "Thu", news: 8, videos: 5, target: 12 },
-        { name: "Fri", news: 7, videos: 3, target: 10 },
-        {
-          name: "Sat",
-          news: todayNews || 5,
-          videos: todayVideos || 3,
-          target: 10,
-        },
-        {
-          name: "Sun",
-          news: todayNews || 6,
-          videos: todayVideos || 4,
-          target: 12,
-        },
-      ];
-    }
+  const overviewTotals = overviewChartData.reduce(
+    (acc, item) => ({
+      news: acc.news + (item.news || 0),
+      videos: acc.videos + (item.videos || 0),
+      target: acc.target + (item.target || 0),
+    }),
+    { news: 0, videos: 0, target: 0 },
+  );
 
-    if (overviewTab === "weekly") {
-      return [
-        {
-          name: "Week 1",
-          news: Math.max(Math.round(totalNews * 0.22), 16),
-          videos: Math.max(Math.round(totalVideos * 0.2), 8),
-          target: 24,
-        },
-        {
-          name: "Week 2",
-          news: Math.max(Math.round(totalNews * 0.28), 24),
-          videos: Math.max(Math.round(totalVideos * 0.25), 14),
-          target: 32,
-        },
-        {
-          name: "Week 3",
-          news: Math.max(Math.round(totalNews * 0.24), 20),
-          videos: Math.max(Math.round(totalVideos * 0.3), 16),
-          target: 30,
-        },
-        {
-          name: "Week 4",
-          news: Math.max(Math.round(totalNews * 0.26), todayNews + 18),
-          videos: Math.max(Math.round(totalVideos * 0.25), todayVideos + 10),
-          target: 28,
-        },
-      ];
-    }
-
-    if (overviewTab === "yearly") {
-      return [
-        { name: "2023", news: 140, videos: 60, target: 180 },
-        { name: "2024", news: 230, videos: 110, target: 300 },
-        { name: "2025", news: 360, videos: 155, target: 480 },
-        {
-          name: "2026",
-          news: Math.max(totalNews + 120, 180),
-          videos: Math.max(totalVideos + 50, 75),
-          target: 240,
-        },
-      ];
-    }
-
-    // Default: 'monthly' (matches Taskati reference aesthetic: Jan, Feb, Mar, Apr, May, Jun)
-    return [
-      { name: "Jan", news: 28, videos: 16, target: 35 },
-      { name: "Feb", news: 22, videos: 34, target: 48 },
-      { name: "Mar", news: 16, videos: 22, target: 30 },
-      { name: "Apr", news: 26, videos: 48, target: 56 },
-      { name: "May", news: 32, videos: 38, target: 44 },
-      {
-        name: "Jun",
-        news: Math.max(totalNews + todayNews, 36),
-        videos: Math.max(totalVideos + todayVideos, 24),
-        target: 50,
-      },
-    ];
-  };
-
-  const overviewChartData = getOverviewData();
+  const overviewProduced = overviewTotals.news + overviewTotals.videos;
+  const overviewAchievement =
+    overviewTotals.target > 0
+      ? Math.min(100, Math.round((overviewProduced / overviewTotals.target) * 100))
+      : 0;
+  const hasOverviewActivity =
+    overviewProduced > 0 || overviewTotals.target > 0;
 
   // Active workers list
   const workersProgressList = displayStats.dailyWorkersProgress || [];
@@ -489,12 +422,18 @@ export default function DashboardPage() {
           </button>
 
           {/* Notification Bell Button */}
-          <div className="relative">
-            <button className="w-10 h-10 bg-white border border-slate-100 rounded-full shadow-sm flex items-center justify-center text-slate-700 hover:bg-slate-50 transition-all cursor-pointer relative">
-              <Bell className="w-4 h-4 text-slate-700" />
-              <span className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-slate-900 ring-2 ring-white" />
-            </button>
-          </div>
+          <Link
+            href="/notifications"
+            aria-label="Notifications"
+            className="w-10 h-10 bg-white border border-slate-100 rounded-full shadow-sm flex items-center justify-center text-slate-700 hover:bg-slate-50 transition-all cursor-pointer relative"
+          >
+            <Bell className="w-4 h-4 text-slate-700" />
+            {unreadCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#F43F5E] text-white text-[10px] font-extrabold flex items-center justify-center ring-2 ring-white">
+                {unreadCount > 99 ? "99+" : unreadCount}
+              </span>
+            )}
+          </Link>
 
           {/* User Profile Pill */}
           <div className="relative">
@@ -574,29 +513,35 @@ export default function DashboardPage() {
         {/* LEFT COLUMN: OVERVIEW, TASKS, METRICS, MONITOR (SPAN 8)      */}
         {/* ============================================================ */}
         <div className="lg:col-span-8 space-y-6">
-          {/* CARD 1: OVERVIEW BAR CHART */}
-          <div className="bg-white rounded-3xl p-6 md:p-7 border border-slate-100 shadow-sm">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+          {/* CARD 1: OVERVIEW BAR CHART (100% REAL MONGODB DATA) */}
+          <div className="bg-white rounded-3xl p-6 md:p-7 border border-slate-100/90 shadow-[0_4px_24px_rgba(15,23,42,0.03)]">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
               <div>
-                <h3 className="text-lg font-bold text-slate-900 tracking-tight">
-                  Overview
-                </h3>
+                <div className="flex items-center gap-2.5">
+                  <h3 className="text-lg font-extrabold text-slate-900 tracking-tight">
+                    Overview
+                  </h3>
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200/70 text-[10px] font-bold text-emerald-700">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                    Live • Asia/Dhaka
+                  </span>
+                </div>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Production and target allocation analytics
+                  Real-time production and target allocation analytics
                 </p>
               </div>
 
-              {/* Timeframe Tabs: Daily | Weekly | Monthly | Yearly */}
-              <div className="flex items-center gap-4 text-xs font-bold text-slate-400 self-start sm:self-auto">
+              {/* Modern Segmented Timeframe Switcher */}
+              <div className="inline-flex items-center p-1 bg-slate-100/90 rounded-2xl border border-slate-200/60 self-start sm:self-auto">
                 {(["daily", "weekly", "monthly", "yearly"] as const).map(
                   (tab) => (
                     <button
                       key={tab}
                       onClick={() => setOverviewTab(tab)}
-                      className={`capitalize transition-all cursor-pointer relative py-1 ${
+                      className={`capitalize px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                         overviewTab === tab
-                          ? "text-slate-900 font-extrabold after:absolute after:bottom-0 after:left-1/2 after:-translate-x-1/2 after:w-4 after:h-0.5 after:bg-[#4E6BFF] after:rounded-full"
-                          : "hover:text-slate-600"
+                          ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-900/5"
+                          : "text-slate-500 hover:text-slate-800"
                       }`}
                     >
                       {tab}
@@ -606,84 +551,241 @@ export default function DashboardPage() {
               </div>
             </div>
 
+            {/* Real Period KPI Summary Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
+              <div className="px-3.5 py-2.5 rounded-2xl bg-[#4E6BFF]/[0.06] border border-[#4E6BFF]/15">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  News Published
+                </p>
+                <p className="text-lg font-black text-[#3D5AF1] mt-0.5 tabular-nums">
+                  {overviewTotals.news.toLocaleString()}
+                </p>
+              </div>
+              <div className="px-3.5 py-2.5 rounded-2xl bg-[#F43F5E]/[0.06] border border-[#F43F5E]/15">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Videos Uploaded
+                </p>
+                <p className="text-lg font-black text-[#E11D48] mt-0.5 tabular-nums">
+                  {overviewTotals.videos.toLocaleString()}
+                </p>
+              </div>
+              <div className="px-3.5 py-2.5 rounded-2xl bg-[#8B5CF6]/[0.06] border border-[#8B5CF6]/15">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Target Goals
+                </p>
+                <p className="text-lg font-black text-[#7C3AED] mt-0.5 tabular-nums">
+                  {overviewTotals.target.toLocaleString()}
+                </p>
+              </div>
+              <div className="px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200/70">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Goal Attainment
+                </p>
+                <p className="text-lg font-black text-slate-900 mt-0.5 tabular-nums">
+                  {overviewAchievement}%
+                </p>
+              </div>
+            </div>
+
             {/* Recharts Multi-Color Grouped Bar Chart */}
-            <div className="h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={overviewChartData}
-                  barGap={5}
-                  barCategoryGap="20%"
-                >
-                  <CartesianGrid
-                    strokeDasharray="3 3"
-                    vertical={false}
-                    stroke="#F1F5F9"
-                  />
-                  <XAxis
-                    dataKey="name"
-                    stroke="#CBD5E1"
-                    fontSize={12}
-                    tickLine={false}
-                    axisLine={false}
-                    tick={{ fill: "#64748B", fontWeight: 600 }}
-                  />
-                  <YAxis
-                    stroke="#CBD5E1"
-                    fontSize={11}
-                    tickLine={false}
-                    axisLine={false}
-                    tick={{ fill: "#94A3B8" }}
-                  />
-                  <Tooltip
-                    cursor={{ fill: "#F8FAFC" }}
-                    contentStyle={{
-                      backgroundColor: "#0F172A",
-                      borderRadius: "12px",
-                      color: "#FFFFFF",
-                      fontSize: "12px",
-                      border: "none",
-                      boxShadow: "0 10px 15px -3px rgba(0, 0, 0, 0.1)",
-                    }}
-                  />
-                  <Bar
-                    dataKey="news"
-                    fill="#4E6BFF"
-                    radius={[5, 5, 0, 0]}
-                    maxBarSize={16}
-                    name="News Published"
-                  />
-                  <Bar
-                    dataKey="videos"
-                    fill="#F43F5E"
-                    radius={[5, 5, 0, 0]}
-                    maxBarSize={16}
-                    name="Videos Uploaded"
-                  />
-                  <Bar
-                    dataKey="target"
-                    fill="#8B5CF6"
-                    radius={[5, 5, 0, 0]}
-                    maxBarSize={16}
-                    name="Target Goals"
-                  />
-                </BarChart>
-              </ResponsiveContainer>
+            <div className="h-64 w-full relative">
+              {loading ? (
+                <div className="h-full w-full rounded-2xl bg-slate-50 animate-pulse flex items-center justify-center text-xs font-semibold text-slate-400">
+                  Loading real analytics...
+                </div>
+              ) : (
+                <>
+                  {!hasOverviewActivity && (
+                    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center pointer-events-none">
+                      <div className="bg-white/90 backdrop-blur-sm border border-slate-200/80 rounded-2xl px-4 py-2.5 shadow-sm text-center">
+                        <p className="text-xs font-bold text-slate-700">
+                          No submissions or targets recorded for this{" "}
+                          {overviewTab} window yet
+                        </p>
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                          Bars update automatically as news, videos, and daily
+                          targets are saved.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={overviewChartData}
+                      barGap={6}
+                      barCategoryGap="22%"
+                    >
+                      <defs>
+                        <linearGradient
+                          id="newsBarGrad"
+                          x1="0"
+                          y1="0"
+                          x2="0"
+                          y2="1"
+                        >
+                          <stop offset="0%" stopColor="#607BFF" />
+                          <stop offset="100%" stopColor="#3B55E6" />
+                        </linearGradient>
+                        <linearGradient
+                          id="videoBarGrad"
+                          x1="0"
+                          y1="0"
+                          x2="0"
+                          y2="1"
+                        >
+                          <stop offset="0%" stopColor="#FB5A77" />
+                          <stop offset="100%" stopColor="#E11D48" />
+                        </linearGradient>
+                        <linearGradient
+                          id="targetBarGrad"
+                          x1="0"
+                          y1="0"
+                          x2="0"
+                          y2="1"
+                        >
+                          <stop offset="0%" stopColor="#A78BFA" />
+                          <stop offset="100%" stopColor="#7C3AED" />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid
+                        strokeDasharray="4 4"
+                        vertical={false}
+                        stroke="#F1F5F9"
+                      />
+                      <XAxis
+                        dataKey="name"
+                        stroke="#CBD5E1"
+                        fontSize={11}
+                        tickLine={false}
+                        axisLine={false}
+                        tick={{ fill: "#64748B", fontWeight: 600 }}
+                      />
+                      <YAxis
+                        allowDecimals={false}
+                        stroke="#CBD5E1"
+                        fontSize={11}
+                        tickLine={false}
+                        axisLine={false}
+                        tick={{ fill: "#94A3B8" }}
+                      />
+                      <Tooltip
+                        cursor={{ fill: "#F8FAFC", radius: 8 }}
+                        content={({ active, payload, label }) => {
+                          if (!active || !payload || payload.length === 0)
+                            return null;
+                          const newsVal = Number(
+                            payload.find((p) => p.dataKey === "news")?.value ||
+                              0,
+                          );
+                          const videoVal = Number(
+                            payload.find((p) => p.dataKey === "videos")
+                              ?.value || 0,
+                          );
+                          const targetVal = Number(
+                            payload.find((p) => p.dataKey === "target")
+                              ?.value || 0,
+                          );
+                          const pct =
+                            targetVal > 0
+                              ? Math.min(
+                                  100,
+                                  Math.round(
+                                    ((newsVal + videoVal) / targetVal) * 100,
+                                  ),
+                                )
+                              : null;
+
+                          return (
+                            <div className="bg-slate-900/95 backdrop-blur-md text-white rounded-2xl px-4 py-3 shadow-xl border border-white/10 text-xs min-w-[175px]">
+                              <div className="flex items-center justify-between gap-3 pb-2 mb-2 border-b border-white/10">
+                                <span className="font-extrabold text-white">
+                                  {label}
+                                </span>
+                                {pct !== null && (
+                                  <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-bold text-emerald-300">
+                                    {pct}% met
+                                  </span>
+                                )}
+                              </div>
+                              <div className="space-y-1.5">
+                                <div className="flex items-center justify-between gap-4">
+                                  <span className="flex items-center gap-1.5 text-slate-300">
+                                    <span className="w-2 h-2 rounded-full bg-[#4E6BFF]" />
+                                    News Published
+                                  </span>
+                                  <span className="font-extrabold tabular-nums">
+                                    {newsVal}
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between gap-4">
+                                  <span className="flex items-center gap-1.5 text-slate-300">
+                                    <span className="w-2 h-2 rounded-full bg-[#F43F5E]" />
+                                    Videos Uploaded
+                                  </span>
+                                  <span className="font-extrabold tabular-nums">
+                                    {videoVal}
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between gap-4">
+                                  <span className="flex items-center gap-1.5 text-slate-300">
+                                    <span className="w-2 h-2 rounded-full bg-[#8B5CF6]" />
+                                    Target Goals
+                                  </span>
+                                  <span className="font-extrabold tabular-nums">
+                                    {targetVal}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        }}
+                      />
+                      <Bar
+                        dataKey="news"
+                        fill="url(#newsBarGrad)"
+                        radius={[6, 6, 0, 0]}
+                        maxBarSize={16}
+                        name="News Published"
+                      />
+                      <Bar
+                        dataKey="videos"
+                        fill="url(#videoBarGrad)"
+                        radius={[6, 6, 0, 0]}
+                        maxBarSize={16}
+                        name="Videos Uploaded"
+                      />
+                      <Bar
+                        dataKey="target"
+                        fill="url(#targetBarGrad)"
+                        radius={[6, 6, 0, 0]}
+                        maxBarSize={16}
+                        name="Target Goals"
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </>
+              )}
             </div>
 
             {/* Bottom Legend */}
-            <div className="flex flex-wrap items-center gap-6 mt-4 pt-4 border-t border-slate-100 text-xs font-semibold text-slate-500">
-              <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#4E6BFF]" />
-                <span>News Published</span>
+            <div className="flex flex-wrap items-center justify-between gap-4 mt-4 pt-4 border-t border-slate-100 text-xs font-semibold text-slate-500">
+              <div className="flex flex-wrap items-center gap-6">
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#4E6BFF]" />
+                  <span>News Published</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#F43F5E]" />
+                  <span>Videos Uploaded</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#8B5CF6]" />
+                  <span>Target Goals</span>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#F43F5E]" />
-                <span>Videos Uploaded</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#8B5CF6]" />
-                <span>Target Goals</span>
-              </div>
+              <span className="text-[11px] text-slate-400 font-medium">
+                Source: MongoDB live submissions & daily targets
+              </span>
             </div>
           </div>
 
@@ -697,7 +799,7 @@ export default function DashboardPage() {
                 </span>
               </h4>
               <Link
-                href="/reports"
+                href={isWorker ? "/submissions/news" : "/reports"}
                 className="px-3.5 py-1 bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-bold rounded-full transition-colors shadow-xs"
               >
                 View All
@@ -706,12 +808,19 @@ export default function DashboardPage() {
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
               {/* Block 1: Deep Navy/Indigo */}
-              <div className="bg-gradient-to-br from-[#2D2B75] via-[#242265] to-[#1A184D] text-white rounded-3xl p-5 shadow-lg shadow-indigo-950/15 flex flex-col justify-between h-36 border border-white/5">
-                <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/10">
-                  <Users className="w-5 h-5 text-white" />
+              <div className="bg-gradient-to-br from-[#2D2B75] via-[#242265] to-[#1A184D] text-white rounded-3xl p-5 shadow-lg shadow-indigo-950/15 flex flex-col justify-between h-36 border border-white/5 hover:-translate-y-0.5 transition-transform">
+                <div className="flex items-center justify-between">
+                  <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/10">
+                    <Users className="w-5 h-5 text-white" />
+                  </div>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/10 text-white/90">
+                    {isWorker
+                      ? "Active"
+                      : `${displayStats.activeWorkers ?? displayStats.totalWorkers ?? 0} active`}
+                  </span>
                 </div>
                 <div>
-                  <h3 className="text-3xl font-black tracking-tight">
+                  <h3 className="text-3xl font-black tracking-tight tabular-nums">
                     {isWorker
                       ? "1"
                       : (displayStats.totalWorkers || 0).toLocaleString()}
@@ -723,12 +832,19 @@ export default function DashboardPage() {
               </div>
 
               {/* Block 2: Vibrant Blue */}
-              <div className="bg-gradient-to-br from-[#4E6BFF] via-[#3F5DF7] to-[#2F4EE8] text-white rounded-3xl p-5 shadow-lg shadow-blue-500/20 flex flex-col justify-between h-36 border border-white/5">
-                <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/10">
-                  <FileText className="w-5 h-5 text-white" />
+              <div className="bg-gradient-to-br from-[#4E6BFF] via-[#3F5DF7] to-[#2F4EE8] text-white rounded-3xl p-5 shadow-lg shadow-blue-500/20 flex flex-col justify-between h-36 border border-white/5 hover:-translate-y-0.5 transition-transform">
+                <div className="flex items-center justify-between">
+                  <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/10">
+                    <FileText className="w-5 h-5 text-white" />
+                  </div>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/15 text-white/95">
+                    {isWorker
+                      ? `Target ${displayStats.todayNewsTarget || 0}`
+                      : `Total ${(displayStats.totalNews || 0).toLocaleString()}`}
+                  </span>
                 </div>
                 <div>
-                  <h3 className="text-3xl font-black tracking-tight">
+                  <h3 className="text-3xl font-black tracking-tight tabular-nums">
                     {isWorker
                       ? `${displayStats.todayNewsCount || 0}`
                       : (displayStats.todayNews || 0).toLocaleString()}
@@ -740,12 +856,19 @@ export default function DashboardPage() {
               </div>
 
               {/* Block 3: Rich Violet/Purple */}
-              <div className="bg-gradient-to-br from-[#8B5CF6] via-[#7C3AED] to-[#6D28D9] text-white rounded-3xl p-5 shadow-lg shadow-purple-500/20 flex flex-col justify-between h-36 border border-white/5">
-                <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/10">
-                  <Video className="w-5 h-5 text-white" />
+              <div className="bg-gradient-to-br from-[#8B5CF6] via-[#7C3AED] to-[#6D28D9] text-white rounded-3xl p-5 shadow-lg shadow-purple-500/20 flex flex-col justify-between h-36 border border-white/5 hover:-translate-y-0.5 transition-transform">
+                <div className="flex items-center justify-between">
+                  <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/10">
+                    <Video className="w-5 h-5 text-white" />
+                  </div>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/15 text-white/95">
+                    {isWorker
+                      ? `Target ${displayStats.todayVideoTarget || 0}`
+                      : `Total ${(displayStats.totalVideos || 0).toLocaleString()}`}
+                  </span>
                 </div>
                 <div>
-                  <h3 className="text-3xl font-black tracking-tight">
+                  <h3 className="text-3xl font-black tracking-tight tabular-nums">
                     {isWorker
                       ? `${displayStats.todayVideoCount || 0}`
                       : (displayStats.todayVideos || 0).toLocaleString()}
@@ -757,12 +880,17 @@ export default function DashboardPage() {
               </div>
 
               {/* Block 4: Pink / Rose */}
-              <div className="bg-gradient-to-br from-[#F43F5E] via-[#E11D48] to-[#BE123C] text-white rounded-3xl p-5 shadow-lg shadow-rose-500/20 flex flex-col justify-between h-36 border border-white/5">
-                <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/10">
-                  <Target className="w-5 h-5 text-white" />
+              <div className="bg-gradient-to-br from-[#F43F5E] via-[#E11D48] to-[#BE123C] text-white rounded-3xl p-5 shadow-lg shadow-rose-500/20 flex flex-col justify-between h-36 border border-white/5 hover:-translate-y-0.5 transition-transform">
+                <div className="flex items-center justify-between">
+                  <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/10">
+                    <Target className="w-5 h-5 text-white" />
+                  </div>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/15 text-white/95">
+                    {displayStats.flaggedCount || 0} flagged
+                  </span>
                 </div>
                 <div>
-                  <h3 className="text-3xl font-black tracking-tight">
+                  <h3 className="text-3xl font-black tracking-tight tabular-nums">
                     {displayStats.targetCompletionRate || 0}%
                   </h3>
                   <p className="text-[11px] text-white/80 font-semibold mt-0.5 truncate">

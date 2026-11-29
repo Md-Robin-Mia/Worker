@@ -16,6 +16,235 @@ import {
 import { SubmissionStatus, UserRole } from '@newswork/shared';
 import mongoose from 'mongoose';
 
+interface OverviewBucket {
+  name: string;
+  news: number;
+  videos: number;
+  target: number;
+}
+
+interface OverviewAnalytics {
+  daily: OverviewBucket[];
+  weekly: OverviewBucket[];
+  monthly: OverviewBucket[];
+  yearly: OverviewBucket[];
+}
+
+function formatTimeAgo(date: Date): string {
+  const diffSec = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
+  if (diffSec < 60) return 'Just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  return `${diffDay}d ago`;
+}
+
+function shiftDhakaDate(baseDateStr: string, deltaDays: number): string {
+  const [y, m, d] = baseDateStr.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + deltaDays)).toISOString().slice(0, 10);
+}
+
+function formatShortDay(dateStr: string): string {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  });
+}
+
+async function buildOverviewAnalytics(
+  workerIds?: mongoose.Types.ObjectId[]
+): Promise<OverviewAnalytics> {
+  const todayDhaka = getDhakaDateString();
+  const [curYear, curMonth] = todayDhaka.split('-').map(Number);
+  const activeStatuses = [SubmissionStatus.AUTO_APPROVED, SubmissionStatus.FLAGGED];
+
+  const workerMatch = workerIds ? { workerId: { $in: workerIds } } : {};
+  const submissionBaseMatch = { status: { $in: activeStatuses }, ...workerMatch };
+
+  // 1. Last 28 days (covers 7-day daily + 4x7-day weekly)
+  const day28StartStr = shiftDhakaDate(todayDhaka, -27);
+  const { startUtc: day28StartUtc } = getDhakaDayRangeUtc(day28StartStr);
+
+  // 2. Last 6 months
+  const monthBuckets: Array<{ key: string; name: string }> = [];
+  for (let offset = 5; offset >= 0; offset--) {
+    const dt = new Date(Date.UTC(curYear, curMonth - 1 - offset, 1));
+    monthBuckets.push({
+      key: dt.toISOString().slice(0, 7),
+      name: dt.toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' }),
+    });
+  }
+  const monthStartStr = `${monthBuckets[0].key}-01`;
+  const { startUtc: monthStartUtc } = getDhakaDayRangeUtc(monthStartStr);
+
+  // 3. Last 4 years
+  const yearBuckets: string[] = [];
+  for (let offset = 3; offset >= 0; offset--) {
+    yearBuckets.push(String(curYear - offset));
+  }
+  const yearStartStr = `${yearBuckets[0]}-01-01`;
+  const { startUtc: yearStartUtc } = getDhakaDayRangeUtc(yearStartStr);
+
+  const { DailyTargetModel } = await import('../models/DailyTarget');
+
+  const [
+    dailyNewsAgg,
+    dailyVideoAgg,
+    dailyTargetAgg,
+    monthlyNewsAgg,
+    monthlyVideoAgg,
+    monthlyTargetAgg,
+    yearlyNewsAgg,
+    yearlyVideoAgg,
+    yearlyTargetAgg,
+  ] = await Promise.all([
+    NewsSubmissionModel.aggregate([
+      { $match: { ...submissionBaseMatch, submittedAt: { $gte: day28StartUtc } } },
+      {
+        $group: {
+          _id: { $dateToString: { format: '%Y-%m-%d', date: '$submittedAt', timezone: '+06:00' } },
+          count: { $sum: 1 },
+        },
+      },
+    ]),
+    VideoSubmissionModel.aggregate([
+      { $match: { ...submissionBaseMatch, submittedAt: { $gte: day28StartUtc } } },
+      {
+        $group: {
+          _id: { $dateToString: { format: '%Y-%m-%d', date: '$submittedAt', timezone: '+06:00' } },
+          count: { $sum: 1 },
+        },
+      },
+    ]),
+    DailyTargetModel.aggregate([
+      { $match: { ...workerMatch, date: { $gte: day28StartStr, $lte: todayDhaka } } },
+      { $group: { _id: '$date', total: { $sum: { $add: ['$newsTarget', '$videoTarget'] } } } },
+    ]),
+    NewsSubmissionModel.aggregate([
+      { $match: { ...submissionBaseMatch, submittedAt: { $gte: monthStartUtc } } },
+      {
+        $group: {
+          _id: { $dateToString: { format: '%Y-%m', date: '$submittedAt', timezone: '+06:00' } },
+          count: { $sum: 1 },
+        },
+      },
+    ]),
+    VideoSubmissionModel.aggregate([
+      { $match: { ...submissionBaseMatch, submittedAt: { $gte: monthStartUtc } } },
+      {
+        $group: {
+          _id: { $dateToString: { format: '%Y-%m', date: '$submittedAt', timezone: '+06:00' } },
+          count: { $sum: 1 },
+        },
+      },
+    ]),
+    DailyTargetModel.aggregate([
+      { $match: { ...workerMatch, date: { $gte: monthStartStr, $lte: todayDhaka } } },
+      {
+        $group: {
+          _id: { $substrBytes: ['$date', 0, 7] },
+          total: { $sum: { $add: ['$newsTarget', '$videoTarget'] } },
+        },
+      },
+    ]),
+    NewsSubmissionModel.aggregate([
+      { $match: { ...submissionBaseMatch, submittedAt: { $gte: yearStartUtc } } },
+      {
+        $group: {
+          _id: { $dateToString: { format: '%Y', date: '$submittedAt', timezone: '+06:00' } },
+          count: { $sum: 1 },
+        },
+      },
+    ]),
+    VideoSubmissionModel.aggregate([
+      { $match: { ...submissionBaseMatch, submittedAt: { $gte: yearStartUtc } } },
+      {
+        $group: {
+          _id: { $dateToString: { format: '%Y', date: '$submittedAt', timezone: '+06:00' } },
+          count: { $sum: 1 },
+        },
+      },
+    ]),
+    DailyTargetModel.aggregate([
+      { $match: { ...workerMatch, date: { $gte: yearStartStr, $lte: todayDhaka } } },
+      {
+        $group: {
+          _id: { $substrBytes: ['$date', 0, 4] },
+          total: { $sum: { $add: ['$newsTarget', '$videoTarget'] } },
+        },
+      },
+    ]),
+  ]);
+
+  const toMap = (rows: Array<{ _id: string; count?: number; total?: number }>) => {
+    const map = new Map<string, number>();
+    rows.forEach((r) => map.set(r._id, r.count ?? r.total ?? 0));
+    return map;
+  };
+
+  const dNews = toMap(dailyNewsAgg);
+  const dVideos = toMap(dailyVideoAgg);
+  const dTargets = toMap(dailyTargetAgg);
+
+  const days28: Array<{ key: string; name: string; news: number; videos: number; target: number }> = [];
+  for (let i = 27; i >= 0; i--) {
+    const key = shiftDhakaDate(todayDhaka, -i);
+    days28.push({
+      key,
+      name: formatShortDay(key),
+      news: dNews.get(key) || 0,
+      videos: dVideos.get(key) || 0,
+      target: dTargets.get(key) || 0,
+    });
+  }
+
+  const daily: OverviewBucket[] = days28.slice(-7).map(({ name, news, videos, target }) => ({
+    name,
+    news,
+    videos,
+    target,
+  }));
+
+  const weekly: OverviewBucket[] = [];
+  for (let w = 0; w < 4; w++) {
+    const slice = days28.slice(w * 7, w * 7 + 7);
+    const startLabel = slice[0]?.name || '';
+    const endLabel = slice[slice.length - 1]?.name || '';
+    weekly.push({
+      name: startLabel === endLabel ? startLabel : `${startLabel.split(' ')[0]}–${endLabel}`,
+      news: slice.reduce((sum, item) => sum + item.news, 0),
+      videos: slice.reduce((sum, item) => sum + item.videos, 0),
+      target: slice.reduce((sum, item) => sum + item.target, 0),
+    });
+  }
+
+  const mNews = toMap(monthlyNewsAgg);
+  const mVideos = toMap(monthlyVideoAgg);
+  const mTargets = toMap(monthlyTargetAgg);
+  const monthly: OverviewBucket[] = monthBuckets.map((b) => ({
+    name: b.name,
+    news: mNews.get(b.key) || 0,
+    videos: mVideos.get(b.key) || 0,
+    target: mTargets.get(b.key) || 0,
+  }));
+
+  const yNews = toMap(yearlyNewsAgg);
+  const yVideos = toMap(yearlyVideoAgg);
+  const yTargets = toMap(yearlyTargetAgg);
+  const yearly: OverviewBucket[] = yearBuckets.map((yr) => ({
+    name: yr,
+    news: yNews.get(yr) || 0,
+    videos: yVideos.get(yr) || 0,
+    target: yTargets.get(yr) || 0,
+  }));
+
+  return { daily, weekly, monthly, yearly };
+}
+
 export async function getAdminDashboardStats(req: AuthRequest, res: Response): Promise<void> {
   try {
     const todayDhaka = getDhakaDateString();
@@ -249,6 +478,8 @@ export async function getAdminDashboardStats(req: AuthRequest, res: Response): P
       percentage: totalCalculatedVideos > 0 ? Math.round((item.count / totalCalculatedVideos) * 100) : 0,
     }));
 
+    const overviewAnalytics = await buildOverviewAnalytics();
+
     const recentActivities = recentLogs.map((log) => {
       let type: 'news' | 'video' | 'approval' | 'target' = 'news';
       if (log.action.includes('VIDEO')) type = 'video';
@@ -259,7 +490,7 @@ export async function getAdminDashboardStats(req: AuthRequest, res: Response): P
         id: log._id.toString(),
         userName: log.userName || 'System',
         actionText: `${log.userName || 'System'} ${log.action.toLowerCase().replace(/_/g, ' ')}`,
-        timeAgo: 'Just now',
+        timeAgo: formatTimeAgo(log.createdAt),
         type,
         timestamp: log.createdAt.toISOString(),
       };
@@ -279,6 +510,7 @@ export async function getAdminDashboardStats(req: AuthRequest, res: Response): P
         revokedCount: revokedNews + revokedVideos,
         targetCompletionRate,
         publishingTrend,
+        overviewAnalytics,
         newspaperDistribution,
         facebookPageDistribution,
         topPerformers,
@@ -395,6 +627,8 @@ export async function getManagerDashboardStats(req: AuthRequest, res: Response):
         ? Math.min(100, Math.round((totalTodayWork / totalTodayTargets) * 100))
         : 100;
 
+    const overviewAnalytics = await buildOverviewAnalytics(workerIds);
+
     const recentSubmissions = [...recentNews, ...recentVideos].sort(
       (a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime()
     );
@@ -413,6 +647,7 @@ export async function getManagerDashboardStats(req: AuthRequest, res: Response):
         flaggedCount,
         revokedCount,
         targetCompletionRate,
+        overviewAnalytics,
         dailyWorkersProgress,
         recentSubmissions,
       },
@@ -442,7 +677,7 @@ export async function getWorkerDashboardStats(req: AuthRequest, res: Response): 
     const workerId = req.user._id.toString();
     const progress = await getWorkerTargetProgress(workerId);
 
-    const [totalNewsSubmitted, totalVideosSubmitted, flaggedNews, flaggedVideos, revokedNews, revokedVideos] =
+    const [totalNewsSubmitted, totalVideosSubmitted, flaggedNews, flaggedVideos, revokedNews, revokedVideos, overviewAnalytics] =
       await Promise.all([
         NewsSubmissionModel.countDocuments({ workerId: req.user._id }),
         VideoSubmissionModel.countDocuments({ workerId: req.user._id }),
@@ -450,6 +685,7 @@ export async function getWorkerDashboardStats(req: AuthRequest, res: Response): 
         VideoSubmissionModel.countDocuments({ workerId: req.user._id, status: SubmissionStatus.FLAGGED }),
         NewsSubmissionModel.countDocuments({ workerId: req.user._id, status: SubmissionStatus.REVOKED }),
         VideoSubmissionModel.countDocuments({ workerId: req.user._id, status: SubmissionStatus.REVOKED }),
+        buildOverviewAnalytics([req.user._id]),
       ]);
 
     const recentNews = await NewsSubmissionModel.find({ workerId: req.user._id })
@@ -462,6 +698,13 @@ export async function getWorkerDashboardStats(req: AuthRequest, res: Response): 
       .sort({ submittedAt: -1 })
       .limit(5);
 
+    const workerTotalTarget = progress.newsTarget + progress.videoTarget;
+    const workerTotalDone = progress.newsCount + progress.videoCount;
+    const targetCompletionRate =
+      workerTotalTarget > 0
+        ? Math.min(100, Math.round((workerTotalDone / workerTotalTarget) * 100))
+        : 0;
+
     res.json({
       success: true,
       data: {
@@ -473,10 +716,12 @@ export async function getWorkerDashboardStats(req: AuthRequest, res: Response): 
         todayVideoTarget: progress.videoTarget,
         videoCompletionPercentage: progress.videoCompletionPercentage,
         remainingVideos: progress.remainingVideos,
+        targetCompletionRate,
         totalNewsSubmitted,
         totalVideosSubmitted,
         flaggedCount: flaggedNews + flaggedVideos,
         revokedCount: revokedNews + revokedVideos,
+        overviewAnalytics,
         recentSubmissions: [...recentNews, ...recentVideos].sort(
           (a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime()
         ),
