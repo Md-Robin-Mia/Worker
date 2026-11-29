@@ -316,6 +316,135 @@ export default function DashboardPage() {
     overviewTotals.target > 0
       ? Math.min(100, Math.round((overviewProduced / overviewTotals.target) * 100))
       : 0;
+  const newsSharePct =
+    overviewProduced > 0
+      ? Math.round((overviewTotals.news / overviewProduced) * 100)
+      : 0;
+  const videoSharePct =
+    overviewProduced > 0
+      ? Math.round((overviewTotals.videos / overviewProduced) * 100)
+      : 0;
+  const targetRemaining = Math.max(overviewTotals.target - overviewProduced, 0);
+  const attainmentStatus =
+    overviewTotals.target === 0
+      ? {
+          label: "No target",
+          badgeClass: "bg-slate-100 text-slate-600 ring-slate-200/80",
+          barClass: "from-slate-300 to-slate-400",
+          ringColor: "#94A3B8",
+        }
+      : overviewAchievement >= 100
+        ? {
+            label: "Achieved",
+            badgeClass: "bg-emerald-50 text-emerald-700 ring-emerald-200/80",
+            barClass: "from-emerald-400 to-emerald-600",
+            ringColor: "#10B981",
+          }
+        : overviewAchievement >= 50
+          ? {
+              label: "On track",
+              badgeClass: "bg-blue-50 text-[#3D5AF1] ring-blue-200/80",
+              barClass: "from-[#607BFF] to-[#3B55E6]",
+              ringColor: "#4E6BFF",
+            }
+          : {
+              label: "In progress",
+              badgeClass: "bg-amber-50 text-amber-700 ring-amber-200/80",
+              barClass: "from-amber-400 to-orange-500",
+              ringColor: "#F59E0B",
+            };
+  const overviewKpis = [
+    {
+      key: "news",
+      label: "News Published",
+      value: overviewTotals.news.toLocaleString(),
+      subtext:
+        overviewProduced > 0
+          ? `${newsSharePct}% of total output`
+          : "Published articles",
+      badge: overviewProduced > 0 ? `${newsSharePct}% mix` : "Articles",
+      progress: newsSharePct,
+      icon: FileText,
+      accentBar: "from-[#607BFF] to-[#3B55E6]",
+      glowBg: "bg-[#4E6BFF]/15",
+      cardStyle:
+        "from-white via-white to-[#4E6BFF]/[0.05] border-[#4E6BFF]/15 hover:border-[#4E6BFF]/35 hover:shadow-[0_12px_28px_-8px_rgba(78,107,255,0.2)]",
+      iconWrap:
+        "bg-gradient-to-br from-[#4E6BFF]/15 to-[#4E6BFF]/5 text-[#3D5AF1] ring-1 ring-[#4E6BFF]/20",
+      badgeStyle: "bg-[#4E6BFF]/10 text-[#3D5AF1] ring-1 ring-[#4E6BFF]/15",
+      valueStyle: "text-slate-900 group-hover:text-[#3D5AF1] transition-colors",
+      barFill: "from-[#607BFF] to-[#3B55E6]",
+    },
+    {
+      key: "videos",
+      label: "Videos Uploaded",
+      value: overviewTotals.videos.toLocaleString(),
+      subtext:
+        overviewProduced > 0
+          ? `${videoSharePct}% of total output`
+          : "Video uploads",
+      badge: overviewProduced > 0 ? `${videoSharePct}% mix` : "Reels",
+      progress: videoSharePct,
+      icon: Video,
+      accentBar: "from-[#FB5A77] to-[#E11D48]",
+      glowBg: "bg-[#F43F5E]/15",
+      cardStyle:
+        "from-white via-white to-[#F43F5E]/[0.05] border-[#F43F5E]/15 hover:border-[#F43F5E]/35 hover:shadow-[0_12px_28px_-8px_rgba(244,63,94,0.2)]",
+      iconWrap:
+        "bg-gradient-to-br from-[#F43F5E]/15 to-[#F43F5E]/5 text-[#E11D48] ring-1 ring-[#F43F5E]/20",
+      badgeStyle: "bg-[#F43F5E]/10 text-[#E11D48] ring-1 ring-[#F43F5E]/15",
+      valueStyle: "text-slate-900 group-hover:text-[#E11D48] transition-colors",
+      barFill: "from-[#FB5A77] to-[#E11D48]",
+    },
+    {
+      key: "target",
+      label: "Target Goals",
+      value: overviewTotals.target.toLocaleString(),
+      subtext:
+        overviewTotals.target > 0
+          ? `${overviewProduced.toLocaleString()} produced so far`
+          : "No quota assigned",
+      badge:
+        overviewTotals.target > 0
+          ? targetRemaining === 0
+            ? "Fulfilled"
+            : `${targetRemaining} left`
+          : "Quota",
+      progress: overviewTotals.target > 0 ? overviewAchievement : 0,
+      icon: Target,
+      accentBar: "from-[#A78BFA] to-[#7C3AED]",
+      glowBg: "bg-[#8B5CF6]/15",
+      cardStyle:
+        "from-white via-white to-[#8B5CF6]/[0.05] border-[#8B5CF6]/15 hover:border-[#8B5CF6]/35 hover:shadow-[0_12px_28px_-8px_rgba(139,92,246,0.2)]",
+      iconWrap:
+        "bg-gradient-to-br from-[#8B5CF6]/15 to-[#8B5CF6]/5 text-[#7C3AED] ring-1 ring-[#8B5CF6]/20",
+      badgeStyle: "bg-[#8B5CF6]/10 text-[#7C3AED] ring-1 ring-[#8B5CF6]/15",
+      valueStyle: "text-slate-900 group-hover:text-[#7C3AED] transition-colors",
+      barFill: "from-[#A78BFA] to-[#7C3AED]",
+    },
+    {
+      key: "attainment",
+      label: "Goal Attainment",
+      value: `${overviewAchievement}%`,
+      subtext:
+        overviewTotals.target > 0
+          ? `${overviewProduced}/${overviewTotals.target} target met`
+          : "Awaiting period target",
+      badge: attainmentStatus.label,
+      progress: overviewAchievement,
+      icon: Trophy,
+      accentBar: attainmentStatus.barClass,
+      glowBg: "bg-emerald-500/12",
+      cardStyle:
+        "from-white via-white to-slate-100/70 border-slate-200/80 hover:border-slate-300 hover:shadow-[0_12px_28px_-8px_rgba(15,23,42,0.12)]",
+      iconWrap:
+        "bg-gradient-to-br from-slate-900/10 to-slate-900/5 text-slate-800 ring-1 ring-slate-900/10",
+      badgeStyle: `${attainmentStatus.badgeClass} ring-1`,
+      valueStyle: "text-slate-900",
+      barFill: attainmentStatus.barClass,
+      showRing: true,
+    },
+  ];
   const hasOverviewActivity =
     overviewProduced > 0 || overviewTotals.target > 0;
 
@@ -514,31 +643,38 @@ export default function DashboardPage() {
         {/* ============================================================ */}
         <div className="lg:col-span-8 space-y-6">
           {/* CARD 1: OVERVIEW BAR CHART (100% REAL MONGODB DATA) */}
-          <div className="bg-white rounded-3xl p-6 md:p-7 border border-slate-100/90 shadow-[0_4px_24px_rgba(15,23,42,0.03)]">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
-              <div>
-                <div className="flex items-center gap-2.5">
-                  <h3 className="text-lg font-extrabold text-slate-900 tracking-tight">
-                    Overview
-                  </h3>
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200/70 text-[10px] font-bold text-emerald-700">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                    Live • Asia/Dhaka
-                  </span>
+          <div className="relative overflow-hidden bg-white rounded-3xl p-6 md:p-7 border border-slate-200/75 shadow-[0_10px_35px_-12px_rgba(15,23,42,0.07)]">
+            <div className="pointer-events-none absolute -top-24 -right-24 w-64 h-64 rounded-full bg-gradient-to-br from-[#4E6BFF]/10 via-[#8B5CF6]/10 to-transparent blur-3xl" />
+
+            <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+              <div className="flex items-start gap-3">
+                <div className="hidden sm:flex w-10 h-10 rounded-2xl bg-gradient-to-br from-[#4E6BFF]/15 to-[#8B5CF6]/15 border border-[#4E6BFF]/20 items-center justify-center text-[#4E6BFF] shrink-0 mt-0.5 shadow-xs">
+                  <BarChart2 className="w-5 h-5" />
                 </div>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Real-time production and target allocation analytics
-                </p>
+                <div>
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <h3 className="text-lg font-extrabold text-slate-900 tracking-tight">
+                      Overview
+                    </h3>
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50/90 border border-emerald-200/80 text-[10px] font-bold text-emerald-700 shadow-2xs">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                      Live • Asia/Dhaka
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Real-time production and target allocation analytics
+                  </p>
+                </div>
               </div>
 
               {/* Modern Segmented Timeframe Switcher */}
-              <div className="inline-flex items-center p-1 bg-slate-100/90 rounded-2xl border border-slate-200/60 self-start sm:self-auto">
+              <div className="inline-flex items-center p-1 bg-slate-100/90 rounded-2xl border border-slate-200/70 shadow-inner self-start sm:self-auto">
                 {(["daily", "weekly", "monthly", "yearly"] as const).map(
                   (tab) => (
                     <button
                       key={tab}
                       onClick={() => setOverviewTab(tab)}
-                      className={`capitalize px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                      className={`capitalize px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer ${
                         overviewTab === tab
                           ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-900/5"
                           : "text-slate-500 hover:text-slate-800"
@@ -552,39 +688,108 @@ export default function DashboardPage() {
             </div>
 
             {/* Real Period KPI Summary Strip */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
-              <div className="px-3.5 py-2.5 rounded-2xl bg-[#4E6BFF]/[0.06] border border-[#4E6BFF]/15">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                  News Published
-                </p>
-                <p className="text-lg font-black text-[#3D5AF1] mt-0.5 tabular-nums">
-                  {overviewTotals.news.toLocaleString()}
-                </p>
-              </div>
-              <div className="px-3.5 py-2.5 rounded-2xl bg-[#F43F5E]/[0.06] border border-[#F43F5E]/15">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                  Videos Uploaded
-                </p>
-                <p className="text-lg font-black text-[#E11D48] mt-0.5 tabular-nums">
-                  {overviewTotals.videos.toLocaleString()}
-                </p>
-              </div>
-              <div className="px-3.5 py-2.5 rounded-2xl bg-[#8B5CF6]/[0.06] border border-[#8B5CF6]/15">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                  Target Goals
-                </p>
-                <p className="text-lg font-black text-[#7C3AED] mt-0.5 tabular-nums">
-                  {overviewTotals.target.toLocaleString()}
-                </p>
-              </div>
-              <div className="px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200/70">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                  Goal Attainment
-                </p>
-                <p className="text-lg font-black text-slate-900 mt-0.5 tabular-nums">
-                  {overviewAchievement}%
-                </p>
-              </div>
+            <div className="relative grid grid-cols-2 sm:grid-cols-4 gap-3.5 mb-7">
+              {overviewKpis.map((kpi) => {
+                const Icon = kpi.icon;
+                const clampedProgress = Math.max(
+                  0,
+                  Math.min(100, kpi.progress),
+                );
+                const radius = 15;
+                const circumference = 2 * Math.PI * radius;
+                const strokeDashoffset =
+                  circumference - (clampedProgress / 100) * circumference;
+
+                return (
+                  <div
+                    key={kpi.key}
+                    className={`group relative overflow-hidden rounded-2xl p-4 bg-gradient-to-br border shadow-[0_2px_12px_rgba(15,23,42,0.03)] transition-all duration-300 hover:-translate-y-0.5 ${kpi.cardStyle}`}
+                  >
+                    {/* Top gradient accent hairline */}
+                    <div
+                      className={`absolute inset-x-0 top-0 h-[2.5px] bg-gradient-to-r ${kpi.accentBar} opacity-75 group-hover:opacity-100 transition-opacity`}
+                    />
+                    {/* Ambient corner glow */}
+                    <div
+                      className={`pointer-events-none absolute -right-6 -top-6 w-20 h-20 rounded-full blur-2xl opacity-50 group-hover:opacity-90 transition-opacity ${kpi.glowBg}`}
+                    />
+
+                    {/* Top row: Icon + Micro-badge */}
+                    <div className="relative flex items-center justify-between gap-2">
+                      <div
+                        className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-105 ${kpi.iconWrap}`}
+                      >
+                        <Icon className="w-4 h-4" />
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold tracking-tight whitespace-nowrap ${kpi.badgeStyle}`}
+                      >
+                        {kpi.badge}
+                      </span>
+                    </div>
+
+                    {/* Middle: Label, Big Value & Optional Radial Gauge */}
+                    <div className="relative mt-3.5 flex items-end justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-bold text-slate-500 tracking-tight truncate">
+                          {kpi.label}
+                        </p>
+                        <p
+                          className={`text-2xl sm:text-[26px] font-black tracking-tight tabular-nums leading-none mt-1.5 ${kpi.valueStyle}`}
+                        >
+                          {kpi.value}
+                        </p>
+                      </div>
+
+                      {kpi.showRing && (
+                        <div className="relative w-10 h-10 shrink-0 flex items-center justify-center">
+                          <svg
+                            className="w-10 h-10 -rotate-90"
+                            viewBox="0 0 38 38"
+                            aria-hidden="true"
+                          >
+                            <circle
+                              cx="19"
+                              cy="19"
+                              r={radius}
+                              fill="none"
+                              stroke="#E2E8F0"
+                              strokeWidth="3.5"
+                            />
+                            <circle
+                              cx="19"
+                              cy="19"
+                              r={radius}
+                              fill="none"
+                              stroke={attainmentStatus.ringColor}
+                              strokeWidth="3.5"
+                              strokeLinecap="round"
+                              strokeDasharray={circumference}
+                              strokeDashoffset={strokeDashoffset}
+                              className="transition-all duration-500"
+                            />
+                          </svg>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Bottom micro-progress bar & caption */}
+                    <div className="relative mt-3.5">
+                      <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full bg-gradient-to-r ${kpi.barFill} transition-all duration-500`}
+                          style={{
+                            width: `${clampedProgress > 0 ? Math.max(clampedProgress, 6) : 0}%`,
+                          }}
+                        />
+                      </div>
+                      <p className="text-[10px] font-semibold text-slate-400 mt-1.5 truncate">
+                        {kpi.subtext}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
 
             {/* Recharts Multi-Color Grouped Bar Chart */}
@@ -768,18 +973,18 @@ export default function DashboardPage() {
             </div>
 
             {/* Bottom Legend */}
-            <div className="flex flex-wrap items-center justify-between gap-4 mt-4 pt-4 border-t border-slate-100 text-xs font-semibold text-slate-500">
-              <div className="flex flex-wrap items-center gap-6">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#4E6BFF]" />
+            <div className="flex flex-wrap items-center justify-between gap-3 mt-4 pt-4 border-t border-slate-100 text-xs font-semibold text-slate-600">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200/60">
+                  <span className="w-2 h-2 rounded-full bg-[#4E6BFF]" />
                   <span>News Published</span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#F43F5E]" />
+                <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200/60">
+                  <span className="w-2 h-2 rounded-full bg-[#F43F5E]" />
                   <span>Videos Uploaded</span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#8B5CF6]" />
+                <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200/60">
+                  <span className="w-2 h-2 rounded-full bg-[#8B5CF6]" />
                   <span>Target Goals</span>
                 </div>
               </div>
