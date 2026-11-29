@@ -41,8 +41,8 @@ export function Sidebar({ collapsed }: SidebarProps) {
   const navItems = [
     { label: t('dashboard'), href: '/dashboard', icon: LayoutDashboard },
     { label: t('manageWorkers'), href: '/workers', icon: Users, role: ['SUPER_ADMIN', 'MANAGER'] },
-    { label: t('newspapers'), href: '/newspapers', icon: Newspaper },
-    { label: t('facebookPages'), href: '/facebook-pages', icon: Facebook },
+    { label: t('newspapers'), href: '/newspapers', icon: Newspaper, role: ['SUPER_ADMIN', 'MANAGER'] },
+    { label: t('facebookPages'), href: '/facebook-pages', icon: Facebook, role: ['SUPER_ADMIN', 'MANAGER'] },
     { label: t('allNews'), href: '/submissions/news', icon: FileText },
     { label: t('allVideos'), href: '/submissions/videos', icon: Video },
     { label: t('workerPerformance'), href: '/performance', icon: TrendingUp },
@@ -58,16 +58,18 @@ export function Sidebar({ collapsed }: SidebarProps) {
   ];
 
   return (
-    <aside className="w-64 bg-[#101735] text-slate-300 flex flex-col h-screen select-none sticky top-0 shrink-0 z-30 border-r border-white/5 shadow-[8px_0_32px_-18px_rgba(15,23,42,0.55)]">
+    <aside className="w-64 bg-[#0F172A] text-slate-300 flex flex-col h-screen select-none sticky top-0 shrink-0 z-30 border-r border-white/5 shadow-[8px_0_32px_-18px_rgba(15,23,42,0.55)]">
       {/* Brand Header */}
       <div className="px-5 py-6">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#6D82FF] to-[#4E6BFF] text-white flex items-center justify-center font-black text-sm shadow-lg shadow-blue-950/40 ring-1 ring-white/15">
-            NW
-          </div>
+          <img
+            src="/newswork-logo.svg"
+            alt="NewsWork"
+            className="h-11 w-11 rounded-2xl shadow-lg shadow-teal-950/40 ring-1 ring-white/15"
+          />
           <div>
             <h1 className="font-black text-xl tracking-tight text-white">
-              NewsWork<span className="text-[#8FA2FF]">.</span>
+              NewsWork<span className="text-[#5EEAD4]">.</span>
             </h1>
             <p className="text-[9px] text-slate-500 font-bold tracking-[0.2em] uppercase">
               Operations
@@ -97,13 +99,13 @@ export function Sidebar({ collapsed }: SidebarProps) {
               }`}
             >
               <div className="flex items-center gap-3">
-                <Icon className={`w-[18px] h-[18px] ${isActive ? 'text-[#A5B4FC]' : 'text-slate-500'}`} />
+                <Icon className={`w-[18px] h-[18px] ${isActive ? 'text-[#5EEAD4]' : 'text-slate-500'}`} />
                 <span>{item.label}</span>
               </div>
               {item.badge && (
                 <span
                   className={`text-xs px-2 py-0.5 rounded-full font-bold ${
-                    isActive ? 'bg-[#A5B4FC] text-[#101735]' : 'bg-rose-500 text-white'
+                    isActive ? 'bg-[#5EEAD4] text-[#0F172A]' : 'bg-rose-500 text-white'
                   }`}
                 >
                   {item.badge}
@@ -135,11 +137,11 @@ export function Sidebar({ collapsed }: SidebarProps) {
             {locale === 'en' ? 'বাংলা' : 'English'}
           </span>
         </button>
-        <div className="bg-gradient-to-br from-[#202D62] via-[#20295A] to-[#273E86] rounded-2xl p-4 text-white border border-white/10 relative overflow-hidden">
-          <div className="absolute -top-8 -right-8 w-24 h-24 bg-[#7890FF]/20 rounded-full blur-xl pointer-events-none" />
+        <div className="bg-gradient-to-br from-[#134E4A] via-[#115E59] to-[#0D9488] rounded-2xl p-4 text-white border border-white/10 relative overflow-hidden">
+          <div className="absolute -top-8 -right-8 w-24 h-24 bg-[#2DD4BF]/20 rounded-full blur-xl pointer-events-none" />
           
           <div className="relative w-9 h-9 bg-white/10 backdrop-blur-md rounded-xl flex items-center justify-center mb-3 border border-white/10">
-            <Sparkles className="w-4 h-4 text-[#B9C4FF]" />
+            <Sparkles className="w-4 h-4 text-[#5EEAD4]" />
           </div>
 
           <h4 className="font-bold text-sm text-white leading-tight">NewsWork Pro</h4>

@@ -46,24 +46,26 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-gradient-to-br from-[#F4F7FE] via-[#EFF2FF] to-[#E8EAFE] p-4">
-      <div className="pointer-events-none absolute -left-24 top-0 h-72 w-72 rounded-full bg-[#5574FF]/15 blur-3xl" />
-      <div className="pointer-events-none absolute -bottom-24 -right-20 h-80 w-80 rounded-full bg-[#9865FF]/15 blur-3xl" />
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-gradient-to-br from-[#F8FAFC] via-[#EFF2FF] to-[#E8EAFE] p-4">
+      <div className="pointer-events-none absolute -left-24 top-0 h-72 w-72 rounded-full bg-[#14B8A6]/15 blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-24 -right-20 h-80 w-80 rounded-full bg-[#06B6D4]/15 blur-3xl" />
       <div className="relative w-full max-w-md overflow-hidden rounded-[32px] border border-white bg-white shadow-[0_30px_90px_-35px_rgba(52,49,130,0.4)] ring-1 ring-indigo-100/70">
         {/* Top Header */}
-        <div className="bg-gradient-to-br from-[#1E1C58] via-[#2D2B75] to-[#4E6BFF] p-8 text-white text-center relative overflow-hidden">
+        <div className="bg-gradient-to-br from-[#0F172A] via-[#134E4A] to-[#0D9488] p-8 text-white text-center relative overflow-hidden">
           <div className="absolute -top-12 -right-12 w-32 h-32 bg-white/10 rounded-full blur-2xl" />
-          <div className="w-14 h-14 bg-white/15 backdrop-blur-md rounded-2xl mx-auto flex items-center justify-center mb-4 shadow-lg border border-white/20">
-            <span className="font-black text-2xl text-white">N.</span>
-          </div>
-          <h2 className="text-2xl font-black tracking-tight">NewsWork<span className="text-[#4E6BFF]">.</span></h2>
+          <img
+            src="/newswork-logo.svg"
+            alt="NewsWork"
+            className="mx-auto mb-4 h-16 w-16 rounded-[20px] shadow-lg shadow-slate-950/30 ring-1 ring-white/20"
+          />
+          <h2 className="text-2xl font-black tracking-tight">NewsWork<span className="text-[#0D9488]">.</span></h2>
           <p className="text-xs text-blue-100/80 mt-1 font-semibold">Workspace Management Dashboard</p>
         </div>
 
         {/* Form Body */}
         <div className="p-7 sm:p-8">
           <div className="mb-1 flex items-center gap-2">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-[#343182] to-[#5574FF] text-white">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-[#134E4A] to-[#14B8A6] text-white">
               <Lock className="h-3.5 w-3.5" />
             </span>
             <h3 className="text-lg font-bold text-slate-900">Sign in to your account</h3>
@@ -83,14 +85,14 @@ export default function LoginPage() {
                 Email Address
               </label>
               <div className="relative">
-                <Mail className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5574FF]" />
+                <Mail className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#14B8A6]" />
                 <input
                   type="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="name@organization.com"
-                  className="w-full rounded-xl border border-indigo-100 bg-[#F4F7FE] py-3 pl-10 pr-4 text-sm text-slate-800 outline-none transition-all focus:border-[#5574FF] focus:bg-white focus:ring-4 focus:ring-indigo-100"
+                  className="w-full rounded-xl border border-indigo-100 bg-[#F8FAFC] py-3 pl-10 pr-4 text-sm text-slate-800 outline-none transition-all focus:border-[#14B8A6] focus:bg-white focus:ring-4 focus:ring-indigo-100"
                 />
               </div>
             </div>
@@ -100,24 +102,24 @@ export default function LoginPage() {
                 Password
               </label>
               <div className="relative">
-                <Lock className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5574FF]" />
+                <Lock className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#14B8A6]" />
                 <input
                   type="password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full rounded-xl border border-indigo-100 bg-[#F4F7FE] py-3 pl-10 pr-4 text-sm text-slate-800 outline-none transition-all focus:border-[#5574FF] focus:bg-white focus:ring-4 focus:ring-indigo-100"
+                  className="w-full rounded-xl border border-indigo-100 bg-[#F8FAFC] py-3 pl-10 pr-4 text-sm text-slate-800 outline-none transition-all focus:border-[#14B8A6] focus:bg-white focus:ring-4 focus:ring-indigo-100"
                 />
               </div>
             </div>
 
             <div className="flex items-center justify-between text-xs pt-1">
               <label className="flex items-center gap-2 cursor-pointer text-slate-600 font-medium">
-                <input type="checkbox" className="h-4 w-4 rounded accent-[#5574FF]" defaultChecked />
+                <input type="checkbox" className="h-4 w-4 rounded accent-[#14B8A6]" defaultChecked />
                 <span>Remember me</span>
               </label>
-              <a href="#" className="font-semibold text-[#4E6BFF] hover:underline">
+              <a href="#" className="font-semibold text-[#0D9488] hover:underline">
                 Forgot password?
               </a>
             </div>
@@ -125,7 +127,7 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={loading}
-              className="mt-2 flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#343182] to-[#5574FF] py-3 text-sm font-bold text-white shadow-lg shadow-indigo-500/25 transition-all hover:brightness-110 disabled:opacity-70"
+              className="mt-2 flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#134E4A] to-[#14B8A6] py-3 text-sm font-bold text-white shadow-lg shadow-indigo-500/25 transition-all hover:brightness-110 disabled:opacity-70"
             >
               <span>{loading ? 'Authenticating...' : 'Sign In'}</span>
               <ArrowRight className="w-4 h-4" />

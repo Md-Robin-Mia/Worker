@@ -1,8 +1,9 @@
-﻿'use client';
+'use client';
 
 import React, { useState, useEffect } from 'react';
 import { apiRequest } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { useRouter } from '@/i18n/routing';
 import {
   Newspaper,
   Plus,
@@ -17,8 +18,10 @@ import {
 import PageHero from '@/components/layout/PageHero';
 
 export default function NewspapersPage() {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
+  const router = useRouter();
   const isAdmin = user?.role === 'SUPER_ADMIN';
+  const canManageSources = user?.role === 'SUPER_ADMIN' || user?.role === 'MANAGER';
 
   const [newspapers, setNewspapers] = useState<any[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
@@ -36,8 +39,18 @@ export default function NewspapersPage() {
   };
 
   useEffect(() => {
-    fetchNewspapers();
-  }, []);
+    if (!loading && user && !canManageSources) {
+      router.replace('/dashboard');
+      return;
+    }
+    if (!loading && canManageSources) {
+      fetchNewspapers();
+    }
+  }, [loading, user, canManageSources, router]);
+
+  if (loading || !canManageSources) {
+    return null;
+  }
 
   const handleOpenCreate = () => {
     setEditItem(null);
@@ -163,7 +176,7 @@ export default function NewspapersPage() {
             <div>
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#343182] to-[#5574FF] p-2 text-white shadow-lg shadow-indigo-500/20">
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#134E4A] to-[#14B8A6] p-2 text-white shadow-lg shadow-indigo-500/20">
                     <Newspaper className="h-6 w-6" />
                   </div>
                   <div>
@@ -172,7 +185,7 @@ export default function NewspapersPage() {
                       href={np.websiteUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="text-xs text-[#4E6BFF] hover:underline flex items-center gap-1 mt-1 font-medium"
+                      className="text-xs text-[#0D9488] hover:underline flex items-center gap-1 mt-1 font-medium"
                     >
                       <Globe className="w-3 h-3" />
                       <span>Visit Website</span>
@@ -208,7 +221,7 @@ export default function NewspapersPage() {
 
               <div className="mt-4 flex items-center justify-between rounded-xl border border-indigo-100 bg-gradient-to-r from-indigo-50 to-blue-50 p-3 text-xs">
                 <span className="font-semibold text-indigo-800">Total Published Articles</span>
-                <span className="rounded-full bg-gradient-to-r from-[#343182] to-[#5574FF] px-3 py-1 font-extrabold text-white">
+                <span className="rounded-full bg-gradient-to-r from-[#134E4A] to-[#14B8A6] px-3 py-1 font-extrabold text-white">
                   {np.totalNewsCount || 0}
                 </span>
               </div>
@@ -244,7 +257,7 @@ export default function NewspapersPage() {
           <div className="w-full max-w-md rounded-[28px] border border-white bg-white p-6 shadow-[0_28px_90px_-28px_rgba(15,23,42,0.5)] ring-1 ring-slate-200/70">
             <div className="mb-5 flex items-center justify-between border-b border-indigo-100 pb-4">
               <div className="flex items-center gap-3">
-                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-[#343182] to-[#5574FF] text-white shadow-md shadow-indigo-500/20">
+                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-[#134E4A] to-[#14B8A6] text-white shadow-md shadow-indigo-500/20">
                   <Newspaper className="h-5 w-5" />
                 </span>
                 <div>
@@ -265,7 +278,7 @@ export default function NewspapersPage() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. Daily Star"
-                  className="w-full rounded-xl border border-emerald-100 bg-[#F4F7FE] px-3 py-2.5 text-xs outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-100"
+                  className="w-full rounded-xl border border-emerald-100 bg-[#F8FAFC] px-3 py-2.5 text-xs outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-100"
                 />
               </div>
               <div>
@@ -276,7 +289,7 @@ export default function NewspapersPage() {
                   value={websiteUrl}
                   onChange={(e) => setWebsiteUrl(e.target.value)}
                   placeholder="https://www.thedailystar.net"
-                  className="w-full rounded-xl border border-emerald-100 bg-[#F4F7FE] px-3 py-2.5 text-xs outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-100"
+                  className="w-full rounded-xl border border-emerald-100 bg-[#F8FAFC] px-3 py-2.5 text-xs outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-100"
                 />
               </div>
               <button

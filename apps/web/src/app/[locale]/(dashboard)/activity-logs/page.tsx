@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import React, { useState, useEffect } from 'react';
 import { apiRequest } from '@/lib/api';
@@ -40,7 +40,7 @@ export default function ActivityLogsPage() {
       />
 
       <div className="overflow-hidden rounded-[26px] border border-white bg-white shadow-[0_16px_45px_-30px_rgba(30,41,59,0.35)] ring-1 ring-slate-200/70">
-        <div className="flex items-center justify-between border-b border-indigo-400/30 bg-gradient-to-r from-[#343182] via-[#4B55B9] to-[#5574FF] p-4">
+        <div className="flex items-center justify-between border-b border-indigo-400/30 bg-gradient-to-r from-[#134E4A] via-[#4B55B9] to-[#14B8A6] p-4">
           <div className="flex items-center gap-2">
             <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-white/15 text-white">
               <Shield className="h-4 w-4" />
@@ -55,7 +55,7 @@ export default function ActivityLogsPage() {
         <div className="overflow-x-auto">
         <table className="w-full min-w-[700px] border-collapse text-left text-xs">
           <thead>
-            <tr className="border-b border-indigo-400/30 bg-gradient-to-r from-[#343182] via-[#4B55B9] to-[#5574FF] text-[11px] font-bold uppercase tracking-wider text-white">
+            <tr className="border-b border-indigo-400/30 bg-gradient-to-r from-[#134E4A] via-[#4B55B9] to-[#14B8A6] text-[11px] font-bold uppercase tracking-wider text-white">
               <th className="py-3 px-4">User</th>
               <th className="py-3 px-4">Role</th>
               <th className="py-3 px-4">Action</th>
@@ -78,7 +78,7 @@ export default function ActivityLogsPage() {
                   </span>
                 </td>
                 <td className="py-3 px-4">
-                  <span className="rounded-lg bg-indigo-50 px-2 py-1 font-mono text-xs font-bold text-[#343182]">{log.action}</span>
+                  <span className="rounded-lg bg-indigo-50 px-2 py-1 font-mono text-xs font-bold text-[#134E4A]">{log.action}</span>
                 </td>
                 <td className="py-3 px-4 text-right text-slate-400 font-mono text-[11px]">
                   {new Date(log.createdAt).toLocaleString()}

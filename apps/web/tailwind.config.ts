@@ -11,16 +11,16 @@ const config: Config = {
       colors: {
         navy: {
           900: '#0F172A',
-          800: '#1E1C58',
-          700: '#2D2B75',
+          800: '#134E4A',
+          700: '#115E59',
         },
         primary: {
-          DEFAULT: '#4E6BFF',
-          hover: '#3D5AF1',
-          light: '#EDF2FF',
+          DEFAULT: '#0D9488',
+          hover: '#115E59',
+          light: '#CCFBF1',
         },
         surface: {
-          bg: '#F4F7FE',
+          bg: '#F8FAFC',
           card: '#FFFFFF',
           border: '#EAEFF8',
         },

@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import React, { useState } from 'react';
 import { useNotifications } from '@/lib/notification-context';
@@ -35,7 +35,7 @@ export default function NotificationsPage() {
     <div className="mx-auto max-w-[1600px] space-y-5 pb-16">
       {/* Toast Feedback */}
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 bg-[#101F40] text-white px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 text-xs font-semibold animate-in fade-in slide-in-from-bottom-2 duration-200">
+        <div className="fixed bottom-6 right-6 z-50 bg-[#0F172A] text-white px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 text-xs font-semibold animate-in fade-in slide-in-from-bottom-2 duration-200">
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{toastMessage}</span>
         </div>
@@ -77,9 +77,9 @@ export default function NotificationsPage() {
           <button
             onClick={handleMarkAll}
             disabled={isMarkingAll}
-            className="flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2.5 text-xs font-bold text-[#343182] shadow-sm transition-all hover:bg-indigo-50 active:scale-95 disabled:opacity-60"
+            className="flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2.5 text-xs font-bold text-[#134E4A] shadow-sm transition-all hover:bg-indigo-50 active:scale-95 disabled:opacity-60"
           >
-            <Check className={`h-3.5 w-3.5 text-[#4E6BFF] ${isMarkingAll ? 'animate-spin' : ''}`} />
+            <Check className={`h-3.5 w-3.5 text-[#0D9488] ${isMarkingAll ? 'animate-spin' : ''}`} />
             <span>{isMarkingAll ? 'Marking...' : 'Mark All Read'}</span>
           </button>
         )}
@@ -89,17 +89,17 @@ export default function NotificationsPage() {
       <div className="overflow-hidden rounded-[26px] border border-white bg-white shadow-[0_16px_45px_-30px_rgba(30,41,59,0.35)] ring-1 ring-slate-200/70 divide-y divide-slate-100">
         {loading && notifications.length === 0 ? (
           <div className="space-y-3 bg-gradient-to-br from-indigo-50/70 via-white to-blue-50/60 p-12 text-center">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#343182] to-[#5574FF] text-white shadow-lg shadow-indigo-500/20">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#134E4A] to-[#14B8A6] text-white shadow-lg shadow-indigo-500/20">
               <RefreshCw className="h-5 w-5 animate-spin" />
             </div>
             <p className="text-xs font-semibold text-indigo-800">Loading notifications...</p>
           </div>
         ) : notifications.length === 0 ? (
           <div className="bg-gradient-to-br from-indigo-50/70 via-white to-blue-50/60 p-12 text-center">
-            <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-[#343182] to-[#5574FF] text-white shadow-lg shadow-indigo-500/20">
+            <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-[#134E4A] to-[#14B8A6] text-white shadow-lg shadow-indigo-500/20">
               <Inbox className="w-6 h-6" />
             </div>
-            <h3 className="text-sm font-bold text-[#343182]">No Notifications</h3>
+            <h3 className="text-sm font-bold text-[#134E4A]">No Notifications</h3>
             <p className="text-xs text-slate-500 max-w-xs mx-auto mt-1">
               You are completely up to date. Work submissions and daily target alerts will appear here.
             </p>
@@ -115,14 +115,14 @@ export default function NotificationsPage() {
                 }}
                 className={`p-4 flex items-start gap-4 transition-all cursor-pointer ${
                   isUnread
-                    ? 'bg-gradient-to-r from-indigo-50 via-blue-50/70 to-white hover:from-indigo-100/80 hover:via-blue-50 border-l-4 border-l-[#4E6BFF]'
+                    ? 'bg-gradient-to-r from-indigo-50 via-blue-50/70 to-white hover:from-indigo-100/80 hover:via-blue-50 border-l-4 border-l-[#0D9488]'
                     : 'hover:bg-slate-50/60 border-l-4 border-l-transparent'
                 }`}
               >
                 <div
                   className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
                     isUnread
-                      ? 'bg-[#4E6BFF] text-white shadow-sm'
+                      ? 'bg-[#0D9488] text-white shadow-sm'
                       : 'bg-slate-100 text-slate-400'
                   }`}
                 >
@@ -140,7 +140,7 @@ export default function NotificationsPage() {
                         {n.title}
                       </h4>
                       {isUnread && (
-                        <span className="w-2 h-2 rounded-full bg-[#4E6BFF] shrink-0" />
+                        <span className="w-2 h-2 rounded-full bg-[#0D9488] shrink-0" />
                       )}
                     </div>
                     <span className="ml-2 flex shrink-0 items-center gap-1 rounded-full bg-white/80 px-2 py-1 text-[11px] text-slate-500">
@@ -162,7 +162,7 @@ export default function NotificationsPage() {
                   <button
                     onClick={(e) => handleSingleRead(n._id, e)}
                     title="Mark as read"
-                    className="shrink-0 rounded-xl bg-white p-2 text-[#4E6BFF] shadow-sm transition-colors hover:bg-indigo-100"
+                    className="shrink-0 rounded-xl bg-white p-2 text-[#0D9488] shadow-sm transition-colors hover:bg-indigo-100"
                   >
                     <Check className="w-4 h-4" />
                   </button>
