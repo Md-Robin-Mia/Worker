@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import React, { useState, useEffect } from 'react';
 import { useRouter } from '@/i18n/routing';
@@ -103,7 +103,7 @@ export default function SettingsPage() {
       <form onSubmit={handleSave} className="space-y-5 rounded-[26px] border border-white bg-white p-5 shadow-[0_16px_45px_-30px_rgba(30,41,59,0.35)] ring-1 ring-slate-200/70 sm:p-7">
         <div className="rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50/80 to-blue-50/60 p-4 sm:p-5">
           <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2 mb-4">
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-[#343182] to-[#5574FF] text-white shadow-sm">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-[#134E4A] to-[#14B8A6] text-white shadow-sm">
               <Clock className="h-4 w-4" />
             </span>
             <span>Timezone & Daily Target Boundaries</span>
@@ -127,7 +127,7 @@ export default function SettingsPage() {
                   id="autoApprove"
                   checked={autoApproval}
                   onChange={(e) => setAutoApproval(e.target.checked)}
-                  className="h-4 w-4 cursor-pointer rounded accent-[#5574FF] focus:ring-0"
+                  className="h-4 w-4 cursor-pointer rounded accent-[#14B8A6] focus:ring-0"
                 />
                 <label htmlFor="autoApprove" className="text-xs font-semibold text-slate-700 cursor-pointer">
                   Automatic Instant Approval on Valid Submissions
@@ -177,7 +177,7 @@ export default function SettingsPage() {
           <button
             type="submit"
             disabled={isSaving}
-            className="flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-r from-[#343182] to-[#5574FF] px-5 py-2.5 text-xs font-bold text-white shadow-lg shadow-indigo-500/20 transition-all hover:brightness-110 active:scale-[0.98] disabled:opacity-50"
+            className="flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-r from-[#134E4A] to-[#14B8A6] px-5 py-2.5 text-xs font-bold text-white shadow-lg shadow-indigo-500/20 transition-all hover:brightness-110 active:scale-[0.98] disabled:opacity-50"
           >
             <Save className="w-4 h-4" />
             <span>{isSaving ? 'Saving...' : 'Save Configuration'}</span>

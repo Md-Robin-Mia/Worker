@@ -237,7 +237,7 @@ export default function AllNewsPage() {
         {isWorker ? (
           <button
             onClick={handleOpenSubmit}
-            className="flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-[#343182] shadow-sm transition-all hover:bg-indigo-50 active:scale-[0.98]"
+            className="flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-[#134E4A] shadow-sm transition-all hover:bg-indigo-50 active:scale-[0.98]"
           >
             <Plus className="w-4 h-4" />
             <span>Submit News Article</span>
@@ -252,7 +252,7 @@ export default function AllNewsPage() {
 
       {/* Alert banner about Instant Approval */}
       <div className="flex items-center gap-3 rounded-2xl border border-indigo-200 bg-gradient-to-r from-indigo-50 via-blue-50 to-white p-4 text-xs font-medium text-indigo-900 shadow-sm">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#343182] to-[#5574FF] text-white shadow-md shadow-indigo-500/20">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#134E4A] to-[#14B8A6] text-white shadow-md shadow-indigo-500/20">
           <CheckCircle className="h-5 w-5" />
         </span>
         <div>
@@ -284,7 +284,7 @@ export default function AllNewsPage() {
           <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[28px] border border-white bg-white p-6 shadow-[0_28px_90px_-28px_rgba(15,23,42,0.5)] ring-1 ring-slate-200/70">
             <div className="mb-5 flex items-center justify-between border-b border-indigo-100 pb-4">
               <div className="flex items-center gap-3">
-                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-[#343182] to-[#5574FF] text-white shadow-md shadow-indigo-500/20">
+                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-[#134E4A] to-[#14B8A6] text-white shadow-md shadow-indigo-500/20">
                   <FileText className="h-5 w-5" />
                 </span>
                 <div>
@@ -302,7 +302,7 @@ export default function AllNewsPage() {
                 <div className="flex items-center justify-between mb-1">
                   <label className="block text-xs font-bold text-slate-700 uppercase">News Article URL</label>
                   {isExtracting && (
-                    <span className="flex items-center gap-1 text-[11px] text-[#4E6BFF] font-semibold animate-pulse">
+                    <span className="flex items-center gap-1 text-[11px] text-[#0D9488] font-semibold animate-pulse">
                       <Loader2 className="w-3 h-3 animate-spin" />
                       Auto-fetching title & date...
                     </span>
@@ -332,7 +332,7 @@ export default function AllNewsPage() {
                     }
                   }}
                   placeholder="Paste article URL e.g. https://www.prothomalo.com/bangladesh/..."
-                  className="w-full rounded-xl border border-indigo-100 bg-[#F4F7FE] px-3 py-2.5 text-xs outline-none transition focus:border-[#4E6BFF] focus:bg-white focus:ring-4 focus:ring-indigo-100"
+                  className="w-full rounded-xl border border-indigo-100 bg-[#F8FAFC] px-3 py-2.5 text-xs outline-none transition focus:border-[#0D9488] focus:bg-white focus:ring-4 focus:ring-indigo-100"
                 />
                 <p className="text-[11px] text-slate-400 mt-1">Paste the link to automatically extract Headline and Published Date & Time.</p>
               </div>
@@ -343,7 +343,7 @@ export default function AllNewsPage() {
                   required
                   value={newspaperId}
                   onChange={(e) => setNewspaperId(e.target.value)}
-                  className="w-full rounded-xl border border-indigo-100 bg-white px-3 py-2.5 text-xs outline-none transition focus:border-[#4E6BFF] focus:ring-4 focus:ring-indigo-100"
+                  className="w-full rounded-xl border border-indigo-100 bg-white px-3 py-2.5 text-xs outline-none transition focus:border-[#0D9488] focus:ring-4 focus:ring-indigo-100"
                 >
                   {newspapers.map((np) => (
                     <option key={np._id} value={np._id}>
@@ -366,7 +366,7 @@ export default function AllNewsPage() {
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="Headline of the published news article (auto-filled from URL)"
-                  className="w-full rounded-xl border border-indigo-100 bg-indigo-50/50 px-3 py-2.5 text-xs outline-none transition focus:border-[#4E6BFF] focus:bg-white focus:ring-4 focus:ring-indigo-100"
+                  className="w-full rounded-xl border border-indigo-100 bg-indigo-50/50 px-3 py-2.5 text-xs outline-none transition focus:border-[#0D9488] focus:bg-white focus:ring-4 focus:ring-indigo-100"
                 />
               </div>
 
@@ -376,7 +376,7 @@ export default function AllNewsPage() {
                   <select
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
-                    className="w-full rounded-xl border border-indigo-100 bg-white px-3 py-2.5 text-xs outline-none transition focus:border-[#4E6BFF] focus:ring-4 focus:ring-indigo-100"
+                    className="w-full rounded-xl border border-indigo-100 bg-white px-3 py-2.5 text-xs outline-none transition focus:border-[#0D9488] focus:ring-4 focus:ring-indigo-100"
                   >
                     <option value="National">National</option>
                     <option value="Politics">Politics</option>
@@ -391,14 +391,14 @@ export default function AllNewsPage() {
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="block text-xs font-bold text-slate-700 uppercase">Published Date & Time</label>
-                    <span className="text-[10px] text-[#4E6BFF] font-bold uppercase tracking-wider">Auto-filled</span>
+                    <span className="text-[10px] text-[#0D9488] font-bold uppercase tracking-wider">Auto-filled</span>
                   </div>
                   <input
                     type="datetime-local"
                     required
                     value={publishedAt}
                     onChange={(e) => setPublishedAt(e.target.value)}
-                    className="w-full rounded-xl border border-indigo-100 bg-[#F4F7FE] px-3 py-2.5 text-xs outline-none transition focus:border-[#4E6BFF] focus:bg-white focus:ring-4 focus:ring-indigo-100"
+                    className="w-full rounded-xl border border-indigo-100 bg-[#F8FAFC] px-3 py-2.5 text-xs outline-none transition focus:border-[#0D9488] focus:bg-white focus:ring-4 focus:ring-indigo-100"
                   />
                 </div>
               </div>
@@ -410,14 +410,14 @@ export default function AllNewsPage() {
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Any additional notes or byline details"
-                  className="w-full rounded-xl border border-indigo-100 bg-[#F4F7FE] px-3 py-2.5 text-xs outline-none transition focus:border-[#4E6BFF] focus:bg-white focus:ring-4 focus:ring-indigo-100"
+                  className="w-full rounded-xl border border-indigo-100 bg-[#F8FAFC] px-3 py-2.5 text-xs outline-none transition focus:border-[#0D9488] focus:bg-white focus:ring-4 focus:ring-indigo-100"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full cursor-pointer rounded-xl bg-gradient-to-r from-[#343182] to-[#5574FF] py-3 text-xs font-bold text-white shadow-lg shadow-indigo-500/20 transition-all hover:brightness-110 disabled:opacity-50"
+                className="w-full cursor-pointer rounded-xl bg-gradient-to-r from-[#134E4A] to-[#14B8A6] py-3 text-xs font-bold text-white shadow-lg shadow-indigo-500/20 transition-all hover:brightness-110 disabled:opacity-50"
               >
                 {isSubmitting ? 'Submitting & Approving...' : 'Submit & Instant Auto-Approve'}
               </button>
@@ -462,7 +462,7 @@ export default function AllNewsPage() {
                   value={actionReason}
                   onChange={(e) => setActionReason(e.target.value)}
                   placeholder="Explain why this article is being flagged or revoked..."
-                  className="w-full rounded-xl border border-amber-100 bg-[#F4F7FE] px-3 py-2.5 text-xs outline-none transition focus:border-[#4E6BFF] focus:bg-white focus:ring-4 focus:ring-indigo-100"
+                  className="w-full rounded-xl border border-amber-100 bg-[#F8FAFC] px-3 py-2.5 text-xs outline-none transition focus:border-[#0D9488] focus:bg-white focus:ring-4 focus:ring-indigo-100"
                 />
               </div>
               <button
@@ -491,7 +491,7 @@ export default function AllNewsPage() {
               placeholder="Search by news title..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full rounded-xl border border-indigo-100 bg-white py-2.5 pl-9 pr-4 text-xs outline-none transition-all focus:border-[#4E6BFF] focus:ring-4 focus:ring-indigo-100"
+              className="w-full rounded-xl border border-indigo-100 bg-white py-2.5 pl-9 pr-4 text-xs outline-none transition-all focus:border-[#0D9488] focus:ring-4 focus:ring-indigo-100"
             />
           </div>
 
@@ -500,7 +500,7 @@ export default function AllNewsPage() {
             <select
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
-              className="cursor-pointer rounded-xl border border-indigo-100 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 outline-none shadow-sm focus:border-[#4E6BFF] focus:ring-4 focus:ring-indigo-100"
+              className="cursor-pointer rounded-xl border border-indigo-100 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 outline-none shadow-sm focus:border-[#0D9488] focus:ring-4 focus:ring-indigo-100"
             >
               <option value="">All Categories</option>
               <option value="National">National</option>
@@ -516,7 +516,7 @@ export default function AllNewsPage() {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="cursor-pointer rounded-xl border border-indigo-100 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 outline-none shadow-sm focus:border-[#4E6BFF] focus:ring-4 focus:ring-indigo-100"
+              className="cursor-pointer rounded-xl border border-indigo-100 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 outline-none shadow-sm focus:border-[#0D9488] focus:ring-4 focus:ring-indigo-100"
             >
               <option value="">All Statuses</option>
               <option value="AUTO_APPROVED">Auto Approved</option>
@@ -524,7 +524,7 @@ export default function AllNewsPage() {
               <option value="REVOKED">Revoked</option>
             </select>
 
-            <span className="whitespace-nowrap rounded-full bg-gradient-to-r from-[#343182] to-[#5574FF] px-3 py-2 text-xs font-bold text-white shadow-sm">
+            <span className="whitespace-nowrap rounded-full bg-gradient-to-r from-[#134E4A] to-[#14B8A6] px-3 py-2 text-xs font-bold text-white shadow-sm">
               {filteredNews.length} Records
             </span>
           </div>
@@ -533,7 +533,7 @@ export default function AllNewsPage() {
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-indigo-400/30 bg-gradient-to-r from-[#343182] via-[#4B55B9] to-[#5574FF] text-[11px] font-bold uppercase tracking-wider text-white">
+              <tr className="border-b border-indigo-400/30 bg-gradient-to-r from-[#134E4A] via-[#4B55B9] to-[#14B8A6] text-[11px] font-bold uppercase tracking-wider text-white">
                 <th className="py-3 px-4">Headline & Link</th>
                 <th className="py-3 px-4">Portal & Category</th>
                 <th className="py-3 px-4">Worker</th>
@@ -568,7 +568,7 @@ export default function AllNewsPage() {
                           href={item.newsUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="text-[11px] text-[#4E6BFF] hover:underline flex items-center gap-1 mt-0.5"
+                          className="text-[11px] text-[#0D9488] hover:underline flex items-center gap-1 mt-0.5"
                         >
                           <span className="truncate max-w-[220px]">{item.newsUrl}</span>
                           <ExternalLink className="w-3 h-3 shrink-0" />

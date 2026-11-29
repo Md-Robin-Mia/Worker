@@ -4,14 +4,14 @@
 
 @layer base {
   :root {
-    --background: #F4F7FE;
+    --background: #F8FAFC;
     --foreground: #0F172A;
-    --navy-blue: #2D2B75;
-    --primary-blue: #4E6BFF;
-    --primary-hover: #3D5AF1;
-    --primary-light: #EDF2FF;
+    --navy-blue: #134E4A;
+    --primary-blue: #0D9488;
+    --primary-hover: #115E59;
+    --primary-light: #CCFBF1;
     --accent-pink: #F43F5E;
-    --accent-purple: #8B5CF6;
+    --accent-purple: #0891B2;
     --success-green: #10B981;
     --warning-orange: #F59E0B;
     --danger-red: #F43F5E;

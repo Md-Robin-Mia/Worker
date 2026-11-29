@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import React, { useState, useEffect } from 'react';
 import { apiRequest } from '@/lib/api';
@@ -47,7 +47,7 @@ export default function PerformancePage() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
           {/* Rank 2 */}
-          <div className="order-2 flex flex-col items-center rounded-[26px] border border-white/30 bg-gradient-to-br from-[#5574FF] to-[#343182] p-6 text-center text-white shadow-lg shadow-indigo-500/20 md:order-1">
+          <div className="order-2 flex flex-col items-center rounded-[26px] border border-white/30 bg-gradient-to-br from-[#14B8A6] to-[#134E4A] p-6 text-center text-white shadow-lg shadow-indigo-500/20 md:order-1">
             <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full border border-white/30 bg-white/15 text-sm font-extrabold text-white">
               2
             </div>
@@ -89,7 +89,7 @@ export default function PerformancePage() {
 
       {/* Leaderboard Table */}
       <div className="overflow-hidden rounded-[26px] border border-white bg-white shadow-[0_16px_45px_-30px_rgba(30,41,59,0.35)] ring-1 ring-slate-200/70">
-        <div className="flex items-center justify-between border-b border-indigo-400/30 bg-gradient-to-r from-[#343182] via-[#4B55B9] to-[#5574FF] p-4">
+        <div className="flex items-center justify-between border-b border-indigo-400/30 bg-gradient-to-r from-[#134E4A] via-[#4B55B9] to-[#14B8A6] p-4">
           <h3 className="text-sm font-bold text-white">Full Organization Worker Ranking</h3>
           <span className="rounded-full border border-white/20 bg-white/15 px-3 py-1 text-[11px] font-semibold text-indigo-50">
             Calculated in Asia/Dhaka timezone
@@ -99,7 +99,7 @@ export default function PerformancePage() {
         <div className="overflow-x-auto">
         <table className="w-full min-w-[760px] border-collapse text-left text-xs">
           <thead>
-            <tr className="border-b border-indigo-400/30 bg-gradient-to-r from-[#343182] via-[#4B55B9] to-[#5574FF] text-[11px] font-bold uppercase tracking-wider text-white">
+            <tr className="border-b border-indigo-400/30 bg-gradient-to-r from-[#134E4A] via-[#4B55B9] to-[#14B8A6] text-[11px] font-bold uppercase tracking-wider text-white">
               <th className="py-3 px-4">Rank</th>
               <th className="py-3 px-4">Worker</th>
               <th className="py-3 px-4">News Published</th>
@@ -122,7 +122,7 @@ export default function PerformancePage() {
                   rank === 1
                     ? 'border-l-4 border-amber-300 bg-gradient-to-r from-amber-400 via-orange-400 to-rose-400 text-white'
                     : rank === 2
-                      ? 'border-l-4 border-blue-300 bg-gradient-to-r from-[#5574FF] to-[#343182] text-white'
+                      ? 'border-l-4 border-blue-300 bg-gradient-to-r from-[#14B8A6] to-[#134E4A] text-white'
                       : rank === 3
                         ? 'border-l-4 border-rose-300 bg-gradient-to-r from-[#FB4568] to-[#A63894] text-white'
                         : 'border-l-4 border-indigo-200 bg-gradient-to-r from-indigo-50 via-white to-blue-50 text-slate-900';
@@ -130,7 +130,7 @@ export default function PerformancePage() {
                   rank === 1
                     ? 'bg-white text-orange-600'
                     : rank === 2
-                      ? 'bg-white text-[#343182]'
+                      ? 'bg-white text-[#134E4A]'
                       : rank === 3
                         ? 'bg-white text-rose-600'
                         : 'bg-slate-400 text-white';
@@ -156,14 +156,14 @@ export default function PerformancePage() {
                       <span className={`rounded-full px-3 py-1.5 font-bold shadow-sm ${
                         podium
                           ? 'border border-white/30 bg-white/20 text-white'
-                          : 'bg-gradient-to-r from-[#9865FF] to-[#6D42D8] text-white'
+                          : 'bg-gradient-to-r from-[#06B6D4] to-[#6D42D8] text-white'
                       }`}>
                         {p.videoCount || 0}
                       </span>
                     </td>
                     <td className="py-3 px-4 text-right">
                       <span className={`rounded-full px-3 py-1.5 font-extrabold shadow-sm ${
-                        podium ? 'bg-white text-[#343182]' : 'bg-gradient-to-r from-[#343182] to-[#5574FF] text-white'
+                        podium ? 'bg-white text-[#134E4A]' : 'bg-gradient-to-r from-[#134E4A] to-[#14B8A6] text-white'
                       }`}>
                         {p.totalWorks} Works
                       </span>

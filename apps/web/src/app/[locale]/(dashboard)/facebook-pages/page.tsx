@@ -1,8 +1,9 @@
-﻿'use client';
+'use client';
 
 import React, { useState, useEffect } from 'react';
 import { apiRequest } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { useRouter } from '@/i18n/routing';
 import {
   Facebook,
   Plus,
@@ -16,8 +17,10 @@ import {
 import PageHero from '@/components/layout/PageHero';
 
 export default function FacebookPagesPage() {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
+  const router = useRouter();
   const isAdmin = user?.role === 'SUPER_ADMIN';
+  const canManageSources = user?.role === 'SUPER_ADMIN' || user?.role === 'MANAGER';
 
   const [pages, setPages] = useState<any[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
@@ -36,8 +39,18 @@ export default function FacebookPagesPage() {
   };
 
   useEffect(() => {
-    fetchPages();
-  }, []);
+    if (!loading && user && !canManageSources) {
+      router.replace('/dashboard');
+      return;
+    }
+    if (!loading && canManageSources) {
+      fetchPages();
+    }
+  }, [loading, user, canManageSources, router]);
+
+  if (loading || !canManageSources) {
+    return null;
+  }
 
   const handleOpenCreate = () => {
     setEditItem(null);
@@ -135,7 +148,7 @@ export default function FacebookPagesPage() {
         {isAdmin && (
           <button
             onClick={handleOpenCreate}
-            className="flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-[#343182] shadow-sm transition-all hover:bg-indigo-50 active:scale-[0.98]"
+            className="flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-[#134E4A] shadow-sm transition-all hover:bg-indigo-50 active:scale-[0.98]"
           >
             <Plus className="w-4 h-4" />
             <span>Add Facebook Page</span>
@@ -165,7 +178,7 @@ export default function FacebookPagesPage() {
             <div>
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#1877F2] to-[#8B5CF6] p-2 text-white shadow-lg shadow-blue-500/20">
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#1877F2] to-[#0891B2] p-2 text-white shadow-lg shadow-blue-500/20">
                     <Facebook className="h-6 w-6" />
                   </div>
                   <div>
@@ -204,12 +217,12 @@ export default function FacebookPagesPage() {
                   href={p.pageUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="text-[#4E6BFF] hover:underline flex items-center gap-1 font-semibold"
+                  className="text-[#0D9488] hover:underline flex items-center gap-1 font-semibold"
                 >
                   <span>Visit Page</span>
                   <ExternalLink className="w-3 h-3" />
                 </a>
-                <span className="rounded-full bg-gradient-to-r from-[#1877F2] to-[#8B5CF6] px-3 py-1 font-extrabold text-white">
+                <span className="rounded-full bg-gradient-to-r from-[#1877F2] to-[#0891B2] px-3 py-1 font-extrabold text-white">
                   {p.totalVideosCount || 0} Videos
                 </span>
               </div>
@@ -245,7 +258,7 @@ export default function FacebookPagesPage() {
           <div className="w-full max-w-md rounded-[28px] border border-white bg-white p-6 shadow-[0_28px_90px_-28px_rgba(15,23,42,0.5)] ring-1 ring-slate-200/70">
             <div className="mb-5 flex items-center justify-between border-b border-blue-100 pb-4">
               <div className="flex items-center gap-3">
-                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-[#1877F2] to-[#8B5CF6] text-white shadow-md shadow-blue-500/20">
+                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-[#1877F2] to-[#0891B2] text-white shadow-md shadow-blue-500/20">
                   <Facebook className="h-5 w-5" />
                 </span>
                 <div>
@@ -266,7 +279,7 @@ export default function FacebookPagesPage() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. DBC News"
-                  className="w-full rounded-xl border border-blue-100 bg-[#F4F7FE] px-3 py-2.5 text-xs outline-none transition focus:border-[#1877F2] focus:bg-white focus:ring-4 focus:ring-blue-100"
+                  className="w-full rounded-xl border border-blue-100 bg-[#F8FAFC] px-3 py-2.5 text-xs outline-none transition focus:border-[#1877F2] focus:bg-white focus:ring-4 focus:ring-blue-100"
                 />
               </div>
               <div>
@@ -277,7 +290,7 @@ export default function FacebookPagesPage() {
                   value={pageUrl}
                   onChange={(e) => setPageUrl(e.target.value)}
                   placeholder="https://www.facebook.com/dbcnews.tv"
-                  className="w-full rounded-xl border border-blue-100 bg-[#F4F7FE] px-3 py-2.5 text-xs outline-none transition focus:border-[#1877F2] focus:bg-white focus:ring-4 focus:ring-blue-100"
+                  className="w-full rounded-xl border border-blue-100 bg-[#F8FAFC] px-3 py-2.5 text-xs outline-none transition focus:border-[#1877F2] focus:bg-white focus:ring-4 focus:ring-blue-100"
                 />
               </div>
               <div>
@@ -287,13 +300,13 @@ export default function FacebookPagesPage() {
                   required
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
-                  className="w-full rounded-xl border border-blue-100 bg-[#F4F7FE] px-3 py-2.5 text-xs outline-none transition focus:border-[#1877F2] focus:bg-white focus:ring-4 focus:ring-blue-100"
+                  className="w-full rounded-xl border border-blue-100 bg-[#F8FAFC] px-3 py-2.5 text-xs outline-none transition focus:border-[#1877F2] focus:bg-white focus:ring-4 focus:ring-blue-100"
                 />
               </div>
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="mt-3 w-full cursor-pointer rounded-xl bg-gradient-to-r from-[#1877F2] to-[#8B5CF6] py-2.5 text-xs font-bold text-white shadow-lg shadow-blue-500/20 transition-all hover:brightness-110 disabled:opacity-50"
+                className="mt-3 w-full cursor-pointer rounded-xl bg-gradient-to-r from-[#1877F2] to-[#0891B2] py-2.5 text-xs font-bold text-white shadow-lg shadow-blue-500/20 transition-all hover:brightness-110 disabled:opacity-50"
               >
                 {isSubmitting ? 'Saving...' : editItem ? 'Update Facebook Page' : 'Save Facebook Page'}
               </button>

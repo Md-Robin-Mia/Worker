@@ -44,15 +44,15 @@ import {
 
 const IN_PROGRESS_COLORS = [
   {
-    gradient: "from-[#343182] via-[#29266F] to-[#191747]",
+    gradient: "from-[#134E4A] via-[#29266F] to-[#191747]",
     glow: "bg-indigo-200/20",
   },
   {
-    gradient: "from-[#5574FF] via-[#3F5DF7] to-[#2D49D8]",
+    gradient: "from-[#14B8A6] via-[#3F5DF7] to-[#2D49D8]",
     glow: "bg-sky-200/20",
   },
   {
-    gradient: "from-[#9865FF] via-[#7C3AED] to-[#6424D3]",
+    gradient: "from-[#06B6D4] via-[#0891B2] to-[#0E7490]",
     glow: "bg-fuchsia-200/20",
   },
   {
@@ -63,17 +63,17 @@ const IN_PROGRESS_COLORS = [
 
 const WORKER_MONITOR_COLORS = [
   {
-    row: "from-[#343182] via-[#29266F] to-[#191747]",
+    row: "from-[#134E4A] via-[#29266F] to-[#191747]",
     avatar: "from-white/25 to-white/10",
     progress: "bg-white",
   },
   {
-    row: "from-[#5574FF] via-[#3F5DF7] to-[#2D49D8]",
+    row: "from-[#14B8A6] via-[#3F5DF7] to-[#2D49D8]",
     avatar: "from-white/25 to-white/10",
     progress: "bg-white",
   },
   {
-    row: "from-[#9865FF] via-[#7C3AED] to-[#6424D3]",
+    row: "from-[#06B6D4] via-[#0891B2] to-[#0E7490]",
     avatar: "from-white/25 to-white/10",
     progress: "bg-white",
   },
@@ -335,7 +335,7 @@ export default function DashboardPage() {
       w.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       (w.departmentName || "").toLowerCase().includes(searchTerm.toLowerCase()),
   );
-  const workerMonitorPageSize = 3;
+  const workerMonitorPageSize = 4;
   const workerMonitorPageCount = Math.ceil(
     workerDailyList.length / workerMonitorPageSize,
   );
@@ -400,7 +400,7 @@ export default function DashboardPage() {
       progress: newsSharePct,
       icon: FileText,
       cardGradient:
-        "from-[#4E6BFF] via-[#3F5DF7] to-[#2F4EE8] shadow-blue-500/20",
+        "from-[#0D9488] via-[#3F5DF7] to-[#2F4EE8] shadow-blue-500/20",
     },
     {
       key: "videos",
@@ -433,7 +433,7 @@ export default function DashboardPage() {
       progress: overviewTotals.target > 0 ? overviewAchievement : 0,
       icon: Target,
       cardGradient:
-        "from-[#8B5CF6] via-[#7C3AED] to-[#6D28D9] shadow-purple-500/20",
+        "from-[#0891B2] via-[#0891B2] to-[#6D28D9] shadow-purple-500/20",
     },
     {
       key: "attainment",
@@ -449,7 +449,7 @@ export default function DashboardPage() {
       cardGradient:
         overviewTotals.target > 0 && overviewAchievement >= 100
           ? "from-[#10B981] via-[#059669] to-[#047857] shadow-emerald-500/20"
-          : "from-[#2D2B75] via-[#242265] to-[#1A184D] shadow-indigo-950/20",
+          : "from-[#134E4A] via-[#242265] to-[#1A184D] shadow-indigo-950/20",
       showRing: true,
     },
   ];
@@ -499,7 +499,7 @@ export default function DashboardPage() {
         ),
       )
     : null;
-  const targetCompletionPageSize = 3;
+  const targetCompletionPageSize = 4;
   const targetCompletionPageCount = Math.ceil(
     workerProgressEntries.length / targetCompletionPageSize,
   );
@@ -526,9 +526,9 @@ export default function DashboardPage() {
 
   // Dynamic Worker Colors
   const WORKER_COLORS = [
-    "#343182",
-    "#5574FF",
-    "#9865FF",
+    "#134E4A",
+    "#14B8A6",
+    "#06B6D4",
     "#E11D48",
   ];
 
@@ -582,9 +582,9 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-5 max-w-[1600px] mx-auto pb-16">
-      <section className="relative isolate overflow-hidden rounded-[28px] bg-gradient-to-br from-[#101735] via-[#1B2860] to-[#3556E8] px-6 py-7 text-white shadow-[0_24px_70px_-34px_rgba(27,40,96,0.65)] sm:px-8 sm:py-8">
-        <div className="pointer-events-none absolute -right-20 -top-32 h-72 w-72 rounded-full bg-[#90A2FF]/20 blur-3xl" />
-        <div className="pointer-events-none absolute bottom-[-120px] right-[22%] h-56 w-56 rounded-full bg-[#7C3AED]/20 blur-3xl" />
+      <section className="relative isolate overflow-hidden rounded-[28px] bg-gradient-to-br from-[#0F172A] via-[#1B2860] to-[#3556E8] px-6 py-7 text-white shadow-[0_24px_70px_-34px_rgba(27,40,96,0.65)] sm:px-8 sm:py-8">
+        <div className="pointer-events-none absolute -right-20 -top-32 h-72 w-72 rounded-full bg-[#5EEAD4]/20 blur-3xl" />
+        <div className="pointer-events-none absolute bottom-[-120px] right-[22%] h-56 w-56 rounded-full bg-[#0891B2]/20 blur-3xl" />
         <div className="relative flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
           <div className="max-w-2xl">
             <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-indigo-100 backdrop-blur">
@@ -644,11 +644,11 @@ export default function DashboardPage() {
         <div className="contents">
           {/* CARD 1: OVERVIEW BAR CHART (100% REAL MONGODB DATA) */}
           <div className="relative overflow-hidden bg-white/95 rounded-[28px] p-5 md:p-7 border border-white shadow-[0_20px_60px_-34px_rgba(15,23,42,0.24)] ring-1 ring-slate-200/70 order-1 lg:order-none lg:col-span-8 lg:row-start-1">
-            <div className="pointer-events-none absolute -top-24 -right-24 w-64 h-64 rounded-full bg-gradient-to-br from-[#4E6BFF]/10 via-[#8B5CF6]/10 to-transparent blur-3xl" />
+            <div className="pointer-events-none absolute -top-24 -right-24 w-64 h-64 rounded-full bg-gradient-to-br from-[#0D9488]/10 via-[#0891B2]/10 to-transparent blur-3xl" />
 
             <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
               <div className="flex items-start gap-3">
-                <div className="hidden sm:flex w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 items-center justify-center text-[#4E6BFF] shrink-0 mt-0.5">
+                <div className="hidden sm:flex w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 items-center justify-center text-[#0D9488] shrink-0 mt-0.5">
                   <BarChart2 className="w-5 h-5" />
                 </div>
                 <div>
@@ -838,7 +838,7 @@ export default function DashboardPage() {
                           y2="1"
                         >
                           <stop offset="0%" stopColor="#A78BFA" />
-                          <stop offset="100%" stopColor="#7C3AED" />
+                          <stop offset="100%" stopColor="#0891B2" />
                         </linearGradient>
                       </defs>
                       <CartesianGrid
@@ -904,7 +904,7 @@ export default function DashboardPage() {
                               <div className="space-y-1.5">
                                 <div className="flex items-center justify-between gap-4">
                                   <span className="flex items-center gap-1.5 text-slate-300">
-                                    <span className="w-2 h-2 rounded-full bg-[#4E6BFF]" />
+                                    <span className="w-2 h-2 rounded-full bg-[#0D9488]" />
                                     News Published
                                   </span>
                                   <span className="font-extrabold tabular-nums">
@@ -922,7 +922,7 @@ export default function DashboardPage() {
                                 </div>
                                 <div className="flex items-center justify-between gap-4">
                                   <span className="flex items-center gap-1.5 text-slate-300">
-                                    <span className="w-2 h-2 rounded-full bg-[#8B5CF6]" />
+                                    <span className="w-2 h-2 rounded-full bg-[#0891B2]" />
                                     Target Goals
                                   </span>
                                   <span className="font-extrabold tabular-nums">
@@ -965,7 +965,7 @@ export default function DashboardPage() {
             <div className="flex flex-wrap items-center justify-between gap-3 mt-4 pt-4 border-t border-slate-100 text-xs font-semibold text-slate-600">
               <div className="flex flex-wrap items-center gap-2.5">
                 <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200/60">
-                  <span className="w-2 h-2 rounded-full bg-[#4E6BFF]" />
+                  <span className="w-2 h-2 rounded-full bg-[#0D9488]" />
                   <span>News Published</span>
                 </div>
                 <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200/60">
@@ -973,7 +973,7 @@ export default function DashboardPage() {
                   <span>Videos Uploaded</span>
                 </div>
                 <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200/60">
-                  <span className="w-2 h-2 rounded-full bg-[#8B5CF6]" />
+                  <span className="w-2 h-2 rounded-full bg-[#0891B2]" />
                   <span>Target Goals</span>
                 </div>
               </div>
@@ -1005,7 +1005,7 @@ export default function DashboardPage() {
 
             <div className={`grid grid-cols-2 gap-3.5 ${isWorker ? "sm:grid-cols-2" : "sm:grid-cols-4"}`}>
               {!isWorker && (
-              <div className="group relative isolate overflow-hidden bg-gradient-to-br from-[#343182] via-[#29266F] to-[#191747] text-white rounded-[24px] p-4 sm:p-5 shadow-[0_16px_30px_-18px_rgba(35,32,104,0.55)] ring-1 ring-white/15 flex flex-col justify-between min-h-[136px] hover:-translate-y-1 hover:shadow-[0_22px_38px_-18px_rgba(35,32,104,0.6)] transition-all duration-200">
+              <div className="group relative isolate overflow-hidden bg-gradient-to-br from-[#134E4A] via-[#29266F] to-[#191747] text-white rounded-[24px] p-4 sm:p-5 shadow-[0_16px_30px_-18px_rgba(35,32,104,0.55)] ring-1 ring-white/15 flex flex-col justify-between min-h-[136px] hover:-translate-y-1 hover:shadow-[0_22px_38px_-18px_rgba(35,32,104,0.6)] transition-all duration-200">
                 <div className="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full bg-indigo-300/20 blur-2xl transition-colors group-hover:bg-indigo-200/25" />
                 <div className="pointer-events-none absolute inset-x-5 top-0 h-px bg-gradient-to-r from-transparent via-white/45 to-transparent" />
                 <div className="relative flex items-center justify-between gap-2">
@@ -1031,7 +1031,7 @@ export default function DashboardPage() {
               </div>
               )}
 
-              <div className="group relative isolate overflow-hidden bg-gradient-to-br from-[#5574FF] via-[#3F5DF7] to-[#2D49D8] text-white rounded-[24px] p-4 sm:p-5 shadow-[0_16px_30px_-18px_rgba(63,93,247,0.55)] ring-1 ring-white/20 flex flex-col justify-between min-h-[136px] hover:-translate-y-1 hover:shadow-[0_22px_38px_-18px_rgba(63,93,247,0.6)] transition-all duration-200">
+              <div className="group relative isolate overflow-hidden bg-gradient-to-br from-[#14B8A6] via-[#3F5DF7] to-[#2D49D8] text-white rounded-[24px] p-4 sm:p-5 shadow-[0_16px_30px_-18px_rgba(63,93,247,0.55)] ring-1 ring-white/20 flex flex-col justify-between min-h-[136px] hover:-translate-y-1 hover:shadow-[0_22px_38px_-18px_rgba(63,93,247,0.6)] transition-all duration-200">
                 <div className="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full bg-sky-200/20 blur-2xl transition-colors group-hover:bg-sky-100/25" />
                 <div className="pointer-events-none absolute inset-x-5 top-0 h-px bg-gradient-to-r from-transparent via-white/55 to-transparent" />
                 <div className="relative flex items-center justify-between gap-2">
@@ -1056,7 +1056,7 @@ export default function DashboardPage() {
                 </div>
               </div>
 
-              <div className="group relative isolate overflow-hidden bg-gradient-to-br from-[#9865FF] via-[#7C3AED] to-[#6424D3] text-white rounded-[24px] p-4 sm:p-5 shadow-[0_16px_30px_-18px_rgba(124,58,237,0.55)] ring-1 ring-white/20 flex flex-col justify-between min-h-[136px] hover:-translate-y-1 hover:shadow-[0_22px_38px_-18px_rgba(124,58,237,0.6)] transition-all duration-200">
+              <div className="group relative isolate overflow-hidden bg-gradient-to-br from-[#06B6D4] via-[#0891B2] to-[#0E7490] text-white rounded-[24px] p-4 sm:p-5 shadow-[0_16px_30px_-18px_rgba(124,58,237,0.55)] ring-1 ring-white/20 flex flex-col justify-between min-h-[136px] hover:-translate-y-1 hover:shadow-[0_22px_38px_-18px_rgba(124,58,237,0.6)] transition-all duration-200">
                 <div className="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full bg-fuchsia-200/20 blur-2xl transition-colors group-hover:bg-fuchsia-100/25" />
                 <div className="pointer-events-none absolute inset-x-5 top-0 h-px bg-gradient-to-r from-transparent via-white/55 to-transparent" />
                 <div className="relative flex items-center justify-between gap-2">
@@ -1115,7 +1115,7 @@ export default function DashboardPage() {
               <div className="p-5 md:p-6 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <div className="flex items-center gap-2.5">
-                    <div className="w-9 h-9 rounded-xl bg-indigo-50 text-[#4E6BFF] border border-indigo-100 flex items-center justify-center">
+                    <div className="w-9 h-9 rounded-xl bg-indigo-50 text-[#0D9488] border border-indigo-100 flex items-center justify-center">
                       <Target className="w-4 h-4" />
                     </div>
                     <h3 className="font-bold text-slate-900 text-base">
@@ -1146,7 +1146,7 @@ export default function DashboardPage() {
                   </div>
                   <button
                     onClick={() => setIsAddWorkerOpen(true)}
-                    className="px-4 py-2.5 bg-gradient-to-r from-[#4E6BFF] to-[#6D5DFB] hover:brightness-105 text-white text-xs font-bold rounded-xl transition-all shadow-md shadow-indigo-500/20 flex items-center gap-1.5 cursor-pointer"
+                    className="px-4 py-2.5 bg-gradient-to-r from-[#0D9488] to-[#6D5DFB] hover:brightness-105 text-white text-xs font-bold rounded-xl transition-all shadow-md shadow-indigo-500/20 flex items-center gap-1.5 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Add Worker</span>
@@ -1387,7 +1387,7 @@ export default function DashboardPage() {
                 <div className="flex items-center justify-between mb-5">
                   <div className="flex items-center gap-2">
                     <span className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center">
-                      <Clock className="w-4 h-4 text-[#4E6BFF]" />
+                      <Clock className="w-4 h-4 text-[#0D9488]" />
                     </span>
                     <h4 className="font-extrabold text-slate-900 text-base tracking-tight">
                       In Progress
@@ -1563,7 +1563,7 @@ export default function DashboardPage() {
               <div className="pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full bg-indigo-200/35 blur-3xl" />
               <div className="relative">
                 <div className="mb-2 flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-[#5574FF] to-[#343182] text-white shadow-lg shadow-indigo-500/25">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-[#14B8A6] to-[#134E4A] text-white shadow-lg shadow-indigo-500/25">
                     <Target className="h-[18px] w-[18px]" />
                   </div>
                   <div>
@@ -1584,15 +1584,15 @@ export default function DashboardPage() {
                 <div className="space-y-3">
                   <Link
                     href="/submissions/news?submit=1"
-                    className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#5574FF] to-[#3D5AF1] px-4 py-3.5 text-center text-xs font-bold text-white shadow-lg shadow-blue-500/25 transition-all hover:-translate-y-0.5 hover:shadow-xl hover:shadow-blue-500/30 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200"
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#14B8A6] to-[#115E59] px-4 py-3.5 text-center text-xs font-bold text-white shadow-lg shadow-blue-500/25 transition-all hover:-translate-y-0.5 hover:shadow-xl hover:shadow-blue-500/30 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200"
                   >
                     <Plus className="w-4 h-4" />
                     <span>Submit News Article</span>
                   </Link>
 
                   <Link
-                    href="/submissions/videos"
-                    className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#9865FF] to-[#6424D3] px-4 py-3.5 text-center text-xs font-bold text-white shadow-lg shadow-purple-500/25 transition-all hover:-translate-y-0.5 hover:shadow-xl hover:shadow-purple-500/30 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-purple-200"
+                    href="/submissions/videos?submit=1"
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#06B6D4] to-[#0E7490] px-4 py-3.5 text-center text-xs font-bold text-white shadow-lg shadow-purple-500/25 transition-all hover:-translate-y-0.5 hover:shadow-xl hover:shadow-purple-500/30 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-purple-200"
                   >
                     <Plus className="w-4 h-4" />
                     <span>Submit Facebook Video</span>
@@ -1607,7 +1607,7 @@ export default function DashboardPage() {
           <div className="bg-white/95 rounded-[26px] p-5 md:p-6 border border-white shadow-[0_18px_52px_-34px_rgba(15,23,42,0.24)] ring-1 ring-slate-200/70 order-4 lg:order-none lg:col-span-4 lg:row-start-3">
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2.5">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#5574FF] to-[#2D49D8] text-white shadow-md shadow-blue-900/20">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#14B8A6] to-[#2D49D8] text-white shadow-md shadow-blue-900/20">
                   <Target className="h-4 w-4" />
                 </div>
                 <div>
@@ -1619,7 +1619,7 @@ export default function DashboardPage() {
                   </p>
                 </div>
               </div>
-              <span className="text-[10px] font-extrabold uppercase tracking-wider text-white px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#5574FF] to-[#2D49D8] shadow-sm">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-white px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#14B8A6] to-[#2D49D8] shadow-sm">
                 Today
               </span>
             </div>
@@ -1834,7 +1834,7 @@ export default function DashboardPage() {
                   required
                   value={newsTargetInput}
                   onChange={(e) => setNewsTargetInput(Number(e.target.value))}
-                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-[#4E6BFF] focus:ring-2 focus:ring-[#4E6BFF]/20"
+                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-[#0D9488] focus:ring-2 focus:ring-[#0D9488]/20"
                 />
               </div>
 
@@ -1849,7 +1849,7 @@ export default function DashboardPage() {
                   required
                   value={videoTargetInput}
                   onChange={(e) => setVideoTargetInput(Number(e.target.value))}
-                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-[#8B5CF6] focus:ring-2 focus:ring-[#8B5CF6]/20"
+                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-[#0891B2] focus:ring-2 focus:ring-[#0891B2]/20"
                 />
               </div>
 
@@ -1869,7 +1869,7 @@ export default function DashboardPage() {
                 <button
                   type="submit"
                   disabled={isTargetSubmitting}
-                  className="px-4 py-2 bg-[#4E6BFF] hover:bg-[#3D5AF1] text-white rounded-xl text-xs font-bold shadow-sm disabled:opacity-60 transition-all cursor-pointer flex items-center gap-1.5"
+                  className="px-4 py-2 bg-[#0D9488] hover:bg-[#115E59] text-white rounded-xl text-xs font-bold shadow-sm disabled:opacity-60 transition-all cursor-pointer flex items-center gap-1.5"
                 >
                   <span>
                     {isTargetSubmitting
@@ -1914,7 +1914,7 @@ export default function DashboardPage() {
                   value={workerName}
                   onChange={(e) => setWorkerName(e.target.value)}
                   placeholder="e.g. Shakil Ahmed"
-                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-[#4E6BFF] focus:ring-2 focus:ring-[#4E6BFF]/20"
+                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-[#0D9488] focus:ring-2 focus:ring-[#0D9488]/20"
                 />
               </div>
               <div>
@@ -1927,7 +1927,7 @@ export default function DashboardPage() {
                   value={workerEmail}
                   onChange={(e) => setWorkerEmail(e.target.value)}
                   placeholder="e.g. shakil@newswork.com"
-                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-[#4E6BFF] focus:ring-2 focus:ring-[#4E6BFF]/20"
+                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-[#0D9488] focus:ring-2 focus:ring-[#0D9488]/20"
                 />
               </div>
               <div>
@@ -1939,7 +1939,7 @@ export default function DashboardPage() {
                   required
                   value={workerPass}
                   onChange={(e) => setWorkerPass(e.target.value)}
-                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-[#4E6BFF] focus:ring-2 focus:ring-[#4E6BFF]/20"
+                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-[#0D9488] focus:ring-2 focus:ring-[#0D9488]/20"
                 />
               </div>
               <div className="flex items-center justify-end gap-2 pt-2">
@@ -1953,7 +1953,7 @@ export default function DashboardPage() {
                 <button
                   type="submit"
                   disabled={isModalSubmitting}
-                  className="px-4 py-2 bg-[#4E6BFF] hover:bg-[#3D5AF1] text-white rounded-xl text-xs font-bold disabled:opacity-50 transition-colors cursor-pointer shadow-sm"
+                  className="px-4 py-2 bg-[#0D9488] hover:bg-[#115E59] text-white rounded-xl text-xs font-bold disabled:opacity-50 transition-colors cursor-pointer shadow-sm"
                 >
                   {isModalSubmitting ? "Creating..." : "Create Worker"}
                 </button>
@@ -1994,7 +1994,7 @@ export default function DashboardPage() {
                   value={newspaperName}
                   onChange={(e) => setNewspaperName(e.target.value)}
                   placeholder="e.g. The Financial Express"
-                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-[#4E6BFF] focus:ring-2 focus:ring-[#4E6BFF]/20"
+                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-[#0D9488] focus:ring-2 focus:ring-[#0D9488]/20"
                 />
               </div>
               <div>
@@ -2007,7 +2007,7 @@ export default function DashboardPage() {
                   value={newspaperUrl}
                   onChange={(e) => setNewspaperUrl(e.target.value)}
                   placeholder="https://thefinancialexpress.com.bd"
-                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-[#4E6BFF] focus:ring-2 focus:ring-[#4E6BFF]/20"
+                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-[#0D9488] focus:ring-2 focus:ring-[#0D9488]/20"
                 />
               </div>
               <div className="flex items-center justify-end gap-2 pt-2">
@@ -2021,7 +2021,7 @@ export default function DashboardPage() {
                 <button
                   type="submit"
                   disabled={isModalSubmitting}
-                  className="px-4 py-2 bg-[#4E6BFF] hover:bg-[#3D5AF1] text-white rounded-xl text-xs font-bold disabled:opacity-50 transition-colors cursor-pointer shadow-sm"
+                  className="px-4 py-2 bg-[#0D9488] hover:bg-[#115E59] text-white rounded-xl text-xs font-bold disabled:opacity-50 transition-colors cursor-pointer shadow-sm"
                 >
                   {isModalSubmitting ? "Adding..." : "Add Newspaper"}
                 </button>
@@ -2062,7 +2062,7 @@ export default function DashboardPage() {
                   value={fbPageName}
                   onChange={(e) => setFbPageName(e.target.value)}
                   placeholder="e.g. Channel 24"
-                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-[#8B5CF6] focus:ring-2 focus:ring-[#8B5CF6]/20"
+                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-[#0891B2] focus:ring-2 focus:ring-[#0891B2]/20"
                 />
               </div>
               <div>
@@ -2075,7 +2075,7 @@ export default function DashboardPage() {
                   value={fbPageUrl}
                   onChange={(e) => setFbPageUrl(e.target.value)}
                   placeholder="https://www.facebook.com/channel24bd"
-                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-[#8B5CF6] focus:ring-2 focus:ring-[#8B5CF6]/20"
+                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-[#0891B2] focus:ring-2 focus:ring-[#0891B2]/20"
                 />
               </div>
               <div>
@@ -2085,7 +2085,7 @@ export default function DashboardPage() {
                 <select
                   value={fbPageCat}
                   onChange={(e) => setFbPageCat(e.target.value)}
-                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-[#8B5CF6] focus:ring-2 focus:ring-[#8B5CF6]/20"
+                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-[#0891B2] focus:ring-2 focus:ring-[#0891B2]/20"
                 >
                   <option value="News & Media">News & Media</option>
                   <option value="Broadcasting">Broadcasting</option>
@@ -2104,7 +2104,7 @@ export default function DashboardPage() {
                 <button
                   type="submit"
                   disabled={isModalSubmitting}
-                  className="px-4 py-2 bg-[#8B5CF6] hover:bg-[#7C3AED] text-white rounded-xl text-xs font-bold disabled:opacity-50 transition-colors cursor-pointer shadow-sm"
+                  className="px-4 py-2 bg-[#0891B2] hover:bg-[#0891B2] text-white rounded-xl text-xs font-bold disabled:opacity-50 transition-colors cursor-pointer shadow-sm"
                 >
                   {isModalSubmitting ? "Adding..." : "Add Facebook Page"}
                 </button>

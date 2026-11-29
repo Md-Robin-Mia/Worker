@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import React, { useState, useEffect } from 'react';
 import { apiRequest } from '@/lib/api';
@@ -6,9 +6,9 @@ import { useAuth } from '@/lib/auth-context';
 import { Users, Plus, Target, Check, X, Shield, Search, Trash2, AlertTriangle, AlertCircle } from 'lucide-react';
 
 const WORKER_ROW_GRADIENTS = [
-  'from-[#343182] via-[#29266F] to-[#191747]',
-  'from-[#5574FF] via-[#3F5DF7] to-[#2D49D8]',
-  'from-[#9865FF] via-[#7C3AED] to-[#6424D3]',
+  'from-[#134E4A] via-[#29266F] to-[#191747]',
+  'from-[#14B8A6] via-[#3F5DF7] to-[#2D49D8]',
+  'from-[#06B6D4] via-[#0891B2] to-[#0E7490]',
   'from-[#FB4568] via-[#E11D48] to-[#BE123C]',
 ] as const;
 
@@ -153,21 +153,21 @@ export default function WorkersPage() {
       value: workers.length,
       detail: search ? 'Matching this search' : 'Across all roles',
       icon: Users,
-      gradient: 'from-[#343182] via-[#29266F] to-[#191747]',
+      gradient: 'from-[#134E4A] via-[#29266F] to-[#191747]',
     },
     {
       label: 'Active Accounts',
       value: workers.filter((worker) => worker.active).length,
       detail: 'Ready to sign in',
       icon: Check,
-      gradient: 'from-[#5574FF] via-[#3F5DF7] to-[#2D49D8]',
+      gradient: 'from-[#14B8A6] via-[#3F5DF7] to-[#2D49D8]',
     },
     {
       label: 'Workers',
       value: workers.filter((worker) => worker.role === 'WORKER').length,
       detail: 'Production team',
       icon: Users,
-      gradient: 'from-[#9865FF] via-[#7C3AED] to-[#6424D3]',
+      gradient: 'from-[#06B6D4] via-[#0891B2] to-[#0E7490]',
     },
     {
       label: 'Managers',
@@ -180,9 +180,9 @@ export default function WorkersPage() {
 
   return (
     <div className="mx-auto max-w-[1600px] space-y-5 pb-16">
-      <section className="relative isolate overflow-hidden rounded-[28px] bg-gradient-to-br from-[#101735] via-[#1B2860] to-[#3556E8] px-6 py-6 text-white shadow-[0_24px_70px_-34px_rgba(27,40,96,0.65)] sm:px-8 sm:py-7">
-        <div className="pointer-events-none absolute -right-20 -top-32 h-72 w-72 rounded-full bg-[#90A2FF]/20 blur-3xl" />
-        <div className="pointer-events-none absolute bottom-[-120px] right-[22%] h-56 w-56 rounded-full bg-[#7C3AED]/20 blur-3xl" />
+      <section className="relative isolate overflow-hidden rounded-[28px] bg-gradient-to-br from-[#0F172A] via-[#1B2860] to-[#3556E8] px-6 py-6 text-white shadow-[0_24px_70px_-34px_rgba(27,40,96,0.65)] sm:px-8 sm:py-7">
+        <div className="pointer-events-none absolute -right-20 -top-32 h-72 w-72 rounded-full bg-[#5EEAD4]/20 blur-3xl" />
+        <div className="pointer-events-none absolute bottom-[-120px] right-[22%] h-56 w-56 rounded-full bg-[#0891B2]/20 blur-3xl" />
         <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="max-w-2xl">
             <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-indigo-100 backdrop-blur">
@@ -260,7 +260,7 @@ export default function WorkersPage() {
         <div className="flex flex-col gap-4 border-b border-slate-100 p-5 md:flex-row md:items-center md:justify-between md:p-6">
           <div>
             <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-indigo-100 bg-indigo-50 text-[#4E6BFF]">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-indigo-100 bg-indigo-50 text-[#0D9488]">
                 <Users className="h-4 w-4" />
               </div>
               <h2 className="text-base font-extrabold tracking-tight text-slate-900">
@@ -374,7 +374,7 @@ export default function WorkersPage() {
                             setSelectedWorker(worker);
                             setTargetModalOpen(true);
                           }}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-white/70 bg-white/90 px-3 py-2 text-[11px] font-extrabold text-[#343182] shadow-sm transition hover:bg-white"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-white/70 bg-white/90 px-3 py-2 text-[11px] font-extrabold text-[#134E4A] shadow-sm transition hover:bg-white"
                         >
                           <Target className="h-3.5 w-3.5" />
                           <span>Set Target</span>
@@ -406,7 +406,7 @@ export default function WorkersPage() {
           <div className="w-full max-w-md rounded-[28px] border border-white bg-white p-6 shadow-[0_28px_90px_-28px_rgba(15,23,42,0.5)]">
             <div className="mb-5 flex items-center justify-between border-b border-slate-100 pb-4">
               <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#5574FF] to-[#7C3AED] text-white shadow-md shadow-indigo-500/20">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#14B8A6] to-[#0891B2] text-white shadow-md shadow-indigo-500/20">
                   <Target className="h-4 w-4" />
                 </div>
                 <div>
@@ -455,7 +455,7 @@ export default function WorkersPage() {
                   className="w-full rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2.5 text-xs text-slate-700 outline-none transition focus:border-indigo-300 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
                 />
               </div>
-              <button type="submit" className="mt-3 w-full rounded-xl bg-gradient-to-r from-[#5574FF] to-[#7C3AED] py-3 text-xs font-extrabold text-white shadow-md shadow-indigo-500/20 transition hover:brightness-105">
+              <button type="submit" className="mt-3 w-full rounded-xl bg-gradient-to-r from-[#14B8A6] to-[#0891B2] py-3 text-xs font-extrabold text-white shadow-md shadow-indigo-500/20 transition hover:brightness-105">
                 Save Daily Target
               </button>
             </form>
@@ -469,7 +469,7 @@ export default function WorkersPage() {
           <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[28px] border border-white bg-white p-6 shadow-[0_28px_90px_-28px_rgba(15,23,42,0.5)]">
             <div className="mb-5 flex items-center justify-between border-b border-slate-100 pb-4">
               <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#9865FF] to-[#6424D3] text-white shadow-md shadow-violet-500/20">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#06B6D4] to-[#0E7490] text-white shadow-md shadow-violet-500/20">
                   <Users className="h-4 w-4" />
                 </div>
                 <div>
@@ -559,7 +559,7 @@ export default function WorkersPage() {
               <button
                 type="submit"
                 disabled={isCreating}
-                className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#5574FF] to-[#7C3AED] py-3 text-xs font-extrabold text-white shadow-md shadow-indigo-500/20 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60"
+                className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#14B8A6] to-[#0891B2] py-3 text-xs font-extrabold text-white shadow-md shadow-indigo-500/20 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <span>{isCreating ? 'Creating Account...' : 'Create Account'}</span>
               </button>

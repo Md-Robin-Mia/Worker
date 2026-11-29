@@ -55,7 +55,7 @@ export default function ReportsPage() {
       >
           <button
             onClick={handleDownloadCSV}
-            className="flex items-center gap-2 rounded-xl bg-white px-3.5 py-2.5 text-xs font-bold text-[#343182] shadow-sm transition-colors hover:bg-indigo-50"
+            className="flex items-center gap-2 rounded-xl bg-white px-3.5 py-2.5 text-xs font-bold text-[#134E4A] shadow-sm transition-colors hover:bg-indigo-50"
           >
             <Download className="w-4 h-4" />
             <span>Export CSV</span>
@@ -71,7 +71,7 @@ export default function ReportsPage() {
 
       {/* Summary Metrics */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="rounded-[26px] border border-white/20 bg-gradient-to-br from-[#343182] to-[#5574FF] p-5 text-white shadow-lg shadow-indigo-500/15">
+        <div className="rounded-[26px] border border-white/20 bg-gradient-to-br from-[#134E4A] to-[#14B8A6] p-5 text-white shadow-lg shadow-indigo-500/15">
           <p className="text-xs font-bold uppercase text-indigo-100">Total Work Submissions</p>
           <h3 className="mt-1 text-2xl font-extrabold text-white">{summary.totalWorks.toLocaleString()}</h3>
         </div>
@@ -79,7 +79,7 @@ export default function ReportsPage() {
           <p className="text-xs font-bold uppercase text-blue-50">Total Approved News</p>
           <h3 className="mt-1 text-2xl font-extrabold text-white">{summary.totalNews.toLocaleString()}</h3>
         </div>
-        <div className="rounded-[26px] border border-white/20 bg-gradient-to-br from-[#9865FF] to-[#6D42D8] p-5 text-white shadow-lg shadow-purple-500/15">
+        <div className="rounded-[26px] border border-white/20 bg-gradient-to-br from-[#06B6D4] to-[#6D42D8] p-5 text-white shadow-lg shadow-purple-500/15">
           <p className="text-xs font-bold uppercase text-purple-50">Total Approved Videos</p>
           <h3 className="mt-1 text-2xl font-extrabold text-white">{summary.totalVideos.toLocaleString()}</h3>
         </div>
@@ -93,7 +93,7 @@ export default function ReportsPage() {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="rounded-[26px] border border-white bg-white p-5 shadow-[0_16px_45px_-30px_rgba(30,41,59,0.35)] ring-1 ring-slate-200/70">
           <div className="mb-4 flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-[#343182] to-[#5574FF] text-white shadow-md shadow-indigo-500/20">
+            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-[#134E4A] to-[#14B8A6] text-white shadow-md shadow-indigo-500/20">
               <Newspaper className="h-5 w-5" />
             </span>
             <h3 className="text-sm font-bold text-slate-800">News Publications by Category</h3>
@@ -107,7 +107,7 @@ export default function ReportsPage() {
               reportData.newsByCategory.map((item: any) => (
                 <div key={item._id} className="flex items-center justify-between rounded-xl border border-indigo-100 bg-gradient-to-r from-indigo-50/80 to-white px-3 py-2.5">
                   <span className="font-semibold text-slate-700">{item._id || 'General'}</span>
-                  <span className="rounded-full bg-gradient-to-r from-[#343182] to-[#5574FF] px-3 py-1 font-extrabold text-white">
+                  <span className="rounded-full bg-gradient-to-r from-[#134E4A] to-[#14B8A6] px-3 py-1 font-extrabold text-white">
                     {item.count} Articles
                   </span>
                 </div>
@@ -118,7 +118,7 @@ export default function ReportsPage() {
 
         <div className="rounded-[26px] border border-white bg-white p-5 shadow-[0_16px_45px_-30px_rgba(30,41,59,0.35)] ring-1 ring-slate-200/70">
           <div className="mb-4 flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-[#1877F2] to-[#8B5CF6] text-white shadow-md shadow-blue-500/20">
+            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-[#1877F2] to-[#0891B2] text-white shadow-md shadow-blue-500/20">
               <Facebook className="h-5 w-5" />
             </span>
             <h3 className="text-sm font-bold text-slate-800">Facebook Videos by Category</h3>
@@ -132,7 +132,7 @@ export default function ReportsPage() {
               reportData.videosByCategory.map((item: any) => (
                 <div key={item._id} className="flex items-center justify-between rounded-xl border border-purple-100 bg-gradient-to-r from-blue-50/80 to-white px-3 py-2.5">
                   <span className="font-semibold text-slate-700">{item._id || 'News'}</span>
-                  <span className="rounded-full bg-gradient-to-r from-[#1877F2] to-[#8B5CF6] px-3 py-1 font-extrabold text-white">
+                  <span className="rounded-full bg-gradient-to-r from-[#1877F2] to-[#0891B2] px-3 py-1 font-extrabold text-white">
                     {item.count} Videos
                   </span>
                 </div>

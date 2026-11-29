@@ -10,6 +10,10 @@ import '../globals.css';
 export const metadata: Metadata = {
   title: 'NewsWork Manager - Employee Work Management Platform',
   description: 'Production-ready employee work management platform for news publishing and video submissions',
+  icons: {
+    icon: '/newswork-logo.svg',
+    apple: '/newswork-logo.svg',
+  },
 };
 
 export default async function LocaleLayout({
@@ -29,7 +33,7 @@ export default async function LocaleLayout({
 
   return (
     <html lang={locale}>
-      <body className="bg-[#F4F7FE] text-[#101F40] min-h-screen">
+      <body className="bg-[#F8FAFC] text-[#0F172A] min-h-screen">
         <NextIntlClientProvider messages={messages}>
           <AuthProvider>
             <NotificationProvider>{children}</NotificationProvider>
