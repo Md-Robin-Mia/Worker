@@ -89,7 +89,7 @@ async function buildOverviewAnalytics(
   const yearStartStr = `${yearBuckets[0]}-01-01`;
   const { startUtc: yearStartUtc } = getDhakaDayRangeUtc(yearStartStr);
 
-  const { DailyTargetModel } = await import('../models/DailyTarget');
+  const { DailyTargetModel } = await import('../models/DailyTarget.js');
 
   const [
     dailyNewsAgg,
