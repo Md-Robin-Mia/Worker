@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { apiRequest } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import {
@@ -23,6 +23,15 @@ import {
 } from 'lucide-react';
 import PageHero from '@/components/layout/PageHero';
 
+function isHttpUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (url.protocol === 'http:' || url.protocol === 'https:') && Boolean(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
 export default function AllNewsPage() {
   const { user } = useAuth();
   const isWorker = user?.role === 'WORKER';
@@ -40,9 +49,12 @@ export default function AllNewsPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isExtracting, setIsExtracting] = useState(false);
   const [isAutoFilled, setIsAutoFilled] = useState(false);
+  const [metadataError, setMetadataError] = useState('');
   const [newspaperId, setNewspaperId] = useState('');
   const [title, setTitle] = useState('');
   const [newsUrl, setNewsUrl] = useState('');
+  const metadataTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const metadataRequestId = useRef(0);
   const [category, setCategory] = useState('National');
   const [publishedAt, setPublishedAt] = useState(() => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16));
   const [notes, setNotes] = useState('');
@@ -84,6 +96,11 @@ export default function AllNewsPage() {
     fetchData();
   }, [search, statusFilter]);
 
+  useEffect(() => () => {
+    if (metadataTimer.current) clearTimeout(metadataTimer.current);
+    metadataRequestId.current += 1;
+  }, []);
+
   useEffect(() => {
     if (!isWorker) return;
 
@@ -98,23 +115,31 @@ export default function AllNewsPage() {
   }, [isWorker]);
 
   const handleOpenSubmit = () => {
+    metadataRequestId.current += 1;
+    if (metadataTimer.current) clearTimeout(metadataTimer.current);
     setIsSubmitOpen(true);
     setTitle('');
     setNewsUrl('');
     setIsAutoFilled(false);
+    setMetadataError('');
+    setIsExtracting(false);
     setPublishedAt(new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16));
   };
 
-  const fetchMetadata = async (targetUrl: string) => {
-    if (!targetUrl || (!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://'))) return;
+  const fetchMetadata = async (targetUrl: string, requestId: number) => {
+    if (!isHttpUrl(targetUrl)) return;
     setIsExtracting(true);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12000);
     try {
-      const res = await apiRequest(`/submissions/metadata?url=${encodeURIComponent(targetUrl)}`);
-      if (res.success && res.data) {
-        if (res.data.title) {
-          setTitle(res.data.title);
-          setIsAutoFilled(true);
-        }
+      const res = await apiRequest(`/submissions/metadata?url=${encodeURIComponent(targetUrl)}`, {
+        signal: controller.signal,
+      });
+      if (requestId !== metadataRequestId.current) return;
+      if (res.success && res.data?.title?.trim()) {
+        setTitle(res.data.title.trim());
+        setIsAutoFilled(true);
+        setMetadataError('');
         if (res.data.publishedAt) {
           setPublishedAt(res.data.publishedAt);
         }
@@ -132,12 +157,42 @@ export default function AllNewsPage() {
         } catch {
           // Ignore URL parsing errors
         }
+      } else {
+        setIsAutoFilled(false);
+        setMetadataError('Could not read the real article title. Check that the link is public or enter the title manually.');
       }
     } catch (err) {
+      if (requestId !== metadataRequestId.current) return;
       console.error('Metadata auto-fill error:', err);
+      setIsAutoFilled(false);
+      setMetadataError('Could not fetch the article title. Check the link and try again.');
     } finally {
-      setIsExtracting(false);
+      clearTimeout(timeout);
+      if (requestId === metadataRequestId.current) setIsExtracting(false);
     }
+  };
+
+  const handleNewsUrlChange = (value: string) => {
+    setNewsUrl(value);
+    setMetadataError('');
+    if (metadataTimer.current) clearTimeout(metadataTimer.current);
+
+    const requestId = ++metadataRequestId.current;
+    if (isAutoFilled) {
+      setTitle('');
+      setIsAutoFilled(false);
+    }
+
+    const targetUrl = value.trim();
+    if (!isHttpUrl(targetUrl)) {
+      setIsExtracting(false);
+      return;
+    }
+
+    setIsExtracting(true);
+    metadataTimer.current = setTimeout(() => {
+      void fetchMetadata(targetUrl, requestId);
+    }, 600);
   };
 
   const handleSubmitNews = async (e: React.FormEvent) => {
@@ -318,23 +373,13 @@ export default function AllNewsPage() {
                   type="url"
                   required
                   value={newsUrl}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setNewsUrl(val);
-                    if (val.startsWith('http://') || val.startsWith('https://')) {
-                      fetchMetadata(val);
-                    }
-                  }}
-                  onPaste={(e) => {
-                    const pasted = e.clipboardData.getData('text');
-                    if (pasted && (pasted.startsWith('http://') || pasted.startsWith('https://'))) {
-                      fetchMetadata(pasted.trim());
-                    }
-                  }}
+                  onChange={(e) => handleNewsUrlChange(e.target.value)}
                   placeholder="Paste article URL e.g. https://www.prothomalo.com/bangladesh/..."
                   className="w-full rounded-xl border border-indigo-100 bg-[#F8FAFC] px-3 py-2.5 text-xs outline-none transition focus:border-[#0D9488] focus:bg-white focus:ring-4 focus:ring-indigo-100"
                 />
-                <p className="text-[11px] text-slate-400 mt-1">Paste the link to automatically extract Headline and Published Date & Time.</p>
+                <p className={`mt-1 text-[11px] ${metadataError ? 'text-amber-700' : 'text-slate-400'}`}>
+                  {metadataError || 'Paste the link to automatically extract Headline and Published Date & Time.'}
+                </p>
               </div>
 
               <div>
@@ -364,7 +409,11 @@ export default function AllNewsPage() {
                   type="text"
                   required
                   value={title}
-                  onChange={(e) => setTitle(e.target.value)}
+                  onChange={(e) => {
+                    setTitle(e.target.value);
+                    setIsAutoFilled(false);
+                    setMetadataError('');
+                  }}
                   placeholder="Headline of the published news article (auto-filled from URL)"
                   className="w-full rounded-xl border border-indigo-100 bg-indigo-50/50 px-3 py-2.5 text-xs outline-none transition focus:border-[#0D9488] focus:bg-white focus:ring-4 focus:ring-indigo-100"
                 />

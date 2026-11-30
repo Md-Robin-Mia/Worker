@@ -245,6 +245,65 @@ async function buildOverviewAnalytics(
   return { daily, weekly, monthly, yearly };
 }
 
+type DashboardPerformer = {
+  workerId: string;
+  name: string;
+  avatarUrl?: string;
+  totalWorks: number;
+  newsCount: number;
+  videoCount: number;
+  rank: number;
+};
+
+async function getTopPerformers(): Promise<DashboardPerformer[]> {
+  const activeStatuses = [SubmissionStatus.AUTO_APPROVED, SubmissionStatus.FLAGGED];
+  const [newsRankings, videoRankings, workers] = await Promise.all([
+    NewsSubmissionModel.aggregate([
+      { $match: { status: { $in: activeStatuses } } },
+      { $group: { _id: '$workerId', newsCount: { $sum: 1 } } },
+    ]),
+    VideoSubmissionModel.aggregate([
+      { $match: { status: { $in: activeStatuses } } },
+      { $group: { _id: '$workerId', videoCount: { $sum: 1 } } },
+    ]),
+    UserModel.find({ role: UserRole.WORKER, active: true }).select('name avatarUrl'),
+  ]);
+
+  const performanceMap = new Map<string, Omit<DashboardPerformer, 'rank'>>();
+  workers.forEach((worker) => {
+    performanceMap.set(worker._id.toString(), {
+      workerId: worker._id.toString(),
+      name: worker.name,
+      avatarUrl: worker.avatarUrl,
+      totalWorks: 0,
+      newsCount: 0,
+      videoCount: 0,
+    });
+  });
+
+  newsRankings.forEach((ranking) => {
+    const performer = performanceMap.get(ranking._id.toString());
+    if (performer) {
+      performer.newsCount = ranking.newsCount;
+      performer.totalWorks += ranking.newsCount;
+    }
+  });
+
+  videoRankings.forEach((ranking) => {
+    const performer = performanceMap.get(ranking._id.toString());
+    if (performer) {
+      performer.videoCount = ranking.videoCount;
+      performer.totalWorks += ranking.videoCount;
+    }
+  });
+
+  return Array.from(performanceMap.values())
+    .filter((performer) => performer.totalWorks > 0)
+    .sort((a, b) => b.totalWorks - a.totalWorks)
+    .slice(0, 5)
+    .map((performer, index) => ({ ...performer, rank: index + 1 }));
+}
+
 export async function getAdminDashboardStats(req: AuthRequest, res: Response): Promise<void> {
   try {
     const todayDhaka = getDhakaDateString();
@@ -321,76 +380,14 @@ export async function getAdminDashboardStats(req: AuthRequest, res: Response): P
       ActivityLogModel.find().sort({ createdAt: -1 }).limit(10),
     ]);
 
-    // Top performers (Worker rankings by total approved work)
-    const workerRankings = await NewsSubmissionModel.aggregate([
-      { $match: { status: { $in: activeStatuses } } },
-      { $group: { _id: '$workerId', newsCount: { $sum: 1 } } },
-    ]);
-
-    const videoRankings = await VideoSubmissionModel.aggregate([
-      { $match: { status: { $in: activeStatuses } } },
-      { $group: { _id: '$workerId', videoCount: { $sum: 1 } } },
-    ]);
-
-    const workers = await UserModel.find({ role: UserRole.WORKER, active: true }).select('name avatarUrl departmentId');
-
-    const performanceMap = new Map<string, { news: number; videos: number; total: number; name: string; avatarUrl?: string }>();
-    workers.forEach((w) => {
-      performanceMap.set(w._id.toString(), {
-        name: w.name,
-        avatarUrl: w.avatarUrl,
-        news: 0,
-        videos: 0,
-        total: 0,
-      });
-    });
-
-    workerRankings.forEach((r) => {
-      const entry = performanceMap.get(r._id.toString());
-      if (entry) {
-        entry.news = r.newsCount;
-        entry.total += r.newsCount;
-      }
-    });
-
-    videoRankings.forEach((r) => {
-      const entry = performanceMap.get(r._id.toString());
-      if (entry) {
-        entry.videos = r.videoCount;
-        entry.total += r.videoCount;
-      }
-    });
-
-    const sortedPerformers = Array.from(performanceMap.entries())
-      .map(([id, data]) => ({
-        workerId: id,
-        name: data.name,
-        avatarUrl: data.avatarUrl,
-        totalWorks: data.total,
-        newsCount: data.news,
-        videoCount: data.videos,
-      }))
-      .sort((a, b) => b.totalWorks - a.totalWorks);
-
-    // Only show performers who have actually done work, or empty array if no submissions
-    const topPerformers = sortedPerformers
-      .filter((p) => p.totalWorks > 0)
-      .slice(0, 5)
-      .map((p, index) => ({
-        ...p,
-        rank: index + 1,
-      }));
-
-    const workerPerformanceOverview = sortedPerformers
-      .filter((p) => p.totalWorks > 0)
-      .slice(0, 5)
-      .map((p) => ({
-        workerId: p.workerId,
-        name: p.name,
-        news: p.newsCount,
-        videos: p.videoCount,
-        total: p.totalWorks,
-      }));
+    const topPerformers = await getTopPerformers();
+    const workerPerformanceOverview = topPerformers.map((performer) => ({
+      workerId: performer.workerId,
+      name: performer.name,
+      news: performer.newsCount,
+      videos: performer.videoCount,
+      total: performer.totalWorks,
+    }));
 
     const dailyWorkersProgress = await getDailyWorkersProgress();
 
@@ -677,7 +674,7 @@ export async function getWorkerDashboardStats(req: AuthRequest, res: Response): 
     const workerId = req.user._id.toString();
     const progress = await getWorkerTargetProgress(workerId);
 
-    const [totalNewsSubmitted, totalVideosSubmitted, flaggedNews, flaggedVideos, revokedNews, revokedVideos, overviewAnalytics] =
+    const [totalNewsSubmitted, totalVideosSubmitted, flaggedNews, flaggedVideos, revokedNews, revokedVideos, overviewAnalytics, topPerformers] =
       await Promise.all([
         NewsSubmissionModel.countDocuments({ workerId: req.user._id }),
         VideoSubmissionModel.countDocuments({ workerId: req.user._id }),
@@ -686,6 +683,7 @@ export async function getWorkerDashboardStats(req: AuthRequest, res: Response): 
         NewsSubmissionModel.countDocuments({ workerId: req.user._id, status: SubmissionStatus.REVOKED }),
         VideoSubmissionModel.countDocuments({ workerId: req.user._id, status: SubmissionStatus.REVOKED }),
         buildOverviewAnalytics([req.user._id]),
+        getTopPerformers(),
       ]);
 
     const recentNews = await NewsSubmissionModel.find({ workerId: req.user._id })
@@ -721,6 +719,7 @@ export async function getWorkerDashboardStats(req: AuthRequest, res: Response): 
         totalVideosSubmitted,
         flaggedCount: flaggedNews + flaggedVideos,
         revokedCount: revokedNews + revokedVideos,
+        topPerformers,
         overviewAnalytics,
         recentSubmissions: [...recentNews, ...recentVideos].sort(
           (a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime()

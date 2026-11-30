@@ -15,6 +15,7 @@ import {
   normalizeUrl,
 } from '@newswork/shared';
 import mongoose from 'mongoose';
+import { extractPageTitle, isFacebookVideoUrl } from '../utils/url-metadata';
 
 // ------------------- NEWS SUBMISSIONS -------------------
 
@@ -498,6 +499,22 @@ export async function unflagSubmission(req: AuthRequest, res: Response): Promise
 
 // ------------------- URL METADATA EXTRACTION -------------------
 
+async function fetchHtml(url: URL): Promise<string> {
+  const response = await fetch(url.href, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      'Accept-Language': 'en-US,en;q=0.9,bn;q=0.8',
+    },
+    signal: AbortSignal.timeout(5000),
+  });
+
+  if (!response.ok) return '';
+  const contentType = response.headers.get('content-type') || '';
+  if (contentType && !/text\/html|application\/xhtml\+xml/i.test(contentType)) return '';
+  return response.text();
+}
+
 export async function extractUrlMetadata(req: AuthRequest, res: Response): Promise<void> {
   try {
     const rawUrl = req.query.url as string;
@@ -513,97 +530,47 @@ export async function extractUrlMetadata(req: AuthRequest, res: Response): Promi
       res.status(400).json({ success: false, message: 'Invalid URL provided' });
       return;
     }
+    if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
+      res.status(400).json({ success: false, message: 'Only HTTP and HTTPS URLs are supported' });
+      return;
+    }
 
-    let title = '';
+    let html = '';
     let publishedAt = new Date().toISOString().slice(0, 16);
 
     try {
-      const response = await fetch(parsedUrl.href, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-          'Accept-Language': 'en-US,en;q=0.9,bn;q=0.8',
-        },
-        signal: AbortSignal.timeout(5000),
-      });
-
-      if (response.ok) {
-        const html = await response.text();
-
-        // 1. og:title / twitter:title
-        const ogTitleMatch = html.match(/<meta\s+property=["']og:title["']\s+content=["'](.*?)["']/i) ||
-                             html.match(/<meta\s+content=["'](.*?)["']\s+property=["']og:title["']/i) ||
-                             html.match(/<meta\s+name=["']twitter:title["']\s+content=["'](.*?)["']/i) ||
-                             html.match(/<meta\s+content=["'](.*?)["']\s+name=["']twitter:title["']/i);
-        if (ogTitleMatch && ogTitleMatch[1]) {
-          title = ogTitleMatch[1];
-        }
-
-        // 2. <title> tag
-        if (!title) {
-          const titleTagMatch = html.match(/<title[^>]*>(.*?)<\/title>/i);
-          if (titleTagMatch && titleTagMatch[1]) {
-            title = titleTagMatch[1];
-          }
-        }
-
-        // 3. article:published_time or pubdate
-        const dateMatch = html.match(/<meta\s+property=["']article:published_time["']\s+content=["'](.*?)["']/i) ||
-                          html.match(/<meta\s+content=["'](.*?)["']\s+property=["']article:published_time["']/i) ||
-                          html.match(/<meta\s+name=["']pubdate["']\s+content=["'](.*?)["']/i) ||
-                          html.match(/<time\s+[^>]*datetime=["'](.*?)["']/i);
-        if (dateMatch && dateMatch[1]) {
-          const d = new Date(dateMatch[1]);
-          if (!isNaN(d.getTime())) {
-            publishedAt = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-          }
-        }
-      }
+      html = await fetchHtml(parsedUrl);
     } catch {
-      // Ignore network timeout or fetch errors, fallback gracefully
+      // The title remains unavailable when the source cannot be reached.
     }
 
-    // Decode HTML entities
-    if (title) {
-      title = title
-        .replace(/&amp;/g, '&')
-        .replace(/&lt;/g, '<')
-        .replace(/&gt;/g, '>')
-        .replace(/&quot;/g, '"')
-        .replace(/&#39;/g, "'")
-        .replace(/&#x27;/g, "'")
-        .replace(/&nbsp;/g, ' ')
-        .trim();
-    }
-
-    // Fallbacks if title is empty or generic
-    if (!title || title.toLowerCase() === 'facebook' || title.toLowerCase() === 'log in to facebook') {
-      const pathname = parsedUrl.pathname.replace(/\/$/, '');
-      const segments = pathname.split('/').filter(Boolean);
-      const lastSegment = segments[segments.length - 1];
-
-      if (parsedUrl.hostname.includes('facebook.com') || parsedUrl.hostname.includes('fb.watch')) {
-        const videoId = parsedUrl.searchParams.get('v') || (lastSegment && /^\d+$/.test(lastSegment) ? lastSegment : '');
-        title = videoId ? `Facebook Video #${videoId}` : `Facebook Video broadcast`;
-      } else if (lastSegment) {
-        const cleanSlug = decodeURIComponent(lastSegment)
-          .replace(/[-_]+/g, ' ')
-          .replace(/\.(html|php|asp|aspx)$/i, '')
-          .trim();
-        if (cleanSlug.length > 5) {
-          title = cleanSlug.charAt(0).toUpperCase() + cleanSlug.slice(1);
-        }
+    let title = extractPageTitle(html, parsedUrl.hostname);
+    if (!title && isFacebookVideoUrl(parsedUrl)) {
+      try {
+        const embedUrl = new URL('https://www.facebook.com/plugins/video.php');
+        embedUrl.searchParams.set('href', parsedUrl.href);
+        embedUrl.searchParams.set('show_text', 'true');
+        title = extractPageTitle(await fetchHtml(embedUrl), 'www.facebook.com');
+      } catch {
+        // Facebook may not expose metadata for private or login-restricted videos.
       }
     }
 
-    if (!title) {
-      title = `${parsedUrl.hostname} Publication`;
+    const dateMatch = html.match(/<meta\s+property=["']article:published_time["']\s+content=["'](.*?)["']/i) ||
+      html.match(/<meta\s+content=["'](.*?)["']\s+property=["']article:published_time["']/i) ||
+      html.match(/<meta\s+name=["']pubdate["']\s+content=["'](.*?)["']/i) ||
+      html.match(/<time\s+[^>]*datetime=["'](.*?)["']/i);
+    if (dateMatch && dateMatch[1]) {
+      const date = new Date(dateMatch[1]);
+      if (!Number.isNaN(date.getTime())) {
+        publishedAt = new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+      }
     }
 
     res.json({
       success: true,
       data: {
-        title,
+        title: title || '',
         publishedAt,
         uploadedAt: publishedAt,
       },

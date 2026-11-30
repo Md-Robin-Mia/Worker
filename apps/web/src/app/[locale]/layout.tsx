@@ -2,18 +2,27 @@
 import { NextIntlClientProvider } from 'next-intl';
 import { getMessages } from 'next-intl/server';
 import { notFound } from 'next/navigation';
+import { Manrope, Noto_Sans_Bengali } from 'next/font/google';
 import { routing } from '@/i18n/routing';
 import { AuthProvider } from '@/lib/auth-context';
 import { NotificationProvider } from '@/lib/notification-context';
 import '../globals.css';
 
+const manrope = Manrope({
+  subsets: ['latin'],
+  variable: '--font-manrope',
+  display: 'swap',
+});
+
+const notoSansBengali = Noto_Sans_Bengali({
+  subsets: ['bengali', 'latin'],
+  variable: '--font-noto-sans-bengali',
+  display: 'swap',
+});
+
 export const metadata: Metadata = {
   title: 'NewsWork Manager - Employee Work Management Platform',
   description: 'Production-ready employee work management platform for news publishing and video submissions',
-  icons: {
-    icon: '/newswork-logo.svg',
-    apple: '/newswork-logo.svg',
-  },
 };
 
 export default async function LocaleLayout({
@@ -33,7 +42,7 @@ export default async function LocaleLayout({
 
   return (
     <html lang={locale}>
-      <body className="bg-[#F8FAFC] text-[#0F172A] min-h-screen">
+      <body className={`${manrope.variable} ${notoSansBengali.variable} min-h-screen text-[#101F40]`}>
         <NextIntlClientProvider messages={messages}>
           <AuthProvider>
             <NotificationProvider>{children}</NotificationProvider>

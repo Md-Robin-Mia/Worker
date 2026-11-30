@@ -5,6 +5,7 @@ import { Link, usePathname, useRouter } from '@/i18n/routing';
 import { useLocale, useTranslations } from 'next-intl';
 import { useAuth } from '@/lib/auth-context';
 import { useNotifications } from '@/lib/notification-context';
+import { BrandLogo } from '@/components/BrandLogo';
 import {
   LayoutDashboard,
   Users,
@@ -18,15 +19,17 @@ import {
   History,
   Settings,
   LogOut,
-  Sparkles,
   Globe,
+  X,
 } from 'lucide-react';
 
 interface SidebarProps {
   collapsed?: boolean;
+  mobileOpen?: boolean;
+  onMobileClose?: () => void;
 }
 
-export function Sidebar({ collapsed }: SidebarProps) {
+export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
   const locale = useLocale();
@@ -35,6 +38,7 @@ export function Sidebar({ collapsed }: SidebarProps) {
   const { unreadCount } = useNotifications();
 
   const toggleLanguage = () => {
+    onMobileClose?.();
     router.replace(pathname, { locale: locale === 'en' ? 'bn' : 'en' });
   };
 
@@ -58,28 +62,41 @@ export function Sidebar({ collapsed }: SidebarProps) {
   ];
 
   return (
-    <aside className="w-64 bg-[#0F172A] text-slate-300 flex flex-col h-screen select-none sticky top-0 shrink-0 z-30 border-r border-white/5 shadow-[8px_0_32px_-18px_rgba(15,23,42,0.55)]">
+    <>
+    {mobileOpen && (
+      <button
+        type="button"
+        aria-label="Close navigation"
+        onClick={onMobileClose}
+        className="fixed inset-0 z-40 bg-slate-950/55 backdrop-blur-[2px] md:hidden"
+      />
+    )}
+    <aside className={`${mobileOpen ? 'flex' : 'hidden'} fixed inset-y-0 left-0 z-50 h-[100dvh] w-72 max-w-[calc(100vw-2rem)] shrink-0 flex-col border-r border-white/5 bg-[#14213D] text-slate-300 shadow-[8px_0_32px_-18px_rgba(15,23,42,0.55)] transition-transform duration-300 md:sticky md:top-0 md:flex md:h-screen md:w-64 md:translate-x-0`}>
       {/* Brand Header */}
-      <div className="px-5 py-6">
+      <div className="flex items-center justify-between px-5 py-6">
         <div className="flex items-center gap-3">
-          <img
-            src="/newswork-logo.svg"
-            alt="NewsWork"
-            className="h-11 w-11 rounded-2xl shadow-lg shadow-teal-950/40 ring-1 ring-white/15"
-          />
+          <BrandLogo size="sm" />
           <div>
-            <h1 className="font-black text-xl tracking-tight text-white">
-              NewsWork<span className="text-[#5EEAD4]">.</span>
+            <h1 className="text-xl font-extrabold leading-none tracking-[-0.055em] text-white">
+              News<span className="font-medium">Work</span><span className="ml-0.5 inline-block text-[#A8B5FF]">.</span>
             </h1>
             <p className="text-[9px] text-slate-500 font-bold tracking-[0.2em] uppercase">
               Operations
             </p>
           </div>
         </div>
+        <button
+          type="button"
+          aria-label="Close navigation"
+          onClick={onMobileClose}
+          className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 text-slate-300 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300 md:hidden"
+        >
+          <X className="h-4 w-4" />
+        </button>
       </div>
 
       {/* Navigation Menu */}
-      <nav className="flex-1 overflow-y-auto px-3 py-2 space-y-1 scrollbar-thin scrollbar-thumb-slate-700">
+      <nav id="primary-navigation" aria-label="Primary navigation" className="flex-1 space-y-1 overflow-y-auto px-3 py-2 scrollbar-thin scrollbar-thumb-slate-700">
         {navItems.map((item) => {
           if (item.role && user && !item.role.includes(user.role)) {
             return null;
@@ -92,20 +109,21 @@ export function Sidebar({ collapsed }: SidebarProps) {
             <Link
               key={item.href}
               href={item.href}
+              onClick={onMobileClose}
               className={`flex items-center justify-between px-3.5 py-3 rounded-xl text-[13px] font-semibold transition-all duration-200 border ${
                 isActive
-                  ? 'bg-white/10 text-white border-white/10 shadow-inner shadow-black/10'
+                  ? 'bg-[#4E6BFF]/20 text-white border-[#8FA5FF]/25 shadow-inner shadow-black/10'
                   : 'text-slate-400 border-transparent hover:text-white hover:bg-white/[0.06]'
               }`}
             >
               <div className="flex items-center gap-3">
-                <Icon className={`w-[18px] h-[18px] ${isActive ? 'text-[#5EEAD4]' : 'text-slate-500'}`} />
+                <Icon className={`w-[18px] h-[18px] ${isActive ? 'text-[#B9C8FF]' : 'text-slate-500'}`} />
                 <span>{item.label}</span>
               </div>
               {item.badge && (
                 <span
                   className={`text-xs px-2 py-0.5 rounded-full font-bold ${
-                    isActive ? 'bg-[#5EEAD4] text-[#0F172A]' : 'bg-rose-500 text-white'
+                    isActive ? 'bg-[#B9C8FF] text-[#14213D]' : 'bg-rose-500 text-white'
                   }`}
                 >
                   {item.badge}
@@ -117,7 +135,10 @@ export function Sidebar({ collapsed }: SidebarProps) {
 
         {/* Sign Out Link */}
         <button
-          onClick={() => logout()}
+          onClick={() => {
+            onMobileClose?.();
+            void logout();
+          }}
           className="w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-[13px] font-semibold text-slate-400 hover:text-rose-300 hover:bg-rose-400/10 transition-colors mt-2"
         >
           <LogOut className="w-[18px] h-[18px] text-slate-500" />
@@ -125,34 +146,19 @@ export function Sidebar({ collapsed }: SidebarProps) {
         </button>
       </nav>
 
-      {/* Bottom Pro Card (Matching Reference Design) */}
-      <div className="space-y-3 p-3 pt-2">
+      <div className="p-3 pt-2">
         <button
           onClick={toggleLanguage}
           className="flex w-full items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-left text-xs font-semibold text-slate-300 transition hover:border-white/15 hover:bg-white/[0.08] hover:text-white"
         >
-          <Globe className="h-4 w-4 text-indigo-300" />
+          <Globe className="h-4 w-4 text-[#AFC0FF]" />
           <span>{locale === 'en' ? 'English' : 'বাংলা'}</span>
-          <span className="ml-auto rounded-md bg-white/10 px-2 py-1 text-[10px] font-bold text-indigo-200">
+          <span className="ml-auto rounded-md bg-white/10 px-2 py-1 text-[10px] font-bold text-blue-100">
             {locale === 'en' ? 'বাংলা' : 'English'}
           </span>
         </button>
-        <div className="bg-gradient-to-br from-[#134E4A] via-[#115E59] to-[#0D9488] rounded-2xl p-4 text-white border border-white/10 relative overflow-hidden">
-          <div className="absolute -top-8 -right-8 w-24 h-24 bg-[#2DD4BF]/20 rounded-full blur-xl pointer-events-none" />
-          
-          <div className="relative w-9 h-9 bg-white/10 backdrop-blur-md rounded-xl flex items-center justify-center mb-3 border border-white/10">
-            <Sparkles className="w-4 h-4 text-[#5EEAD4]" />
-          </div>
-
-          <h4 className="font-bold text-sm text-white leading-tight">NewsWork Pro</h4>
-          <p className="text-[10px] text-slate-300/75 mt-1 mb-3 font-medium">Your newsroom, in sync</p>
-
-          <div className="w-full py-2 bg-white/10 text-indigo-100 font-bold text-[10px] rounded-lg border border-white/10 flex items-center gap-2 px-2.5 cursor-default">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.7)]" />
-            <span>Workspace active</span>
-          </div>
-        </div>
       </div>
     </aside>
+    </>
   );
 }

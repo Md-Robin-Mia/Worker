@@ -10,17 +10,17 @@ const config: Config = {
     extend: {
       colors: {
         navy: {
-          900: '#0F172A',
-          800: '#134E4A',
-          700: '#115E59',
+          900: '#111827',
+          800: '#172554',
+          700: '#24418C',
         },
         primary: {
-          DEFAULT: '#0D9488',
-          hover: '#115E59',
-          light: '#CCFBF1',
+          DEFAULT: '#4E6BFF',
+          hover: '#3F5FE0',
+          light: '#EEF2FF',
         },
         surface: {
-          bg: '#F8FAFC',
+          bg: '#F5F7FC',
           card: '#FFFFFF',
           border: '#EAEFF8',
         },

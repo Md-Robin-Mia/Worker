@@ -4,24 +4,64 @@
 
 @layer base {
   :root {
-    --background: #F8FAFC;
-    --foreground: #0F172A;
-    --navy-blue: #134E4A;
-    --primary-blue: #0D9488;
-    --primary-hover: #115E59;
-    --primary-light: #CCFBF1;
+    --background: #F4F7FF;
+    --foreground: #111827;
+    --navy-blue: #172554;
+    --primary-blue: #4E6BFF;
+    --primary-hover: #3F5FE0;
+    --primary-light: #EEF2FF;
     --accent-pink: #F43F5E;
-    --accent-purple: #0891B2;
+    --accent-purple: #8B5CF6;
     --success-green: #10B981;
     --warning-orange: #F59E0B;
     --danger-red: #F43F5E;
   }
 
-  body {
+  html {
+    min-height: 100%;
     background-color: var(--background);
+  }
+
+  body {
+    min-height: 100vh;
+    background-color: var(--background);
+    background-image:
+      radial-gradient(38rem 30rem at 8% 12%, rgba(78, 107, 255, 0.1), transparent 72%),
+      radial-gradient(34rem 28rem at 92% 78%, rgba(124, 92, 246, 0.08), transparent 72%),
+      linear-gradient(125deg, #F8FAFF 0%, #EEF3FF 36%, #F5F3FF 68%, #EFF6FF 100%);
+    background-size: 160% 160%, 160% 160%, 280% 280%;
+    background-position: 0% 0%, 100% 100%, 0% 50%;
+    background-attachment: fixed, fixed, fixed;
+    animation: ambient-background-drift 28s ease-in-out infinite alternate;
     color: var(--foreground);
-    font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Hind Siliguri', 'Kalpurush', sans-serif;
+    font-family: var(--font-manrope), var(--font-noto-sans-bengali), 'Segoe UI', sans-serif;
     -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: var(--font-manrope), var(--font-noto-sans-bengali), 'Segoe UI', sans-serif;
+    letter-spacing: -0.02em;
+  }
+}
+
+@keyframes ambient-background-drift {
+  0% {
+    background-position: 0% 0%, 100% 100%, 0% 50%;
+  }
+  100% {
+    background-position: 12% 18%, 88% 82%, 100% 50%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body {
+    animation: none;
   }
 }
 
