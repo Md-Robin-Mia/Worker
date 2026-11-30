@@ -28,6 +28,19 @@ export function getDhakaDayRangeUtc(dateString: string): { startUtc: Date; endUt
   return { startUtc, endUtc };
 }
 
+export function getDailyTargetStatus(
+  newsCount: number,
+  newsTarget: number,
+  videoCount: number,
+  videoTarget: number
+): { hasTargets: boolean; targetMet: boolean } {
+  const hasTargets = newsTarget + videoTarget > 0;
+  return {
+    hasTargets,
+    targetMet: hasTargets && newsCount >= newsTarget && videoCount >= videoTarget,
+  };
+}
+
 export async function getWorkerTargetProgress(workerId: string, dateString?: string) {
   const targetDate = dateString || getDhakaDateString();
   const { startUtc, endUtc } = getDhakaDayRangeUtc(targetDate);
@@ -71,9 +84,12 @@ export async function getWorkerTargetProgress(workerId: string, dateString?: str
   };
 }
 
-export async function getDailyWorkersProgress(customWorkerFilter: any = {}) {
-  const todayDhaka = getDhakaDateString();
-  const { startUtc, endUtc } = getDhakaDayRangeUtc(todayDhaka);
+export async function getDailyWorkersProgress(
+  customWorkerFilter: any = {},
+  dateString: string = getDhakaDateString(),
+  includeLifetimeTotals = true
+) {
+  const { startUtc, endUtc } = getDhakaDayRangeUtc(dateString);
   const activeStatuses = [SubmissionStatus.AUTO_APPROVED, SubmissionStatus.FLAGGED];
 
   const filter = {
@@ -91,53 +107,56 @@ export async function getDailyWorkersProgress(customWorkerFilter: any = {}) {
   const workerIds = workers.map((w) => w._id);
 
   // Targets for today
-  const targets = await DailyTargetModel.find({ workerId: { $in: workerIds }, date: todayDhaka });
+  const [targets, todayNewsAgg, todayVideoAgg, totalNewsAgg, totalVideoAgg] = await Promise.all([
+    DailyTargetModel.find({ workerId: { $in: workerIds }, date: dateString }).lean(),
+    NewsSubmissionModel.aggregate([
+      {
+        $match: {
+          workerId: { $in: workerIds },
+          status: { $in: activeStatuses },
+          submittedAt: { $gte: startUtc, $lte: endUtc },
+        },
+      },
+      { $group: { _id: '$workerId', count: { $sum: 1 } } },
+    ]),
+    VideoSubmissionModel.aggregate([
+      {
+        $match: {
+          workerId: { $in: workerIds },
+          status: { $in: activeStatuses },
+          submittedAt: { $gte: startUtc, $lte: endUtc },
+        },
+      },
+      { $group: { _id: '$workerId', count: { $sum: 1 } } },
+    ]),
+    includeLifetimeTotals
+      ? NewsSubmissionModel.aggregate([
+          { $match: { workerId: { $in: workerIds }, status: { $in: activeStatuses } } },
+          { $group: { _id: '$workerId', count: { $sum: 1 } } },
+        ])
+      : Promise.resolve([]),
+    includeLifetimeTotals
+      ? VideoSubmissionModel.aggregate([
+          { $match: { workerId: { $in: workerIds }, status: { $in: activeStatuses } } },
+          { $group: { _id: '$workerId', count: { $sum: 1 } } },
+        ])
+      : Promise.resolve([]),
+  ]);
+
   const targetMap = new Map<string, { newsTarget: number; videoTarget: number }>();
   targets.forEach((t) =>
     targetMap.set(t.workerId.toString(), { newsTarget: t.newsTarget, videoTarget: t.videoTarget })
   );
 
-  // Today News per worker
-  const todayNewsAgg = await NewsSubmissionModel.aggregate([
-    {
-      $match: {
-        workerId: { $in: workerIds },
-        status: { $in: activeStatuses },
-        submittedAt: { $gte: startUtc, $lte: endUtc },
-      },
-    },
-    { $group: { _id: '$workerId', count: { $sum: 1 } } },
-  ]);
   const todayNewsMap = new Map<string, number>();
   todayNewsAgg.forEach((a) => todayNewsMap.set(a._id.toString(), a.count));
 
-  // Today Videos per worker
-  const todayVideoAgg = await VideoSubmissionModel.aggregate([
-    {
-      $match: {
-        workerId: { $in: workerIds },
-        status: { $in: activeStatuses },
-        submittedAt: { $gte: startUtc, $lte: endUtc },
-      },
-    },
-    { $group: { _id: '$workerId', count: { $sum: 1 } } },
-  ]);
   const todayVideoMap = new Map<string, number>();
   todayVideoAgg.forEach((a) => todayVideoMap.set(a._id.toString(), a.count));
 
-  // Lifetime Total News
-  const totalNewsAgg = await NewsSubmissionModel.aggregate([
-    { $match: { workerId: { $in: workerIds }, status: { $in: activeStatuses } } },
-    { $group: { _id: '$workerId', count: { $sum: 1 } } },
-  ]);
   const totalNewsMap = new Map<string, number>();
   totalNewsAgg.forEach((a) => totalNewsMap.set(a._id.toString(), a.count));
 
-  // Lifetime Total Videos
-  const totalVideoAgg = await VideoSubmissionModel.aggregate([
-    { $match: { workerId: { $in: workerIds }, status: { $in: activeStatuses } } },
-    { $group: { _id: '$workerId', count: { $sum: 1 } } },
-  ]);
   const totalVideoMap = new Map<string, number>();
   totalVideoAgg.forEach((a) => totalVideoMap.set(a._id.toString(), a.count));
 

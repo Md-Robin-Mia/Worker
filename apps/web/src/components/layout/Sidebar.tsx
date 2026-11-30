@@ -15,6 +15,7 @@ import {
   Video,
   TrendingUp,
   BarChart3,
+  CalendarDays,
   Bell,
   History,
   Settings,
@@ -50,6 +51,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
     { label: t('allNews'), href: '/submissions/news', icon: FileText },
     { label: t('allVideos'), href: '/submissions/videos', icon: Video },
     { label: t('workerPerformance'), href: '/performance', icon: TrendingUp },
+    { label: t('dailyReport'), href: '/daily-report', icon: CalendarDays, role: ['SUPER_ADMIN', 'MANAGER'] },
     { label: t('reportsAnalytics'), href: '/reports', icon: BarChart3, role: ['SUPER_ADMIN', 'MANAGER'] },
     {
       label: t('notifications'),

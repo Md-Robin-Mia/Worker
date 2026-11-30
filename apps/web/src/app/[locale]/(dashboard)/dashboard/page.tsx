@@ -85,10 +85,11 @@ const WORKER_MONITOR_COLORS = [
 ] as const;
 
 export default function DashboardPage() {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
 
   const [stats, setStats] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [statsReloadKey, setStatsReloadKey] = useState(0);
   const [searchTerm, setSearchTerm] = useState("");
   const [inProgressPage, setInProgressPage] = useState(0);
   const [workerMonitorPage, setWorkerMonitorPage] = useState(0);
@@ -126,22 +127,32 @@ export default function DashboardPage() {
   const [modalError, setModalError] = useState<string | null>(null);
   const [isModalSubmitting, setIsModalSubmitting] = useState(false);
 
-  const fetchStats = async () => {
-    try {
-      const res = await apiRequest("/dashboard/stats");
-      if (res.success && res.data) {
-        setStats(res.data);
-      }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    fetchStats();
-  }, [user]);
+    if (authLoading) return;
+    if (!user) {
+      setLoading(false);
+      return;
+    }
+
+    let active = true;
+    const fetchStats = async () => {
+      try {
+        const res = await apiRequest("/dashboard/stats");
+        if (active && res.success && res.data) {
+          setStats(res.data);
+        }
+      } catch (err) {
+        if (active) console.error(err);
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
+    void fetchStats();
+    return () => {
+      active = false;
+    };
+  }, [authLoading, statsReloadKey, user?.id]);
 
   const handleCreateWorker = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -162,7 +173,7 @@ export default function DashboardPage() {
         setIsAddWorkerOpen(false);
         setWorkerName("");
         setWorkerEmail("");
-        fetchStats();
+        setStatsReloadKey((key) => key + 1);
       } else {
         setModalError(res.message || "Failed to create worker");
       }
@@ -190,7 +201,7 @@ export default function DashboardPage() {
         setIsAddNewspaperOpen(false);
         setNewspaperName("");
         setNewspaperUrl("");
-        fetchStats();
+        setStatsReloadKey((key) => key + 1);
       } else {
         setModalError(res.message || "Failed to add newspaper");
       }
@@ -219,7 +230,7 @@ export default function DashboardPage() {
         setIsAddFbPageOpen(false);
         setFbPageName("");
         setFbPageUrl("");
-        fetchStats();
+        setStatsReloadKey((key) => key + 1);
       } else {
         setModalError(res.message || "Failed to add Facebook page");
       }
@@ -259,7 +270,7 @@ export default function DashboardPage() {
           `Daily target updated for ${selectedWorker.name}: ${newsTargetInput} News, ${videoTargetInput} Videos`,
         );
         setTargetModalOpen(false);
-        fetchStats();
+        setStatsReloadKey((key) => key + 1);
       } else {
         const errorMsg =
           res.errors
@@ -593,7 +604,7 @@ export default function DashboardPage() {
               Newsroom intelligence
             </div>
             <h1 className="mt-4 text-2xl font-black tracking-tight sm:text-3xl">
-              Welcome back, {user?.name?.split(" ")[0] || "Admin"}
+              Welcome back, {user?.name || "Admin"}
             </h1>
             <p className="mt-2 max-w-xl text-sm leading-6 text-indigo-100/80">
               A clear view of your team&apos;s publishing output, daily targets,

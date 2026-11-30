@@ -380,7 +380,11 @@ export async function getAdminDashboardStats(req: AuthRequest, res: Response): P
       ActivityLogModel.find().sort({ createdAt: -1 }).limit(10),
     ]);
 
-    const topPerformers = await getTopPerformers();
+    const [topPerformers, dailyWorkersProgress, overviewAnalytics] = await Promise.all([
+      getTopPerformers(),
+      getDailyWorkersProgress(),
+      buildOverviewAnalytics(),
+    ]);
     const workerPerformanceOverview = topPerformers.map((performer) => ({
       workerId: performer.workerId,
       name: performer.name,
@@ -388,8 +392,6 @@ export async function getAdminDashboardStats(req: AuthRequest, res: Response): P
       videos: performer.videoCount,
       total: performer.totalWorks,
     }));
-
-    const dailyWorkersProgress = await getDailyWorkersProgress();
 
     // Calculate real target completion rate based on real daily targets
     let totalAssignedTargets = 0;
@@ -403,62 +405,10 @@ export async function getAdminDashboardStats(req: AuthRequest, res: Response): P
         ? Math.min(100, Math.round((totalCompletedToday / totalAssignedTargets) * 100))
         : 0;
 
-    // Real dynamic publishing trend for the past 7 days from actual database submissions
-    const trendDays: Array<{ date: string; key: string; news: number; videos: number }> = [];
-    const now = new Date();
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
-      const key = d.toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' }); // "YYYY-MM-DD"
-      const dateLabel = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Dhaka' });
-      trendDays.push({ date: dateLabel, key, news: 0, videos: 0 });
-    }
-
-    const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-    const [newsByDay, videosByDay] = await Promise.all([
-      NewsSubmissionModel.aggregate([
-        {
-          $match: {
-            status: { $in: activeStatuses },
-            submittedAt: { $gte: sevenDaysAgo },
-          },
-        },
-        {
-          $group: {
-            _id: {
-              $dateToString: { format: '%Y-%m-%d', date: '$submittedAt', timezone: '+06:00' },
-            },
-            count: { $sum: 1 },
-          },
-        },
-      ]),
-      VideoSubmissionModel.aggregate([
-        {
-          $match: {
-            status: { $in: activeStatuses },
-            submittedAt: { $gte: sevenDaysAgo },
-          },
-        },
-        {
-          $group: {
-            _id: {
-              $dateToString: { format: '%Y-%m-%d', date: '$submittedAt', timezone: '+06:00' },
-            },
-            count: { $sum: 1 },
-          },
-        },
-      ]),
-    ]);
-
-    const newsDayMap = new Map<string, number>();
-    newsByDay.forEach((n) => newsDayMap.set(n._id, n.count));
-
-    const videoDayMap = new Map<string, number>();
-    videosByDay.forEach((v) => videoDayMap.set(v._id, v.count));
-
-    const publishingTrend = trendDays.map((t) => ({
-      date: t.date,
-      news: newsDayMap.get(t.key) || 0,
-      videos: videoDayMap.get(t.key) || 0,
+    const publishingTrend = overviewAnalytics.daily.map(({ name, news, videos }) => ({
+      date: name,
+      news,
+      videos,
     }));
 
     const totalCalculatedNews = totalNews || 0;
@@ -474,8 +424,6 @@ export async function getAdminDashboardStats(req: AuthRequest, res: Response): P
       count: item.count,
       percentage: totalCalculatedVideos > 0 ? Math.round((item.count / totalCalculatedVideos) * 100) : 0,
     }));
-
-    const overviewAnalytics = await buildOverviewAnalytics();
 
     const recentActivities = recentLogs.map((log) => {
       let type: 'news' | 'video' | 'approval' | 'target' = 'news';

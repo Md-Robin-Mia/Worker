@@ -8,6 +8,51 @@ import { NewspaperModel } from '../models/Newspaper';
 import { FacebookPageModel } from '../models/FacebookPage';
 import { SubmissionStatus, UserRole } from '@newswork/shared';
 import mongoose from 'mongoose';
+import {
+  getDailyTargetStatus,
+  getDailyWorkersProgress,
+  getDhakaDateString,
+} from '../services/target.service';
+
+function isValidReportDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsedDate = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === value;
+}
+
+export async function getDailyPerformance(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const requestedDate = req.query.date;
+    if (requestedDate !== undefined && (typeof requestedDate !== 'string' || !isValidReportDate(requestedDate))) {
+      res.status(400).json({ success: false, message: 'Date must be a valid YYYY-MM-DD value.' });
+      return;
+    }
+
+    const date = typeof requestedDate === 'string' ? requestedDate : getDhakaDateString();
+    const dailyProgress = await getDailyWorkersProgress({}, date, false);
+    const workers = dailyProgress.map((worker) => ({
+      ...getDailyTargetStatus(
+        worker.todayNewsCount,
+        worker.todayNewsTarget,
+        worker.todayVideoCount,
+        worker.todayVideoTarget
+      ),
+      workerId: worker.workerId,
+      name: worker.name,
+      email: worker.email,
+      avatarUrl: worker.avatarUrl,
+      departmentName: worker.departmentName,
+      newsCount: worker.todayNewsCount,
+      newsTarget: worker.todayNewsTarget,
+      videoCount: worker.todayVideoCount,
+      videoTarget: worker.todayVideoTarget,
+    }));
+
+    res.json({ success: true, data: { date, workers } });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+}
 
 export async function getReports(req: AuthRequest, res: Response): Promise<void> {
   try {

@@ -207,6 +207,25 @@ export interface IAdminDashboardStats {
   }>;
 }
 
+export interface IDailyWorkerPerformance {
+  workerId: string;
+  name: string;
+  email: string;
+  avatarUrl?: string;
+  departmentName: string;
+  newsCount: number;
+  newsTarget: number;
+  videoCount: number;
+  videoTarget: number;
+  hasTargets: boolean;
+  targetMet: boolean;
+}
+
+export interface IDailyWorkerPerformanceReport {
+  date: string;
+  workers: IDailyWorkerPerformance[];
+}
+
 export interface IWorkerDashboardStats {
   todayNewsCount: number;
   todayNewsTarget: number;
