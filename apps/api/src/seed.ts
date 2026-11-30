@@ -38,22 +38,29 @@ export async function seedDatabase(cleanAll = false) {
     console.log('[Seed] Real departments initialized.');
   }
 
-  // 2. Ensure Super Admin exists
-  const existingAdmin = await UserModel.findOne({ email: 'admin@newswork.com' });
-  if (!existingAdmin) {
-    const salt = await bcrypt.genSalt(10);
-    const adminPass = await bcrypt.hash('Admin@123456', salt);
+  // 2. Create a Super Admin only when credentials are explicitly configured.
+  const adminEmail = process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase();
+  const adminPassword = process.env.SUPER_ADMIN_PASSWORD;
+  if (Boolean(adminEmail) !== Boolean(adminPassword)) {
+    throw new Error('Set both SUPER_ADMIN_EMAIL and SUPER_ADMIN_PASSWORD to seed a Super Admin.');
+  }
+  if (adminEmail && adminPassword) {
+    const existingAdmin = await UserModel.findOne({ email: adminEmail });
+    if (!existingAdmin) {
+      const salt = await bcrypt.genSalt(10);
+      const passwordHash = await bcrypt.hash(adminPassword, salt);
 
-    await UserModel.create({
-      name: 'Super Admin',
-      email: 'admin@newswork.com',
-      passwordHash: adminPass,
-      role: UserRole.SUPER_ADMIN,
-      phone: '+8801700000000',
-      avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
-      active: true,
-    });
-    console.log('[Seed] Super Admin account created: admin@newswork.com');
+      await UserModel.create({
+        name: 'Super Admin',
+        email: adminEmail,
+        passwordHash,
+        role: UserRole.SUPER_ADMIN,
+        active: true,
+      });
+      console.log(`[Seed] Super Admin account created: ${adminEmail}`);
+    }
+  } else {
+    console.warn('[Seed] Super Admin not created; configure SUPER_ADMIN_EMAIL and SUPER_ADMIN_PASSWORD.');
   }
 
   // 3. Recognized Newspapers (Real Bangladeshi Portals)

@@ -36,7 +36,12 @@ pnpm dev:api
 pnpm dev:web
 ```
 
-### 3. Demo Credentials
-- **Super Admin**: `admin@newswork.com` / `Admin@123456`
-- **Manager**: `manager.news@newswork.com` / `Manager@123456`
-- **Worker**: `rahim.mia@newswork.com` / `Worker@123456`
+### 3. Provision a Super Admin
+The seed process does not use a committed default password. To create or reset a Super Admin, set these variables securely in the API environment:
+
+- `MONGODB_URI`: the intended remote MongoDB connection string
+- `SUPER_ADMIN_EMAIL`: the account email
+- `SUPER_ADMIN_PASSWORD`: the account password
+- `ALLOW_SUPER_ADMIN_BOOTSTRAP`: set to `true` only for this one-time operation
+
+Run `pnpm --filter @newswork/api bootstrap-super-admin` in the API environment. The command creates the account or promotes and resets the matching email if it already exists. Remove the bootstrap permission and password variables when finished.
