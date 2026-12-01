@@ -1,6 +1,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { connectDB, disconnectDB } from '../config/db';
+import mongoose from 'mongoose';
+import { MongoMemoryServer } from 'mongodb-memory-server';
 import { UserModel } from '../models/User';
 import { DepartmentModel } from '../models/Department';
 import { NewspaperModel } from '../models/Newspaper';
@@ -13,13 +14,15 @@ import { getWorkerTargetProgress, getDhakaDateString } from '../services/target.
 import bcrypt from 'bcryptjs';
 
 describe('NewsWork Manager - Core Architecture & Business Rules Tests', () => {
+  let testDatabase: MongoMemoryServer | undefined;
   let testWorker: any;
   let testAdmin: any;
   let testNewspaper: any;
   let testFbPage: any;
 
   before(async () => {
-    await connectDB();
+    testDatabase = await MongoMemoryServer.create();
+    await mongoose.connect(testDatabase.getUri());
 
     // Clean test collections
     await Promise.all([
@@ -67,7 +70,10 @@ describe('NewsWork Manager - Core Architecture & Business Rules Tests', () => {
   });
 
   after(async () => {
-    await disconnectDB();
+    if (mongoose.connection.readyState !== 0) {
+      await mongoose.disconnect();
+    }
+    await testDatabase?.stop();
   });
 
   test('Rule 1: URL Normalization correctly strips tracking parameters and protocols', () => {
