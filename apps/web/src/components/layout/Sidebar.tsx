@@ -5,7 +5,6 @@ import { Link, usePathname, useRouter } from '@/i18n/routing';
 import { useLocale, useTranslations } from 'next-intl';
 import { useAuth } from '@/lib/auth-context';
 import { useNotifications } from '@/lib/notification-context';
-import { BrandLogo } from '@/components/BrandLogo';
 import {
   LayoutDashboard,
   Users,
@@ -77,7 +76,6 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
       {/* Brand Header */}
       <div className="flex items-center justify-between px-5 py-6">
         <div className="flex items-center gap-3">
-          <BrandLogo size="sm" />
           <div>
             <h1 className="text-xl font-extrabold leading-none tracking-[-0.055em] text-white">
               News<span className="font-medium">Work</span><span className="ml-0.5 inline-block text-[#A8B5FF]">.</span>

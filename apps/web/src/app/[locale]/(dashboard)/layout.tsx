@@ -4,7 +4,6 @@ import React, { useEffect, useState } from 'react';
 import { useRouter } from '@/i18n/routing';
 import { useAuth } from '@/lib/auth-context';
 import { Sidebar } from '@/components/layout/Sidebar';
-import { BrandLogo } from '@/components/BrandLogo';
 import { Menu } from 'lucide-react';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -67,7 +66,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           >
             <Menu className="h-5 w-5" />
           </button>
-          <BrandLogo size="sm" showName />
+          <span className="text-lg font-extrabold leading-none tracking-[-0.055em] text-[#14213D]">
+            News<span className="font-medium">Work</span><span className="ml-0.5 text-[#4E6BFF]">.</span>
+          </span>
         </header>
         <main className="min-w-0 flex-1 overflow-y-auto px-3 py-4 sm:px-5 sm:py-5 lg:px-8 lg:py-7">
           {children}
