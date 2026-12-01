@@ -57,9 +57,6 @@ export default function LoginPage() {
           <div className="mx-auto mb-4 flex justify-center">
             <BrandLogo size="lg" />
           </div>
-          <h2 className="text-[28px] font-extrabold leading-none tracking-[-0.055em] text-white">
-            News<span className="font-medium">Work</span><span className="ml-0.5 inline-block text-[#B9C8FF] drop-shadow-[0_2px_8px_rgba(185,200,255,0.45)]">.</span>
-          </h2>
           <p className="text-xs text-blue-100/85 mt-1 font-semibold">Workspace Management Dashboard</p>
         </div>
 
