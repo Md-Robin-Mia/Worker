@@ -13,6 +13,7 @@ import {
   NotificationType,
   UserRole,
   normalizeUrl,
+  parseDateTimeInBangladesh,
 } from '@newswork/shared';
 import mongoose from 'mongoose';
 import { extractPageTitle, isFacebookVideoUrl } from '../utils/url-metadata';
@@ -536,7 +537,7 @@ export async function extractUrlMetadata(req: AuthRequest, res: Response): Promi
     }
 
     let html = '';
-    let publishedAt = new Date().toISOString().slice(0, 16);
+    let publishedAt = new Date().toISOString();
 
     try {
       html = await fetchHtml(parsedUrl);
@@ -561,10 +562,8 @@ export async function extractUrlMetadata(req: AuthRequest, res: Response): Promi
       html.match(/<meta\s+name=["']pubdate["']\s+content=["'](.*?)["']/i) ||
       html.match(/<time\s+[^>]*datetime=["'](.*?)["']/i);
     if (dateMatch && dateMatch[1]) {
-      const date = new Date(dateMatch[1]);
-      if (!Number.isNaN(date.getTime())) {
-        publishedAt = new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-      }
+      const date = parseDateTimeInBangladesh(dateMatch[1]);
+      if (date) publishedAt = date.toISOString();
     }
 
     res.json({

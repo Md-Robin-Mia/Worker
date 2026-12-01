@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { formatDateTimeLocalInBangladesh, parseDateTimeInBangladesh } from '@newswork/shared';
 import { apiRequest } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import {
@@ -56,7 +57,7 @@ export default function AllNewsPage() {
   const metadataTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const metadataRequestId = useRef(0);
   const [category, setCategory] = useState('National');
-  const [publishedAt, setPublishedAt] = useState(() => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16));
+  const [publishedAt, setPublishedAt] = useState(() => formatDateTimeLocalInBangladesh(new Date()));
   const [notes, setNotes] = useState('');
 
   // Review modal state for Admin / Manager
@@ -123,7 +124,7 @@ export default function AllNewsPage() {
     setIsAutoFilled(false);
     setMetadataError('');
     setIsExtracting(false);
-    setPublishedAt(new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16));
+    setPublishedAt(formatDateTimeLocalInBangladesh(new Date()));
   };
 
   const fetchMetadata = async (targetUrl: string, requestId: number) => {
@@ -141,7 +142,7 @@ export default function AllNewsPage() {
         setIsAutoFilled(true);
         setMetadataError('');
         if (res.data.publishedAt) {
-          setPublishedAt(res.data.publishedAt);
+          setPublishedAt(formatDateTimeLocalInBangladesh(res.data.publishedAt));
         }
         // Auto-match newspaper portal if websiteUrl matches
         try {
@@ -201,6 +202,9 @@ export default function AllNewsPage() {
     setIsSubmitting(true);
 
     try {
+      const publishedDate = parseDateTimeInBangladesh(publishedAt);
+      if (!publishedDate) throw new Error('Enter a valid Published Date & Time.');
+
       const res = await apiRequest('/submissions/news', {
         method: 'POST',
         body: JSON.stringify({
@@ -208,7 +212,7 @@ export default function AllNewsPage() {
           title,
           newsUrl,
           category,
-          publishedAt: new Date(publishedAt).toISOString(),
+          publishedAt: publishedDate.toISOString(),
           notes,
         }),
       });
@@ -633,6 +637,7 @@ export default function AllNewsPage() {
                       </td>
                       <td className="py-3 px-4 text-slate-500 text-[11px]">
                         {new Date(item.publishedAt).toLocaleString([], {
+                          timeZone: 'Asia/Dhaka',
                           month: 'short',
                           day: 'numeric',
                           hour: '2-digit',

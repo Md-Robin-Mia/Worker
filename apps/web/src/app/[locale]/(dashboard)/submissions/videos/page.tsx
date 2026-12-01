@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { formatDateTimeLocalInBangladesh, parseDateTimeInBangladesh } from '@newswork/shared';
 import { apiRequest } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import {
@@ -52,7 +53,7 @@ export default function AllVideosPage() {
   const metadataTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const metadataRequestId = useRef(0);
   const [category, setCategory] = useState('News & Media');
-  const [uploadedAt, setUploadedAt] = useState(() => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16));
+  const [uploadedAt, setUploadedAt] = useState(() => formatDateTimeLocalInBangladesh(new Date()));
   const [notes, setNotes] = useState('');
 
   // Review modal state for Admin / Manager
@@ -119,7 +120,7 @@ export default function AllVideosPage() {
     setIsAutoFilled(false);
     setMetadataError('');
     setIsExtracting(false);
-    setUploadedAt(new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16));
+    setUploadedAt(formatDateTimeLocalInBangladesh(new Date()));
   };
 
   const fetchVideoMetadata = async (targetUrl: string, requestId: number) => {
@@ -137,7 +138,7 @@ export default function AllVideosPage() {
         setIsAutoFilled(true);
         setMetadataError('');
         if (res.data.uploadedAt) {
-          setUploadedAt(res.data.uploadedAt);
+          setUploadedAt(formatDateTimeLocalInBangladesh(res.data.uploadedAt));
         }
       } else {
         setIsAutoFilled(false);
@@ -183,6 +184,9 @@ export default function AllVideosPage() {
     setIsSubmitting(true);
 
     try {
+      const uploadedDate = parseDateTimeInBangladesh(uploadedAt);
+      if (!uploadedDate) throw new Error('Enter a valid Uploaded Date & Time.');
+
       const selectedPage = fbPages.find((p) => p._id === facebookPageId);
       const res = await apiRequest('/submissions/videos', {
         method: 'POST',
@@ -191,7 +195,7 @@ export default function AllVideosPage() {
           title,
           videoUrl,
           category: selectedPage?.category || category || 'News & Media',
-          uploadedAt: new Date(uploadedAt).toISOString(),
+          uploadedAt: uploadedDate.toISOString(),
           notes,
         }),
       });
@@ -583,6 +587,7 @@ export default function AllVideosPage() {
                       </td>
                       <td className="py-3 px-4 text-slate-500 text-[11px]">
                         {new Date(item.uploadedAt).toLocaleString([], {
+                          timeZone: 'Asia/Dhaka',
                           month: 'short',
                           day: 'numeric',
                           hour: '2-digit',
