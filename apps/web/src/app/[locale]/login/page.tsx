@@ -55,7 +55,7 @@ export default function LoginPage() {
         <div className="bg-gradient-to-br from-[#14213D] via-[#1E3A8A] to-[#4E6BFF] p-8 text-white text-center relative overflow-hidden">
           <div className="absolute -top-12 -right-12 w-32 h-32 bg-white/10 rounded-full blur-2xl" />
           <div className="mx-auto w-[245px] max-w-full">
-            <BrandLogo />
+            <BrandLogo inverse />
           </div>
           <p className="text-xs text-blue-100/85 mt-1 font-semibold">Workspace Management Dashboard</p>
         </div>

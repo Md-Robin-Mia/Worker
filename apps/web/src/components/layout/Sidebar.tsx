@@ -77,7 +77,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
       {/* Brand Header */}
       <div className="flex items-center justify-between px-5 py-6">
         <div className="w-[220px]">
-          <BrandLogo />
+          <BrandLogo inverse />
         </div>
         <button
           type="button"
