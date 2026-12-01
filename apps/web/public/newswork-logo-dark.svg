@@ -1,20 +1,20 @@
-<svg width="280" height="72" viewBox="0 0 280 72" fill="none" xmlns="http://www.w3.org/2000/svg">
+<svg width="300" height="72" viewBox="0 0 300 72" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <linearGradient id="iconBg" x1="8" y1="8" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#4E6BFF"/>
-      <stop offset="1" stop-color="#1D3F86"/>
+    <linearGradient id="mark" x1="5" y1="5" x2="67" y2="67" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#234A98"/>
+      <stop offset="1" stop-color="#102653"/>
+    </linearGradient>
+    <linearGradient id="trend" x1="21" y1="50" x2="55" y2="26" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#37D8D0"/>
+      <stop offset="1" stop-color="#62A6FF"/>
     </linearGradient>
   </defs>
-  <rect x="4" y="4" width="64" height="64" rx="18" fill="url(#iconBg)"/>
-  <rect x="16" y="17" width="40" height="38" rx="7" fill="white" transform="rotate(-5 16 17)"/>
-  <rect x="23" y="24" width="25" height="4" rx="2" fill="#AFC2FF" transform="rotate(-5 23 24)"/>
-  <rect x="23" y="33" width="25" height="3" rx="1.5" fill="#7997E8" transform="rotate(-5 23 33)"/>
-  <rect x="23" y="41" width="25" height="3" rx="1.5" fill="#7997E8" transform="rotate(-5 23 41)"/>
-  <rect x="24" y="49" width="24" height="5" rx="2.5" fill="#3158DB" transform="rotate(-5 24 49)"/>
-  <path d="M43 51C48 47 53 40 58 31" stroke="#63B3FF" stroke-width="4" stroke-linecap="round"/>
-  <path d="M53 32L59 30L58 36" stroke="#63B3FF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="82" y="43" fill="#14213D" font-family="Manrope, Arial, sans-serif" font-size="29" font-weight="800" letter-spacing="-1.5">News</text>
-  <text x="158" y="43" fill="#4E6BFF" font-family="Manrope, Arial, sans-serif" font-size="29" font-weight="800" letter-spacing="-1.5">Work</text>
-  <circle cx="264" cy="39" r="4" fill="#7795FF"/>
+  <rect x="4" y="4" width="64" height="64" rx="19" fill="url(#mark)"/>
+  <path d="M20 49V22H27L45 42V22H52V49H45L27 29V49H20Z" fill="white"/>
+  <path d="M20 55L31 48L39 50L54 33" stroke="url(#trend)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M46 33H54V41" stroke="#62A6FF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="82" y="43" fill="#14213D" font-family="Manrope, Arial, sans-serif" font-size="29" font-weight="800" letter-spacing="-1.6">News</text>
+  <text x="157" y="43" fill="#4E6BFF" font-family="Manrope, Arial, sans-serif" font-size="29" font-weight="800" letter-spacing="-1.6">Work</text>
+  <circle cx="238" cy="38" r="3.5" fill="#4E6BFF"/>
   <text x="84" y="58" fill="#8190A8" font-family="Manrope, Arial, sans-serif" font-size="8" font-weight="800" letter-spacing="3">OPERATIONS</text>
 </svg>
