@@ -5,6 +5,7 @@ import { Link, usePathname, useRouter } from '@/i18n/routing';
 import { useLocale, useTranslations } from 'next-intl';
 import { useAuth } from '@/lib/auth-context';
 import { useNotifications } from '@/lib/notification-context';
+import { BrandLogo } from '@/components/BrandLogo';
 import {
   LayoutDashboard,
   Users,
@@ -75,15 +76,8 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
     <aside className={`${mobileOpen ? 'flex' : 'hidden'} fixed inset-y-0 left-0 z-50 h-[100dvh] w-72 max-w-[calc(100vw-2rem)] shrink-0 flex-col border-r border-white/5 bg-[#14213D] text-slate-300 shadow-[8px_0_32px_-18px_rgba(15,23,42,0.55)] transition-transform duration-300 md:sticky md:top-0 md:flex md:h-screen md:w-64 md:translate-x-0`}>
       {/* Brand Header */}
       <div className="flex items-center justify-between px-5 py-6">
-        <div className="flex items-center gap-3">
-          <div>
-            <h1 className="text-xl font-extrabold leading-none tracking-[-0.055em] text-white">
-              News<span className="font-medium">Work</span><span className="ml-0.5 inline-block text-[#A8B5FF]">.</span>
-            </h1>
-            <p className="text-[9px] text-slate-500 font-bold tracking-[0.2em] uppercase">
-              Operations
-            </p>
-          </div>
+        <div className="w-[220px]">
+          <BrandLogo inverse />
         </div>
         <button
           type="button"

@@ -5,6 +5,7 @@ import { useRouter } from '@/i18n/routing';
 import { useAuth } from '@/lib/auth-context';
 import { apiRequest } from '@/lib/api';
 import { Lock, Mail, AlertCircle, ArrowRight } from 'lucide-react';
+import { BrandLogo } from '@/components/BrandLogo';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -53,9 +54,9 @@ export default function LoginPage() {
         {/* Top Header */}
         <div className="bg-gradient-to-br from-[#14213D] via-[#1E3A8A] to-[#4E6BFF] p-8 text-white text-center relative overflow-hidden">
           <div className="absolute -top-12 -right-12 w-32 h-32 bg-white/10 rounded-full blur-2xl" />
-          <h2 className="text-[28px] font-extrabold leading-none tracking-[-0.055em] text-white">
-            News<span className="font-medium">Work</span><span className="ml-0.5 inline-block text-[#B9C8FF] drop-shadow-[0_2px_8px_rgba(185,200,255,0.45)]">.</span>
-          </h2>
+          <div className="mx-auto w-[245px] max-w-full">
+            <BrandLogo inverse />
+          </div>
           <p className="text-xs text-blue-100/85 mt-1 font-semibold">Workspace Management Dashboard</p>
         </div>
 
