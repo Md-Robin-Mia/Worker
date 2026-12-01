@@ -24,8 +24,8 @@ export const metadata: Metadata = {
   title: 'NewsWork Manager - Employee Work Management Platform',
   description: 'Production-ready employee work management platform for news publishing and video submissions',
   icons: {
-    icon: '/favicon.svg',
-    apple: '/favicon.png',
+    icon: '/favicon-192x192.png',
+    apple: '/favicon-192x192.png',
   },
 };
 
