@@ -4,6 +4,7 @@ import path from 'path';
 // Load from apps/api/.env or root .env
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+dotenv.config({ path: path.resolve(__dirname, '../../../../.env') });
 dotenv.config();
 
 export const ENV = {

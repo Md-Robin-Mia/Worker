@@ -10,7 +10,6 @@ import {
   ExternalLink,
   X,
   Edit2,
-  Trash2,
   CheckCircle,
   AlertCircle,
   Globe,
@@ -26,7 +25,6 @@ export default function NewspapersPage() {
   const [newspapers, setNewspapers] = useState<any[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editItem, setEditItem] = useState<any | null>(null);
-  const [deleteItem, setDeleteItem] = useState<any | null>(null);
 
   const [name, setName] = useState('');
   const [websiteUrl, setWebsiteUrl] = useState('');
@@ -114,24 +112,6 @@ export default function NewspapersPage() {
         type: 'success',
         message: `${newspaper.name} is now ${!newspaper.active ? 'Active' : 'Inactive'}`,
       });
-    }
-  };
-
-  const handleDelete = async () => {
-    if (!deleteItem) return;
-    try {
-      const res = await apiRequest(`/newspapers/${deleteItem._id}`, {
-        method: 'DELETE',
-      });
-      if (res.success) {
-        setFeedback({ type: 'success', message: 'Newspaper deleted successfully' });
-        setDeleteItem(null);
-        fetchNewspapers();
-      } else {
-        setFeedback({ type: 'error', message: res.message || 'Failed to delete' });
-      }
-    } catch (err: any) {
-      setFeedback({ type: 'error', message: err.message || 'Error deleting' });
     }
   };
 
@@ -237,14 +217,6 @@ export default function NewspapersPage() {
                   <Edit2 className="w-3.5 h-3.5" />
                   <span>Edit</span>
                 </button>
-                <button
-                  onClick={() => setDeleteItem(np)}
-                  className="flex cursor-pointer items-center gap-1 rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100"
-                  title="Delete newspaper"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete</span>
-                </button>
               </div>
             )}
           </div>
@@ -304,36 +276,6 @@ export default function NewspapersPage() {
         </div>
       )}
 
-      {/* Delete Confirmation Modal */}
-      {deleteItem && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="w-full max-w-sm rounded-[28px] border border-white bg-white p-6 shadow-[0_28px_90px_-28px_rgba(15,23,42,0.5)] ring-1 ring-slate-200/70">
-            <div className="flex items-center gap-3 text-red-600 mb-3">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#FB4568] to-[#D62F67] text-white shadow-md shadow-rose-500/20">
-                <Trash2 className="h-5 w-5" />
-              </div>
-              <h3 className="text-sm font-bold text-slate-900">Delete Newspaper</h3>
-            </div>
-            <p className="text-xs text-slate-600 leading-relaxed mb-4">
-              Are you sure you want to delete <strong className="text-slate-900">{deleteItem.name}</strong>? This action cannot be undone.
-            </p>
-            <div className="flex items-center justify-end gap-2">
-              <button
-                onClick={() => setDeleteItem(null)}
-                className="cursor-pointer rounded-xl bg-slate-100 px-3.5 py-2 text-xs font-bold text-slate-600 transition-colors hover:bg-slate-200"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleDelete}
-                className="cursor-pointer rounded-xl bg-gradient-to-r from-[#FB4568] to-[#D62F67] px-4 py-2 text-xs font-bold text-white shadow-md shadow-rose-500/20 transition-all hover:brightness-110"
-              >
-                Confirm Delete
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

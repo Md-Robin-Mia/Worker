@@ -36,6 +36,15 @@ function getBangladeshParts(date: Date): DateTimeParts {
   };
 }
 
+export function formatDateInBangladesh(value: Date = new Date()): string {
+  if (Number.isNaN(value.getTime())) {
+    throw new RangeError('Invalid date');
+  }
+
+  const { year, month, day } = getBangladeshParts(value);
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
 function toUtcMilliseconds(parts: DateTimeParts): number {
   const date = new Date(0);
   date.setUTCFullYear(parts.year, parts.month - 1, parts.day);

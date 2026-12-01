@@ -19,7 +19,6 @@ export async function getNewspapers(req: AuthRequest, res: Response): Promise<vo
     res.status(500).json({ success: false, message: error.message });
   }
 }
-
 export async function createNewspaper(req: AuthRequest, res: Response): Promise<void> {
   try {
     const { name, websiteUrl, logoUrl, active } = req.body;
@@ -84,35 +83,6 @@ export async function updateNewspaper(req: AuthRequest, res: Response): Promise<
       message: 'Newspaper updated successfully',
       data: newspaper,
     });
-  } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
-  }
-}
-
-export async function deleteNewspaper(req: AuthRequest, res: Response): Promise<void> {
-  try {
-    const newspaperId = String(req.params.id);
-    const newspaper = await NewspaperModel.findByIdAndDelete(newspaperId);
-    if (!newspaper) {
-      res.status(404).json({ success: false, message: 'Newspaper not found' });
-      return;
-    }
-
-    if (req.user) {
-      await logActivity({
-        userId: req.user._id,
-        userName: req.user.name,
-        userRole: req.user.role,
-        action: ActivityAction.DELETE_NEWSPAPER,
-        recordId: newspaperId,
-        recordType: 'Newspaper',
-        metadata: { name: newspaper.name },
-        ipAddress: req.ip,
-        userAgent: req.headers['user-agent'],
-      });
-    }
-
-    res.json({ success: true, message: 'Newspaper deleted successfully' });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });
   }

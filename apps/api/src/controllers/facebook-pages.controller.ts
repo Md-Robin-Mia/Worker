@@ -19,7 +19,6 @@ export async function getFacebookPages(req: AuthRequest, res: Response): Promise
     res.status(500).json({ success: false, message: error.message });
   }
 }
-
 export async function createFacebookPage(req: AuthRequest, res: Response): Promise<void> {
   try {
     const { name, pageUrl, category, logoUrl, active } = req.body;
@@ -86,35 +85,6 @@ export async function updateFacebookPage(req: AuthRequest, res: Response): Promi
       message: 'Facebook page updated successfully',
       data: page,
     });
-  } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
-  }
-}
-
-export async function deleteFacebookPage(req: AuthRequest, res: Response): Promise<void> {
-  try {
-    const pageId = String(req.params.id);
-    const page = await FacebookPageModel.findByIdAndDelete(pageId);
-    if (!page) {
-      res.status(404).json({ success: false, message: 'Facebook page not found' });
-      return;
-    }
-
-    if (req.user) {
-      await logActivity({
-        userId: req.user._id,
-        userName: req.user.name,
-        userRole: req.user.role,
-        action: ActivityAction.DELETE_FACEBOOK_PAGE,
-        recordId: pageId,
-        recordType: 'FacebookPage',
-        metadata: { name: page.name },
-        ipAddress: req.ip,
-        userAgent: req.headers['user-agent'],
-      });
-    }
-
-    res.json({ success: true, message: 'Facebook page deleted successfully' });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });
   }

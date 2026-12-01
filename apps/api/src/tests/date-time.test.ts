@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import {
+  formatDateInBangladesh,
   formatDateTimeLocalInBangladesh,
   parseDateTimeInBangladesh,
 } from '@newswork/shared';
 
 describe('Bangladesh date and time conversion', () => {
+  test('formats calendar dates in Bangladesh across the UTC date boundary', () => {
+    assert.equal(formatDateInBangladesh(new Date('2026-12-01T17:59:59.999Z')), '2026-12-01');
+    assert.equal(formatDateInBangladesh(new Date('2026-12-01T18:00:00.000Z')), '2026-12-02');
+  });
+
   test('formats UTC timestamps as Bangladesh local input, including a date rollover', () => {
     assert.equal(
       formatDateTimeLocalInBangladesh('2026-12-01T18:09:00.000Z'),

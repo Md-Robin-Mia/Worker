@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { apiRequest } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { Link } from "@/i18n/routing";
+import { formatDateInBangladesh } from "@newswork/shared";
 import {
   Users,
   FileText,
@@ -251,9 +252,7 @@ export default function DashboardPage() {
     try {
       const workerId =
         selectedWorker.workerId || selectedWorker.id || selectedWorker._id;
-      const todayDate = new Date().toLocaleDateString("en-CA", {
-        timeZone: "Asia/Dhaka",
-      });
+      const todayDate = formatDateInBangladesh();
 
       const res = await apiRequest("/targets", {
         method: "POST",

@@ -2,8 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { apiRequest } from '@/lib/api';
-import { useAuth } from '@/lib/auth-context';
-import { Users, Plus, Target, Check, X, Shield, Search, Trash2, AlertTriangle, AlertCircle } from 'lucide-react';
+import { Users, Plus, Check, X, Shield, Search, AlertCircle } from 'lucide-react';
 
 const WORKER_ROW_GRADIENTS = [
   'from-[#134E4A] via-[#29266F] to-[#191747]',
@@ -13,18 +12,10 @@ const WORKER_ROW_GRADIENTS = [
 ] as const;
 
 export default function WorkersPage() {
-  const { user } = useAuth();
   const [workers, setWorkers] = useState<any[]>([]);
   const [departments, setDepartments] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-
-  // Target modal
-  const [selectedWorker, setSelectedWorker] = useState<any>(null);
-  const [targetDate, setTargetDate] = useState(() => new Date().toISOString().split('T')[0]);
-  const [newsTarget, setNewsTarget] = useState(10);
-  const [videoTarget, setVideoTarget] = useState(5);
-  const [targetModalOpen, setTargetModalOpen] = useState(false);
 
   // Create Worker modal
   const [createModalOpen, setCreateModalOpen] = useState(false);
@@ -35,10 +26,6 @@ export default function WorkersPage() {
   const [role, setRole] = useState('WORKER');
   const [createError, setCreateError] = useState('');
   const [isCreating, setIsCreating] = useState(false);
-
-  // Delete worker confirmation state
-  const [workerToDelete, setWorkerToDelete] = useState<any>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
 
   const [message, setMessage] = useState('');
 
@@ -60,26 +47,6 @@ export default function WorkersPage() {
   useEffect(() => {
     fetchData();
   }, [search]);
-
-  const handleAssignTarget = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedWorker) return;
-
-    const res = await apiRequest('/targets', {
-      method: 'POST',
-      body: JSON.stringify({
-        workerId: selectedWorker.id,
-        date: targetDate,
-        newsTarget: Number(newsTarget),
-        videoTarget: Number(videoTarget),
-      }),
-    });
-
-    if (res.success) {
-      setMessage(`Daily target set for ${selectedWorker.name}`);
-      setTargetModalOpen(false);
-    }
-  };
 
   const handleCreateWorker = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -125,25 +92,6 @@ export default function WorkersPage() {
     });
     if (res.success) {
       fetchData();
-    }
-  };
-
-  const handleDeleteWorker = async () => {
-    if (!workerToDelete) return;
-    setIsDeleting(true);
-    try {
-      const res = await apiRequest(`/users/${workerToDelete.id}`, { method: 'DELETE' });
-      if (res.success) {
-        setMessage(`Worker ${workerToDelete.name} deleted successfully.`);
-        setWorkerToDelete(null);
-        fetchData();
-      } else {
-        setMessage(res.message || 'Failed to delete worker.');
-      }
-    } catch (err: any) {
-      setMessage(err.message || 'Error deleting worker.');
-    } finally {
-      setIsDeleting(false);
     }
   };
 
@@ -284,20 +232,19 @@ export default function WorkersPage() {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] border-separate border-spacing-x-0 border-spacing-y-2 text-left text-xs">
+          <table className="w-full min-w-[640px] border-separate border-spacing-x-0 border-spacing-y-2 text-left text-xs">
             <thead>
               <tr className="bg-slate-50/80 text-slate-500 uppercase font-bold text-[10px] tracking-[0.12em]">
                 <th className="rounded-l-xl py-3.5 px-5">Worker</th>
                 <th className="py-3.5 px-4">Role</th>
                 <th className="py-3.5 px-4">Department</th>
-                <th className="py-3.5 px-4">Status</th>
-                <th className="rounded-r-xl py-3.5 px-5 text-right">Actions</th>
+                <th className="rounded-r-xl py-3.5 px-4">Status</th>
               </tr>
             </thead>
             <tbody>
               {workers.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-14 text-center">
+                  <td colSpan={4} className="py-14 text-center">
                     <div className="flex flex-col items-center gap-2">
                       <Users className="h-8 w-8 text-slate-300" />
                       <span className="text-xs font-semibold text-slate-600">
@@ -355,7 +302,7 @@ export default function WorkersPage() {
                         {worker.department?.name || 'General Desk'}
                       </span>
                     </td>
-                    <td className="py-3.5 px-4">
+                    <td className="rounded-r-xl py-3.5 px-4">
                       <button
                         onClick={() => handleToggleActive(worker)}
                         className={`rounded-full border px-2.5 py-1 text-[10px] font-extrabold transition ${
@@ -367,31 +314,6 @@ export default function WorkersPage() {
                         {worker.active ? 'Active' : 'Deactivated'}
                       </button>
                     </td>
-                    <td className="rounded-r-xl py-3.5 px-5 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        <button
-                          onClick={() => {
-                            setSelectedWorker(worker);
-                            setTargetModalOpen(true);
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-white/70 bg-white/90 px-3 py-2 text-[11px] font-extrabold text-[#134E4A] shadow-sm transition hover:bg-white"
-                        >
-                          <Target className="h-3.5 w-3.5" />
-                          <span>Set Target</span>
-                        </button>
-
-                        {worker.id !== user?.id && (
-                          <button
-                            onClick={() => setWorkerToDelete(worker)}
-                            title="Delete worker account"
-                            aria-label={`Delete ${worker.name}`}
-                            className="rounded-lg border border-white/20 bg-black/10 p-2 text-white/80 transition hover:border-rose-100/40 hover:bg-rose-500/30 hover:text-white"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </td>
                   </tr>
                 ))
               )}
@@ -399,69 +321,6 @@ export default function WorkersPage() {
           </table>
         </div>
       </div>
-
-      {/* Target Modal */}
-      {targetModalOpen && selectedWorker && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-md">
-          <div className="w-full max-w-md rounded-[28px] border border-white bg-white p-6 shadow-[0_28px_90px_-28px_rgba(15,23,42,0.5)]">
-            <div className="mb-5 flex items-center justify-between border-b border-slate-100 pb-4">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#14B8A6] to-[#0891B2] text-white shadow-md shadow-indigo-500/20">
-                  <Target className="h-4 w-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-extrabold text-slate-900">Assign Daily Target</h3>
-                  <p className="mt-0.5 text-xs text-slate-500">{selectedWorker.name}</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setTargetModalOpen(false)}
-                aria-label="Close target modal"
-                className="rounded-lg p-2 transition hover:bg-slate-100"
-              >
-                <X className="h-4 w-4 text-slate-500" />
-              </button>
-            </div>
-            <form onSubmit={handleAssignTarget} className="space-y-3">
-              <div>
-                <label className="mb-1.5 block text-[11px] font-bold uppercase text-slate-600">Target Date (Asia/Dhaka)</label>
-                <input
-                  type="date"
-                  required
-                  value={targetDate}
-                  onChange={(e) => setTargetDate(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2.5 text-xs text-slate-700 outline-none transition focus:border-indigo-300 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
-                />
-              </div>
-              <div>
-                <label className="mb-1.5 block text-[11px] font-bold uppercase text-slate-600">News Target</label>
-                <input
-                  type="number"
-                  min="0"
-                  required
-                  value={newsTarget}
-                  onChange={(e) => setNewsTarget(Number(e.target.value))}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2.5 text-xs text-slate-700 outline-none transition focus:border-indigo-300 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
-                />
-              </div>
-              <div>
-                <label className="mb-1.5 block text-[11px] font-bold uppercase text-slate-600">Video Target</label>
-                <input
-                  type="number"
-                  min="0"
-                  required
-                  value={videoTarget}
-                  onChange={(e) => setVideoTarget(Number(e.target.value))}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2.5 text-xs text-slate-700 outline-none transition focus:border-indigo-300 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
-                />
-              </div>
-              <button type="submit" className="mt-3 w-full rounded-xl bg-gradient-to-r from-[#14B8A6] to-[#0891B2] py-3 text-xs font-extrabold text-white shadow-md shadow-indigo-500/20 transition hover:brightness-105">
-                Save Daily Target
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
 
       {/* Create Modal */}
       {createModalOpen && (
@@ -564,38 +423,6 @@ export default function WorkersPage() {
                 <span>{isCreating ? 'Creating Account...' : 'Create Account'}</span>
               </button>
             </form>
-          </div>
-        </div>
-      )}
-      {/* Delete Confirmation Modal */}
-      {workerToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-md animate-in fade-in duration-150">
-          <div className="w-full max-w-sm rounded-[28px] border border-white bg-white p-6 shadow-[0_28px_90px_-28px_rgba(15,23,42,0.5)]">
-            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#FB4568] to-[#BE123C] text-white shadow-md shadow-rose-500/20">
-              <AlertTriangle className="w-6 h-6" />
-            </div>
-            <h3 className="text-base font-extrabold text-slate-900">Delete Worker?</h3>
-            <p className="mb-6 mt-1 text-xs leading-relaxed text-slate-500">
-              Are you sure you want to delete <strong className="text-slate-800">{workerToDelete.name}</strong> ({workerToDelete.email})? This action removes their access and cannot be undone.
-            </p>
-            <div className="flex items-center justify-end gap-3">
-              <button
-                type="button"
-                disabled={isDeleting}
-                onClick={() => setWorkerToDelete(null)}
-                className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={isDeleting}
-                onClick={handleDeleteWorker}
-                className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#FB4568] to-[#BE123C] px-4 py-2.5 text-xs font-extrabold text-white shadow-md shadow-rose-500/20 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {isDeleting ? 'Deleting...' : 'Delete Worker'}
-              </button>
-            </div>
           </div>
         </div>
       )}

@@ -66,7 +66,6 @@ export async function getUsers(req: AuthRequest, res: Response): Promise<void> {
     res.status(500).json({ success: false, message: error.message });
   }
 }
-
 export async function getWorkerProfile(req: AuthRequest, res: Response): Promise<void> {
   try {
     const { id } = req.params;
@@ -236,76 +235,6 @@ export async function updateUser(req: AuthRequest, res: Response): Promise<void>
       success: true,
       message: 'User updated successfully',
       data: user,
-    });
-  } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
-  }
-}
-
-export async function deleteUser(req: AuthRequest, res: Response): Promise<void> {
-  try {
-    const rawId = req.params.id;
-    const id = Array.isArray(rawId) ? rawId[0] : rawId;
-
-    if (!id || !mongoose.Types.ObjectId.isValid(id)) {
-      res.status(400).json({ success: false, message: 'Invalid user ID' });
-      return;
-    }
-
-    const userObjId = new mongoose.Types.ObjectId(id);
-
-    // Prevent deleting oneself
-    if (req.user?._id.toString() === id) {
-      res.status(400).json({ success: false, message: 'You cannot delete your own account.' });
-      return;
-    }
-
-    const targetUser = await UserModel.findById(userObjId);
-    if (!targetUser) {
-      res.status(404).json({ success: false, message: 'User not found' });
-      return;
-    }
-
-    // Manager scoping check: manager can only delete workers in their department
-    if (req.user?.role === UserRole.MANAGER) {
-      if (
-        targetUser.role !== UserRole.WORKER ||
-        (req.user.departmentId && targetUser.departmentId?.toString() !== req.user.departmentId?.toString())
-      ) {
-        res.status(403).json({
-          success: false,
-          message: 'Managers can only delete workers assigned to their department.',
-        });
-        return;
-      }
-    }
-
-    // Delete user from database
-    await UserModel.findByIdAndDelete(userObjId);
-
-    // Also remove their daily targets and notifications if any
-    await Promise.all([
-      DailyTargetModel.deleteMany({ workerId: userObjId }),
-      NotificationModel.deleteMany({ userId: userObjId }),
-    ]);
-
-    if (req.user) {
-      await logActivity({
-        userId: req.user._id,
-        userName: req.user.name,
-        userRole: req.user.role,
-        action: ActivityAction.DELETE_USER,
-        recordId: id,
-        recordType: 'User',
-        metadata: { deletedName: targetUser.name, deletedEmail: targetUser.email, role: targetUser.role },
-        ipAddress: req.ip,
-        userAgent: req.headers['user-agent'],
-      });
-    }
-
-    res.json({
-      success: true,
-      message: `User ${targetUser.name} deleted successfully.`,
     });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });

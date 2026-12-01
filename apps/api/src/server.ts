@@ -8,6 +8,7 @@ import { connectDB } from './config/db';
 import { UserModel } from './models/User';
 import { seedDatabase } from './seed';
 import apiRoutes from './routes';
+import { blockDeleteRequests } from './middleware/block-delete-requests';
 
 const app = express();
 
@@ -35,7 +36,7 @@ app.use(
       return callback(null, true);
     },
     credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
   })
 );
@@ -43,6 +44,8 @@ app.use(
 app.use(cookieParser());
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+
+app.use(blockDeleteRequests);
 
 // Auth rate limiter
 const authLimiter = rateLimit({

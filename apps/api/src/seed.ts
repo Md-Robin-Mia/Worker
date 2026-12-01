@@ -6,34 +6,16 @@ import { NewspaperModel } from './models/Newspaper';
 import { FacebookPageModel } from './models/FacebookPage';
 import { NewsSubmissionModel } from './models/NewsSubmission';
 import { VideoSubmissionModel } from './models/VideoSubmission';
-import { DailyTargetModel } from './models/DailyTarget';
-import { ActivityLogModel } from './models/ActivityLog';
-import { NotificationModel } from './models/Notification';
 import { SystemSettingModel } from './models/SystemSetting';
 import { UserRole } from '@newswork/shared';
-import { ENV } from './config/env';
 
 export async function seedDatabase(cleanAll = false) {
   if (cleanAll) {
-    const isLocalMongoUri = /^mongodb:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?(?:\/|$)/i.test(ENV.MONGODB_URI);
-    if (ENV.NODE_ENV === 'production' || !isLocalMongoUri) {
-      throw new Error('Refusing destructive seed: cleanAll is allowed only for local MongoDB outside production.');
-    }
+    throw new Error('Destructive seed mode is disabled to protect stored data.');
   }
 
   console.log('[Seed] Initializing database baseline...');
   await connectDB();
-
-  if (cleanAll) {
-    await Promise.all([
-      UserModel.deleteMany({ role: { $ne: UserRole.SUPER_ADMIN } }),
-      NewsSubmissionModel.deleteMany({}),
-      VideoSubmissionModel.deleteMany({}),
-      DailyTargetModel.deleteMany({}),
-      NotificationModel.deleteMany({}),
-      ActivityLogModel.deleteMany({}),
-    ]);
-  }
 
   // 1. Create Departments if none exist
   const deptCount = await DepartmentModel.countDocuments();
