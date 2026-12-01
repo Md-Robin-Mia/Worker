@@ -1,12 +1,11 @@
 interface BrandLogoProps {
-  inverse?: boolean;
   className?: string;
 }
 
-export function BrandLogo({ inverse = false, className = '' }: BrandLogoProps) {
+export function BrandLogo({ className = '' }: BrandLogoProps) {
   return (
     <img
-      src={inverse ? '/newswork-logo-white.svg' : '/newswork-logo-dark.svg'}
+      src="/newswork-glossy-logo.png"
       alt="NewsWork Manager"
       className={`block h-auto w-full object-contain ${className}`}
     />
