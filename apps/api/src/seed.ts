@@ -11,9 +11,17 @@ import { ActivityLogModel } from './models/ActivityLog';
 import { NotificationModel } from './models/Notification';
 import { SystemSettingModel } from './models/SystemSetting';
 import { UserRole } from '@newswork/shared';
+import { ENV } from './config/env';
 
 export async function seedDatabase(cleanAll = false) {
-  console.log('[Seed] Initializing clean production baseline in Real MongoDB...');
+  if (cleanAll) {
+    const isLocalMongoUri = /^mongodb:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?(?:\/|$)/i.test(ENV.MONGODB_URI);
+    if (ENV.NODE_ENV === 'production' || !isLocalMongoUri) {
+      throw new Error('Refusing destructive seed: cleanAll is allowed only for local MongoDB outside production.');
+    }
+  }
+
+  console.log('[Seed] Initializing database baseline...');
   await connectDB();
 
   if (cleanAll) {
