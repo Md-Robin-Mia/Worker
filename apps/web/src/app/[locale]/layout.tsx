@@ -23,6 +23,10 @@ const notoSansBengali = Noto_Sans_Bengali({
 export const metadata: Metadata = {
   title: 'NewsWork Manager - Employee Work Management Platform',
   description: 'Production-ready employee work management platform for news publishing and video submissions',
+  icons: {
+    icon: '/favicon.png',
+    apple: '/favicon.png',
+  },
 };
 
 export default async function LocaleLayout({
