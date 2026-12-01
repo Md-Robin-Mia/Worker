@@ -12,11 +12,11 @@ const sizes = {
   lg: 'h-20 w-[300px]',
 };
 
-export function BrandLogo({ size = 'md' }: BrandLogoProps) {
+export function BrandLogo({ showName = false, size = 'md', inverse = false }: BrandLogoProps) {
   return (
     <div className={`flex items-center ${sizes[size]} shrink-0`} aria-label="NewsWork Manager">
       <img
-        src="/newswork-growth-logo.png"
+        src="/newswork-modern-logo.svg"
         alt="NewsWork Manager"
         className="h-full w-full object-contain"
       />

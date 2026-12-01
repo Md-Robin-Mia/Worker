@@ -78,6 +78,14 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
       <div className="flex items-center justify-between px-5 py-6">
         <div className="flex items-center gap-3">
           <BrandLogo size="sm" />
+          <div>
+            <h1 className="text-xl font-extrabold leading-none tracking-[-0.055em] text-white">
+              News<span className="font-medium">Work</span><span className="ml-0.5 inline-block text-[#A8B5FF]">.</span>
+            </h1>
+            <p className="text-[9px] text-slate-500 font-bold tracking-[0.2em] uppercase">
+              Operations
+            </p>
+          </div>
         </div>
         <button
           type="button"
