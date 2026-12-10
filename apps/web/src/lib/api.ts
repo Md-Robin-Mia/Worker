@@ -31,16 +31,28 @@ export async function apiRequest<T = any>(
       credentials: 'include',
     });
 
+    const rawText = await res.text();
+    try {
+      const data = JSON.parse(rawText);
+      if (data && typeof data === 'object') {
+        return data;
+      }
+    } catch {
+      // Response body was not valid JSON
+    }
+
     const contentType = res.headers.get('content-type') || '';
-    if (!contentType.includes('application/json')) {
+    if (res.ok && contentType.includes('text/html')) {
       return {
         success: false,
-        message: `Request failed with status ${res.status}`,
+        message: 'Server returned HTML instead of API JSON. Please reload the page and try again.',
       };
     }
 
-    const data = await res.json();
-    return data;
+    return {
+      success: false,
+      message: `Request failed with status ${res.status}`,
+    };
   } catch (error: any) {
     return {
       success: false,

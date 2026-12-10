@@ -151,6 +151,19 @@ async function persistTargetOnce(
   return promise;
 }
 
+function isLegacyMishuPreset(
+  name: string | undefined,
+  newsTarget: number,
+  videoTarget: number,
+): boolean {
+  if (!name) return false;
+  const normalized = name.trim().toLowerCase().replace(/\s+/g, ' ');
+  const isMishu =
+    normalized.includes('mishu nusrat') ||
+    (normalized.includes('mishu') && normalized.includes('nusrat'));
+  return isMishu && newsTarget === 102 && videoTarget === 130;
+}
+
 async function persistMissingDefaultTargets(
   backendOrigin: string,
   authHeaders: Record<string, string>,
@@ -163,7 +176,9 @@ async function persistMissingDefaultTargets(
     .map((w) => {
       const preset = getDefaultTargetForWorkerName(w.name);
       if (!w.workerId || !preset) return null;
-      if (w.newsTarget > 0 || w.videoTarget > 0) return null;
+      const isUnset = w.newsTarget === 0 && w.videoTarget === 0;
+      const isLegacy = isLegacyMishuPreset(w.name, w.newsTarget, w.videoTarget);
+      if (!isUnset && !isLegacy) return null;
       if (persistedDefaultTargets.has(`${date}:${w.workerId}`)) return null;
       return {
         workerId: w.workerId,
@@ -198,18 +213,21 @@ function patchDashboardPayloadInPlace(
   if (!payload?.success || !payload?.data) return false;
   const data = payload.data;
   const todayDhaka = formatDateInBangladesh();
-  let addedTargetTotal = 0;
+  let targetDeltaTotal = 0;
 
   if (Array.isArray(data.dailyWorkersProgress)) {
     data.dailyWorkersProgress.forEach((w: any) => {
       const currentNewsTarget = Number(w.todayNewsTarget) || 0;
       const currentVideoTarget = Number(w.todayVideoTarget) || 0;
-      if (currentNewsTarget > 0 || currentVideoTarget > 0) return;
+      const isUnset = currentNewsTarget === 0 && currentVideoTarget === 0;
+      const isLegacy = isLegacyMishuPreset(w.name, currentNewsTarget, currentVideoTarget);
+      if (!isUnset && !isLegacy) return;
       if (w.workerId && persistedDefaultTargets.has(`${todayDhaka}:${w.workerId}`)) return;
 
       const preset = getDefaultTargetForWorkerName(w.name);
       if (!preset) return;
 
+      const previousTotal = currentNewsTarget + currentVideoTarget;
       w.todayNewsTarget = preset.newsTarget;
       w.todayVideoTarget = preset.videoTarget;
       const totalTarget = preset.newsTarget + preset.videoTarget;
@@ -217,10 +235,10 @@ function patchDashboardPayloadInPlace(
       w.targetCompletionPercentage =
         totalTarget > 0 ? Math.min(100, Math.round((totalDone / totalTarget) * 100)) : 100;
       w.status = totalDone >= totalTarget && totalTarget > 0 ? 'TARGET_MET' : 'IN_PROGRESS';
-      addedTargetTotal += totalTarget;
+      targetDeltaTotal += totalTarget - previousTotal;
     });
 
-    if (addedTargetTotal > 0) {
+    if (targetDeltaTotal !== 0) {
       let sumTargets = 0;
       let sumDone = 0;
       data.dailyWorkersProgress.forEach((w: any) => {
@@ -230,13 +248,19 @@ function patchDashboardPayloadInPlace(
       data.targetCompletionRate =
         sumTargets > 0 ? Math.min(100, Math.round((sumDone / sumTargets) * 100)) : 0;
     }
-  } else if (
-    workerUser &&
-    (Number(data.todayNewsTarget) || 0) === 0 &&
-    (Number(data.todayVideoTarget) || 0) === 0
-  ) {
+  } else if (workerUser) {
+    const currentNewsTarget = Number(data.todayNewsTarget) || 0;
+    const currentVideoTarget = Number(data.todayVideoTarget) || 0;
+    const isUnset = currentNewsTarget === 0 && currentVideoTarget === 0;
+    const isLegacy = isLegacyMishuPreset(workerUser.name, currentNewsTarget, currentVideoTarget);
     const preset = getDefaultTargetForWorkerName(workerUser.name);
-    if (preset && !(workerUser.id && persistedDefaultTargets.has(`${todayDhaka}:${workerUser.id}`))) {
+
+    if (
+      (isUnset || isLegacy) &&
+      preset &&
+      !(workerUser.id && persistedDefaultTargets.has(`${todayDhaka}:${workerUser.id}`))
+    ) {
+      const previousTotal = currentNewsTarget + currentVideoTarget;
       const newsCount = Number(data.todayNewsCount) || 0;
       const videoCount = Number(data.todayVideoCount) || 0;
       data.todayNewsTarget = preset.newsTarget;
@@ -250,21 +274,21 @@ function patchDashboardPayloadInPlace(
       const totalTarget = preset.newsTarget + preset.videoTarget;
       data.targetCompletionRate =
         totalTarget > 0 ? Math.min(100, Math.round(((newsCount + videoCount) / totalTarget) * 100)) : 0;
-      addedTargetTotal += totalTarget;
+      targetDeltaTotal += totalTarget - previousTotal;
     }
   }
 
-  if (addedTargetTotal > 0 && data.overviewAnalytics) {
+  if (targetDeltaTotal !== 0 && data.overviewAnalytics) {
     (['daily', 'weekly', 'monthly', 'yearly'] as const).forEach((key) => {
       const arr = data.overviewAnalytics?.[key];
       if (Array.isArray(arr) && arr.length > 0) {
         const last = arr[arr.length - 1];
-        last.target = (Number(last.target) || 0) + addedTargetTotal;
+        last.target = Math.max(0, (Number(last.target) || 0) + targetDeltaTotal);
       }
     });
   }
 
-  return addedTargetTotal > 0;
+  return targetDeltaTotal !== 0;
 }
 
 function patchDailyReportPayloadInPlace(payload: any): boolean {
@@ -276,7 +300,9 @@ function patchDailyReportPayloadInPlace(payload: any): boolean {
   payload.data.workers.forEach((w: any) => {
     const currentNewsTarget = Number(w.newsTarget) || 0;
     const currentVideoTarget = Number(w.videoTarget) || 0;
-    if (currentNewsTarget > 0 || currentVideoTarget > 0) return;
+    const isUnset = currentNewsTarget === 0 && currentVideoTarget === 0;
+    const isLegacy = isLegacyMishuPreset(w.name, currentNewsTarget, currentVideoTarget);
+    if (!isUnset && !isLegacy) return;
     if (w.workerId && persistedDefaultTargets.has(`${todayDhaka}:${w.workerId}`)) return;
 
     const preset = getDefaultTargetForWorkerName(w.name);
@@ -462,12 +488,23 @@ async function handleProxy(req: NextRequest) {
   const pageSignalsPromise =
     isMetadataRoute && metadataUrlParam ? fetchPageSignals(metadataUrlParam) : null;
 
-  let upstreamRes = await fetch(targetUrl, {
-    method: req.method,
-    headers,
-    body,
-    redirect: 'manual',
-  });
+  let upstreamRes: Response;
+  try {
+    upstreamRes = await fetch(targetUrl, {
+      method: req.method,
+      headers,
+      body,
+      redirect: 'manual',
+    });
+  } catch (err: any) {
+    return Response.json(
+      {
+        success: false,
+        message: err?.message || 'Could not reach backend API server',
+      },
+      { status: 502 },
+    );
+  }
 
   const isDashboardStatsRoute =
     req.method === 'GET' &&
@@ -555,9 +592,11 @@ async function handleProxy(req: NextRequest) {
         } else {
           // Worker dashboard response
           let workerUser: { id?: string; name?: string } | null = null;
+          const workerNewsTarget = Number(payload.data.todayNewsTarget) || 0;
+          const workerVideoTarget = Number(payload.data.todayVideoTarget) || 0;
           if (
-            (Number(payload.data.todayNewsTarget) || 0) === 0 &&
-            (Number(payload.data.todayVideoTarget) || 0) === 0 &&
+            ((workerNewsTarget === 0 && workerVideoTarget === 0) ||
+              (workerNewsTarget === 102 && workerVideoTarget === 130)) &&
             Object.keys(authHeaders).length > 0
           ) {
             const meRes = await fetch(`${backendOrigin}/api/auth/me`, {

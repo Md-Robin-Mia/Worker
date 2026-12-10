@@ -38,7 +38,7 @@ export const DEFAULT_WORKER_TARGETS: readonly DefaultWorkerTargetPreset[] = [
   { key: 'sarjia jahan sarah', displayName: 'Sarjia Jahan Sarah', newsTarget: 85, videoTarget: 12 },
   { key: 'nasim', displayName: 'Nasim', newsTarget: 102, videoTarget: 30 },
   { key: 'moon', displayName: 'Moon', newsTarget: 68, videoTarget: 30 },
-  { key: 'mishu nusrat', displayName: 'Mishu Nusrat', newsTarget: 102, videoTarget: 130 },
+  { key: 'mishu nusrat', displayName: 'Mishu Nusrat', newsTarget: 102, videoTarget: 30 },
 ] as const;
 
 export function getDefaultTargetForWorkerName(
@@ -59,7 +59,7 @@ export function getDefaultTargetForWorkerName(
     normalized.includes('mishu nusrat') ||
     (normalized.includes('mishu') && normalized.includes('nusrat'))
   ) {
-    return { newsTarget: 102, videoTarget: 130 };
+    return { newsTarget: 102, videoTarget: 30 };
   }
   if (normalized === 'nasim' || /\bnasim\b/.test(normalized) || /\bnaseem\b/.test(normalized)) {
     return { newsTarget: 102, videoTarget: 30 };
