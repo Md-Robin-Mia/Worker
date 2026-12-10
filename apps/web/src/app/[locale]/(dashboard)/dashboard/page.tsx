@@ -24,6 +24,8 @@ import {
   AlertCircle,
   Sparkles,
   RefreshCw,
+  Crown,
+  Medal,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -1597,11 +1599,15 @@ export default function DashboardPage() {
 
               <section
                 aria-labelledby="worker-leaderboard-heading"
-                className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_10px_-4px_rgba(20,33,61,0.06)]"
+                className="relative overflow-hidden rounded-[24px] border border-slate-200/80 bg-white p-5 shadow-[0_14px_38px_-24px_rgba(20,33,61,0.22)]"
               >
-                <div className="mb-3 flex items-center justify-between gap-2">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-12 h-64 bg-[radial-gradient(circle_at_50%_24%,rgba(78,107,255,0.11),transparent_62%)]"
+                />
+                <div className="relative mb-3 flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-200 bg-amber-50 text-amber-600">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-200/80 bg-gradient-to-br from-amber-50 to-amber-100/70 text-amber-600 shadow-sm">
                       <Trophy className="h-4 w-4" />
                     </span>
                     <div className="min-w-0">
@@ -1618,7 +1624,7 @@ export default function DashboardPage() {
                   </div>
                   <Link
                     href="/performance"
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold text-[#4E6BFF] transition hover:bg-indigo-50"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-indigo-100 bg-indigo-50/70 px-2.5 py-1 text-[11px] font-bold text-[#4E6BFF] transition hover:bg-indigo-100/70"
                   >
                     View all
                     <ArrowRight className="h-3 w-3" />
@@ -1626,22 +1632,23 @@ export default function DashboardPage() {
                 </div>
 
                 {loading ? (
-                  <div className="grid grid-cols-2 place-items-center gap-3" aria-label="Loading leaderboard">
+                  <div className="relative grid grid-cols-2 place-items-center gap-4 pt-4 pb-2" aria-label="Loading leaderboard">
                     {[0, 1, 2].map((item) => (
                       <div
                         key={item}
                         className={`aspect-square animate-pulse rounded-full bg-slate-100 ${
                           item === 0
-                            ? "col-span-2 w-[152px] sm:w-[168px]"
-                            : "w-full max-w-[144px] sm:max-w-[156px]"
+                            ? "col-span-2 w-[158px] sm:w-[174px]"
+                            : "w-full max-w-[144px] sm:max-w-[158px]"
                         }`}
                       />
                     ))}
                   </div>
                 ) : topPerformers.length > 0 ? (
-                  <ol className="grid grid-cols-2 place-items-center gap-3 py-1">
+                  <ol className="relative grid grid-cols-2 place-items-center gap-x-3 gap-y-5 pt-4 pb-2">
                     {topPerformers.slice(0, 3).map((performer: any) => {
                       const isLeader = performer.rank === 1;
+                      const isSecond = performer.rank === 2;
                       const isSecondPlaceOnly =
                         topPerformers.length === 2 && performer.rank === 2;
                       const initials = performer.name
@@ -1655,26 +1662,51 @@ export default function DashboardPage() {
                       return (
                         <li
                           key={performer.workerId}
-                          className={`relative flex aspect-square flex-col items-center justify-center rounded-full border px-3.5 py-2.5 text-center transition duration-200 hover:-translate-y-0.5 ${
+                          className={`group relative flex aspect-square flex-col items-center justify-center rounded-full border px-3.5 py-3 text-center transition-all duration-300 hover:-translate-y-1 ${
                             isLeader
-                              ? "col-span-2 w-[154px] sm:w-[170px] border-[#1E3158] bg-gradient-to-br from-[#14213D] to-[#26418A] text-white shadow-[0_14px_30px_-14px_rgba(20,33,61,0.75)] ring-2 ring-amber-300/25"
+                              ? "col-span-2 w-[160px] sm:w-[178px] border-amber-300/60 bg-gradient-to-br from-[#0F172A] via-[#1B2B5E] to-[#3B55E6] text-white shadow-[0_20px_42px_-16px_rgba(30,58,138,0.72),inset_0_1px_1px_rgba(255,255,255,0.35)] ring-4 ring-amber-400/20"
                               : isSecondPlaceOnly
-                                ? "col-span-2 w-[144px] sm:w-[156px] border-slate-200 bg-slate-50/80 text-slate-800 shadow-sm hover:shadow-md"
-                                : "w-full max-w-[144px] sm:max-w-[156px] border-slate-200 bg-slate-50/80 text-slate-800 shadow-sm hover:shadow-md"
+                                ? "col-span-2 w-[146px] sm:w-[160px] border-indigo-200/90 bg-gradient-to-br from-white via-[#F4F7FF] to-[#E0E7FF] text-slate-900 shadow-[0_14px_30px_-16px_rgba(78,107,255,0.35),inset_0_1px_1px_rgba(255,255,255,0.9)] ring-4 ring-[#4E6BFF]/10"
+                                : isSecond
+                                  ? "w-full max-w-[146px] sm:max-w-[160px] border-indigo-200/90 bg-gradient-to-br from-white via-[#F4F7FF] to-[#E0E7FF] text-slate-900 shadow-[0_14px_30px_-16px_rgba(78,107,255,0.35),inset_0_1px_1px_rgba(255,255,255,0.9)] ring-4 ring-[#4E6BFF]/10"
+                                  : "w-full max-w-[146px] sm:max-w-[160px] border-violet-200/90 bg-gradient-to-br from-white via-[#F8F5FF] to-[#EDE9FE] text-slate-900 shadow-[0_14px_30px_-16px_rgba(124,58,237,0.3),inset_0_1px_1px_rgba(255,255,255,0.9)] ring-4 ring-violet-500/10"
                           }`}
                         >
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 overflow-hidden rounded-full"
+                          >
+                            <div
+                              className={`absolute -top-6 left-1/2 h-16 w-24 -translate-x-1/2 rounded-full blur-xl ${
+                                isLeader ? "bg-amber-300/20" : isSecond ? "bg-[#4E6BFF]/15" : "bg-violet-400/15"
+                              }`}
+                            />
+                          </div>
+
                           <span
-                            className={`text-[10px] font-extrabold leading-none tabular-nums ${
-                              isLeader ? "text-amber-300" : "text-slate-400"
+                            className={`absolute -top-2.5 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold tracking-wide tabular-nums shadow-md ${
+                              isLeader
+                                ? "bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-300 text-slate-950 ring-2 ring-white"
+                                : isSecond
+                                  ? "bg-gradient-to-r from-[#4E6BFF] to-[#3B55E6] text-white ring-2 ring-white"
+                                  : "bg-gradient-to-r from-violet-600 to-purple-600 text-white ring-2 ring-white"
                             }`}
                           >
+                            {isLeader ? (
+                              <Crown className="h-2.5 w-2.5 shrink-0" />
+                            ) : (
+                              <Medal className="h-2.5 w-2.5 shrink-0" />
+                            )}
                             #{performer.rank}
                           </span>
+
                           <span
-                            className={`mt-1.5 flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full text-[10px] font-extrabold sm:h-9 sm:w-9 ${
+                            className={`relative mt-1.5 flex shrink-0 items-center justify-center overflow-hidden rounded-full text-[11px] font-extrabold shadow-sm ${
                               isLeader
-                                ? "bg-white/15 text-white ring-1 ring-white/25"
-                                : "border border-indigo-100 bg-indigo-50 text-[#4E6BFF]"
+                                ? "h-10 w-10 sm:h-11 sm:w-11 bg-white/15 text-white ring-2 ring-amber-300/75"
+                                : isSecond
+                                  ? "h-9 w-9 sm:h-10 sm:w-10 bg-white text-[#4E6BFF] ring-2 ring-[#4E6BFF]/30"
+                                  : "h-9 w-9 sm:h-10 sm:w-10 bg-white text-violet-600 ring-2 ring-violet-400/35"
                             }`}
                           >
                             {performer.avatarUrl ? (
@@ -1688,23 +1720,39 @@ export default function DashboardPage() {
                               initials
                             )}
                           </span>
+
                           <p
-                            className={`mt-1.5 w-full max-w-[104px] truncate text-[11px] font-extrabold leading-tight sm:max-w-[118px] sm:text-xs ${
+                            className={`relative mt-1.5 w-full max-w-[108px] truncate text-[11px] font-extrabold leading-tight sm:max-w-[122px] sm:text-xs ${
                               isLeader ? "text-white" : "text-slate-900"
                             }`}
                           >
                             {performer.name}
                           </p>
+
                           <p
-                            className={`mt-0.5 text-[11px] font-bold leading-tight tabular-nums ${
-                              isLeader ? "text-blue-200" : "text-[#4E6BFF]"
+                            className={`relative mt-0.5 flex items-baseline justify-center gap-1 leading-none tabular-nums ${
+                              isLeader
+                                ? "text-amber-200"
+                                : isSecond
+                                  ? "text-[#3B55E6]"
+                                  : "text-violet-700"
                             }`}
                           >
-                            {performer.totalWorks} works
+                            <span className="text-sm font-black sm:text-base">
+                              {performer.totalWorks}
+                            </span>
+                            <span className="text-[10px] font-bold opacity-85">
+                              works
+                            </span>
                           </p>
+
                           <p
-                            className={`mt-0.5 whitespace-nowrap text-[9px] leading-tight tabular-nums sm:text-[10px] ${
-                              isLeader ? "text-white/75" : "text-slate-500"
+                            className={`relative mt-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[9px] font-semibold leading-tight tabular-nums sm:text-[9.5px] ${
+                              isLeader
+                                ? "bg-white/10 text-blue-100/90 backdrop-blur-sm"
+                                : isSecond
+                                  ? "bg-white/80 text-slate-600"
+                                  : "bg-white/80 text-slate-600"
                             }`}
                           >
                             {performer.newsCount} news · {performer.videoCount} videos
@@ -1714,7 +1762,7 @@ export default function DashboardPage() {
                     })}
                   </ol>
                 ) : (
-                  <p className="rounded-xl bg-slate-50 px-3 py-4 text-center text-xs leading-5 text-slate-500">
+                  <p className="relative rounded-xl bg-slate-50 px-3 py-4 text-center text-xs leading-5 text-slate-500">
                     Team rankings will appear after submissions are recorded.
                   </p>
                 )}
