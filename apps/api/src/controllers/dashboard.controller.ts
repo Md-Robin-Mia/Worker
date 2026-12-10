@@ -12,6 +12,7 @@ import {
   getDhakaDayRangeUtc,
   getWorkerTargetProgress,
   getDailyWorkersProgress,
+  ensureDefaultDailyTargetsForDate,
 } from '../services/target.service';
 import { SubmissionStatus, UserRole } from '@newswork/shared';
 import mongoose from 'mongoose';
@@ -59,6 +60,7 @@ async function buildOverviewAnalytics(
   workerIds?: mongoose.Types.ObjectId[]
 ): Promise<OverviewAnalytics> {
   const todayDhaka = getDhakaDateString();
+  await ensureDefaultDailyTargetsForDate(todayDhaka);
   const [curYear, curMonth] = todayDhaka.split('-').map(Number);
   const activeStatuses = [SubmissionStatus.AUTO_APPROVED, SubmissionStatus.FLAGGED];
 

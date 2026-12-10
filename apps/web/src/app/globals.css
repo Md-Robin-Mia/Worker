@@ -4,17 +4,17 @@
 
 @layer base {
   :root {
-    --background: #F4F7FF;
-    --foreground: #111827;
-    --navy-blue: #172554;
+    --background: #F6F8FC;
+    --foreground: #0F172A;
+    --navy-blue: #14213D;
     --primary-blue: #4E6BFF;
-    --primary-hover: #3F5FE0;
+    --primary-hover: #3B55E6;
     --primary-light: #EEF2FF;
-    --accent-pink: #F43F5E;
-    --accent-purple: #8B5CF6;
+    --accent-pink: #E11D48;
+    --accent-purple: #7C3AED;
     --success-green: #10B981;
     --warning-orange: #F59E0B;
-    --danger-red: #F43F5E;
+    --danger-red: #E11D48;
   }
 
   html {
@@ -26,13 +26,8 @@
     min-height: 100vh;
     background-color: var(--background);
     background-image:
-      radial-gradient(38rem 30rem at 8% 12%, rgba(78, 107, 255, 0.1), transparent 72%),
-      radial-gradient(34rem 28rem at 92% 78%, rgba(124, 92, 246, 0.08), transparent 72%),
-      linear-gradient(125deg, #F8FAFF 0%, #EEF3FF 36%, #F5F3FF 68%, #EFF6FF 100%);
-    background-size: 160% 160%, 160% 160%, 280% 280%;
-    background-position: 0% 0%, 100% 100%, 0% 50%;
-    background-attachment: fixed, fixed, fixed;
-    animation: ambient-background-drift 28s ease-in-out infinite alternate;
+      radial-gradient(42rem 28rem at 10% -6%, rgba(78, 107, 255, 0.06), transparent 70%),
+      radial-gradient(36rem 26rem at 92% 4%, rgba(20, 33, 61, 0.04), transparent 70%);
     color: var(--foreground);
     font-family: var(--font-manrope), var(--font-noto-sans-bengali), 'Segoe UI', sans-serif;
     -webkit-font-smoothing: antialiased;
@@ -47,21 +42,6 @@
   h6 {
     font-family: var(--font-manrope), var(--font-noto-sans-bengali), 'Segoe UI', sans-serif;
     letter-spacing: -0.02em;
-  }
-}
-
-@keyframes ambient-background-drift {
-  0% {
-    background-position: 0% 0%, 100% 100%, 0% 50%;
-  }
-  100% {
-    background-position: 12% 18%, 88% 82%, 100% 50%;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  body {
-    animation: none;
   }
 }
 

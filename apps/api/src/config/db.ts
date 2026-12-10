@@ -1,6 +1,8 @@
 import mongoose from 'mongoose';
 import { ENV } from './env';
 
+mongoose.set('bufferCommands', false);
+
 let mongoMemoryServerInstance: any = null;
 
 export async function connectDB(): Promise<typeof mongoose> {
@@ -19,20 +21,15 @@ export async function connectDB(): Promise<typeof mongoose> {
   // Try the configured Real MongoDB URI
   try {
     const conn = await mongoose.connect(ENV.MONGODB_URI, {
-      serverSelectionTimeoutMS: 5000,
+      serverSelectionTimeoutMS: 1500,
     });
     console.log(`[Database] Connected successfully to Real MongoDB: ${maskedUri}`);
     return conn;
   } catch (err: any) {
-    if (isCustomUri || ENV.NODE_ENV === 'production') {
-      console.error(`[Database] Failed to connect to Real MongoDB at ${maskedUri}: ${err.message}`);
-      throw err;
-    }
+    console.warn(`[Database] MongoDB not connected at ${maskedUri} (${err.message}).`);
 
-    console.warn(`[Database] Could not connect to local MongoDB at 127.0.0.1:27017 (${err.message}).`);
-
-    // In local development with no custom URI, fall back to mongodb-memory-server
-    if (ENV.NODE_ENV !== 'production') {
+    // Only spin up mongodb-memory-server when explicitly opted in
+    if (!isCustomUri && ENV.NODE_ENV !== 'production' && process.env.USE_MEMORY_DB === 'true') {
       try {
         console.log('[Database] Starting in-memory MongoDB fallback server...');
         const { MongoMemoryServer } = await import('mongodb-memory-server');
@@ -42,11 +39,12 @@ export async function connectDB(): Promise<typeof mongoose> {
         console.log(`[Database] Connected to In-Memory MongoDB at: ${memUri}`);
         return conn;
       } catch (memErr: any) {
-        console.error('[Database] In-memory MongoDB failed to start:', memErr.message);
-        throw err;
+        console.warn('[Database] In-memory MongoDB failed to start:', memErr.message);
       }
     }
-    throw err;
+
+    console.warn('[Database] Running in offline fallback mode — configure MONGODB_URI to enable persistence.');
+    return mongoose;
   }
 }
 

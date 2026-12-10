@@ -4,11 +4,7 @@ export function getApiBaseUrl(): string {
     const normalized = configuredUrl.replace(/\/+$/, '');
     return normalized.endsWith('/api') ? normalized : `${normalized}/api`;
   }
-  if (typeof window !== 'undefined') {
-    const hostname = window.location.hostname || 'localhost';
-    return `http://${hostname}:5000/api`;
-  }
-  return 'http://localhost:5000/api';
+  return '/api';
 }
 
 export async function apiRequest<T = any>(

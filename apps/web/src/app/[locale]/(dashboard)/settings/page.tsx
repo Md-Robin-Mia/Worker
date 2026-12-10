@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { useRouter } from '@/i18n/routing';
 import { useAuth } from '@/lib/auth-context';
 import { apiRequest } from '@/lib/api';
-import { Settings, Clock, Globe, Shield, Save, CheckCircle, AlertCircle } from 'lucide-react';
+import { Settings, Clock, Shield, Save, CheckCircle2, AlertCircle, X } from 'lucide-react';
 import PageHero from '@/components/layout/PageHero';
 
 export default function SettingsPage() {
@@ -20,13 +20,15 @@ export default function SettingsPage() {
 
   useEffect(() => {
     if (user && user.role === 'WORKER') {
-      router.push('/dashboard');
+      router.replace('/dashboard');
     }
   }, [user, router]);
 
   useEffect(() => {
+    let active = true;
     apiRequest('/settings')
       .then((res) => {
+        if (!active) return;
         if (res.success && res.data) {
           if (res.data.defaultNewsTarget !== undefined) setDefaultNewsTarget(res.data.defaultNewsTarget);
           if (res.data.defaultVideoTarget !== undefined) setDefaultVideoTarget(res.data.defaultVideoTarget);
@@ -35,7 +37,12 @@ export default function SettingsPage() {
         }
       })
       .catch((err) => console.error(err))
-      .finally(() => setIsLoading(false));
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleSave = async (e: React.FormEvent) => {
@@ -57,7 +64,7 @@ export default function SettingsPage() {
       if (res.success) {
         setFeedback({
           type: 'success',
-          message: 'System settings saved and applied to database successfully!',
+          message: 'System settings saved and applied successfully!',
         });
       } else {
         setFeedback({
@@ -86,105 +93,140 @@ export default function SettingsPage() {
 
       {feedback && (
         <div
-          className={`flex items-center justify-between rounded-2xl border p-4 text-xs font-semibold shadow-sm ${
+          className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-xs font-semibold ${
             feedback.type === 'success'
-              ? 'border-emerald-200 bg-gradient-to-r from-emerald-50 to-teal-50 text-emerald-800'
-              : 'border-rose-200 bg-gradient-to-r from-rose-50 to-red-50 text-rose-800'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              : 'border-rose-200 bg-rose-50 text-rose-800'
           }`}
         >
           <div className="flex items-center gap-2">
-            {feedback.type === 'success' ? <CheckCircle className="w-4 h-4 text-emerald-600" /> : <AlertCircle className="w-4 h-4 text-red-600" />}
+            {feedback.type === 'success' ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            ) : (
+              <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
+            )}
             <span>{feedback.message}</span>
           </div>
-          <button onClick={() => setFeedback(null)} className="p-1 hover:opacity-70">✕</button>
+          <button
+            type="button"
+            aria-label="Dismiss notification"
+            onClick={() => setFeedback(null)}
+            className="rounded-lg p-1 hover:bg-black/5"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
       )}
 
-      <form onSubmit={handleSave} className="space-y-5 rounded-[26px] border border-white bg-white p-5 shadow-[0_16px_45px_-30px_rgba(30,41,59,0.35)] ring-1 ring-slate-200/70 sm:p-7">
-        <div className="rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50/80 to-blue-50/60 p-4 sm:p-5">
-          <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2 mb-4">
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-[#134E4A] to-[#14B8A6] text-white shadow-sm">
-              <Clock className="h-4 w-4" />
-            </span>
-            <span>Timezone & Daily Target Boundaries</span>
-          </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">System Timezone</label>
-              <input
-                type="text"
-                disabled
-                value={timezone}
-                className="w-full cursor-not-allowed rounded-xl border border-indigo-100 bg-white/80 px-3 py-2.5 text-xs font-mono text-indigo-900"
-              />
-              <p className="text-[11px] text-slate-400 mt-1">Configured strictly to UTC+6 (Asia/Dhaka) for daily target cycles.</p>
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Instant Approval Mode</label>
-              <div className="flex items-center gap-2 mt-2">
-                <input
-                  type="checkbox"
-                  id="autoApprove"
-                  checked={autoApproval}
-                  onChange={(e) => setAutoApproval(e.target.checked)}
-                  className="h-4 w-4 cursor-pointer rounded accent-[#14B8A6] focus:ring-0"
-                />
-                <label htmlFor="autoApprove" className="text-xs font-semibold text-slate-700 cursor-pointer">
-                  Automatic Instant Approval on Valid Submissions
+      {isLoading ? (
+        <div className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-6">
+          <div className="h-32 animate-pulse rounded-xl bg-slate-100" />
+          <div className="h-32 animate-pulse rounded-xl bg-slate-100" />
+        </div>
+      ) : (
+        <form
+          onSubmit={handleSave}
+          className="space-y-5 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_10px_-4px_rgba(20,33,61,0.06)] sm:p-7"
+        >
+          <div className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 sm:p-5">
+            <h2 className="mb-4 flex items-center gap-2.5 text-sm font-bold text-slate-900">
+              <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-indigo-100 bg-indigo-50 text-[#4E6BFF]">
+                <Clock className="h-4 w-4" />
+              </span>
+              <span>Timezone &amp; Daily Target Boundaries</span>
+            </h2>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  System Timezone
                 </label>
+                <input
+                  type="text"
+                  disabled
+                  value={timezone}
+                  className="w-full cursor-not-allowed rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5 font-mono text-xs text-slate-700"
+                />
+                <p className="mt-1.5 text-[11px] text-slate-400">
+                  Configured strictly to UTC+6 (Asia/Dhaka) for daily target cycles.
+                </p>
               </div>
-              <p className="text-[11px] text-slate-400 mt-1">
-                Submissions immediately count towards targets without waiting in a manual review queue.
-              </p>
+              <div>
+                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  Instant Approval Mode
+                </label>
+                <label
+                  htmlFor="autoApprove"
+                  className="mt-2 flex cursor-pointer items-center gap-2.5 text-xs font-semibold text-slate-800"
+                >
+                  <input
+                    type="checkbox"
+                    id="autoApprove"
+                    checked={autoApproval}
+                    onChange={(e) => setAutoApproval(e.target.checked)}
+                    className="h-4 w-4 cursor-pointer rounded accent-[#4E6BFF]"
+                  />
+                  <span>Automatic Instant Approval on Valid Submissions</span>
+                </label>
+                <p className="mt-1.5 text-[11px] text-slate-400">
+                  Submissions immediately count towards targets without waiting in a manual review queue.
+                </p>
+              </div>
             </div>
           </div>
-        </div>
 
-        <div className="rounded-2xl border border-emerald-100 bg-gradient-to-br from-emerald-50/80 to-teal-50/50 p-4 sm:p-5">
-          <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2 mb-4">
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-500 text-white shadow-sm">
-              <Shield className="h-4 w-4" />
-            </span>
-            <span>Default Target Presets</span>
-          </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Default Daily News Target</label>
-              <input
-                type="number"
-                min="0"
-                value={defaultNewsTarget}
-                onChange={(e) => setDefaultNewsTarget(Number(e.target.value))}
-                className="w-full rounded-xl border border-emerald-200 bg-white px-3 py-2.5 text-xs text-slate-800 outline-none transition focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100"
-              />
-              <p className="text-[11px] text-slate-400 mt-1">Default number of articles assigned to newly created workers.</p>
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Default Daily Video Target</label>
-              <input
-                type="number"
-                min="0"
-                value={defaultVideoTarget}
-                onChange={(e) => setDefaultVideoTarget(Number(e.target.value))}
-                className="w-full rounded-xl border border-teal-200 bg-white px-3 py-2.5 text-xs text-slate-800 outline-none transition focus:border-teal-500 focus:ring-4 focus:ring-teal-100"
-              />
-              <p className="text-[11px] text-slate-400 mt-1">Default number of video uploads assigned to newly created workers.</p>
+          <div className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 sm:p-5">
+            <h2 className="mb-4 flex items-center gap-2.5 text-sm font-bold text-slate-900">
+              <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-emerald-100 bg-emerald-50 text-emerald-600">
+                <Shield className="h-4 w-4" />
+              </span>
+              <span>Default Target Presets</span>
+            </h2>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  Default Daily News Target
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={defaultNewsTarget}
+                  onChange={(e) => setDefaultNewsTarget(Number(e.target.value))}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold tabular-nums text-slate-900 outline-none transition focus:border-[#4E6BFF] focus:ring-2 focus:ring-[#4E6BFF]/20"
+                />
+                <p className="mt-1.5 text-[11px] text-slate-400">
+                  Default number of articles assigned to newly created workers.
+                </p>
+              </div>
+              <div>
+                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  Default Daily Video Target
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={defaultVideoTarget}
+                  onChange={(e) => setDefaultVideoTarget(Number(e.target.value))}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold tabular-nums text-slate-900 outline-none transition focus:border-[#4E6BFF] focus:ring-2 focus:ring-[#4E6BFF]/20"
+                />
+                <p className="mt-1.5 text-[11px] text-slate-400">
+                  Default number of video uploads assigned to newly created workers.
+                </p>
+              </div>
             </div>
           </div>
-        </div>
 
-        <div className="flex justify-end border-t border-slate-100 pt-4">
-          <button
-            type="submit"
-            disabled={isSaving}
-            className="flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-r from-[#134E4A] to-[#14B8A6] px-5 py-2.5 text-xs font-bold text-white shadow-lg shadow-indigo-500/20 transition-all hover:brightness-110 active:scale-[0.98] disabled:opacity-50"
-          >
-            <Save className="w-4 h-4" />
-            <span>{isSaving ? 'Saving...' : 'Save Configuration'}</span>
-          </button>
-        </div>
-      </form>
+          <div className="flex justify-end border-t border-slate-100 pt-4">
+            <button
+              type="submit"
+              disabled={isSaving}
+              className="flex cursor-pointer items-center gap-2 rounded-xl bg-[#4E6BFF] px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#3B55E6] disabled:opacity-50"
+            >
+              <Save className="h-4 w-4" />
+              <span>{isSaving ? 'Saving...' : 'Save Configuration'}</span>
+            </button>
+          </div>
+        </form>
+      )}
     </div>
   );
 }
-

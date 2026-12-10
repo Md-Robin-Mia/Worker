@@ -2,36 +2,67 @@
 
 import React, { useState, useEffect } from 'react';
 import { apiRequest, getApiBaseUrl } from '@/lib/api';
-import { BarChart3, Download, Printer, Filter, Calendar, Newspaper, Facebook } from 'lucide-react';
+import {
+  BarChart3,
+  Download,
+  Printer,
+  Newspaper,
+  Facebook,
+  FileCheck2,
+  Ban,
+  AlertCircle,
+  X,
+} from 'lucide-react';
 import PageHero from '@/components/layout/PageHero';
 
 export default function ReportsPage() {
   const [reportData, setReportData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [isExporting, setIsExporting] = useState(false);
 
   useEffect(() => {
-    apiRequest('/reports').then((res) => {
-      if (res.success && res.data) setReportData(res.data);
-      setLoading(false);
-    });
+    let active = true;
+    apiRequest('/reports')
+      .then((res) => {
+        if (!active) return;
+        if (res.success && res.data) setReportData(res.data);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleDownloadCSV = async () => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
-    const res = await fetch(`${getApiBaseUrl()}/reports/export`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      credentials: 'include',
-    });
-    if (!res.ok) return;
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'newswork-report.csv';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+    setExportError(null);
+    setIsExporting(true);
+    try {
+      const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+      const res = await fetch(`${getApiBaseUrl()}/reports/export`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        credentials: 'include',
+      });
+      if (!res.ok) {
+        setExportError(`Export failed (HTTP ${res.status}). Please try again.`);
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'newswork-report.csv';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err: any) {
+      setExportError(err?.message || 'Failed to download CSV report.');
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   const handlePrint = () => {
@@ -45,6 +76,33 @@ export default function ReportsPage() {
     revokedCount: 0,
   };
 
+  const summaryCards = [
+    {
+      label: 'Total Work Submissions',
+      value: summary.totalWorks,
+      icon: FileCheck2,
+      gradient: 'from-[#172554] via-[#24418C] to-[#4E6BFF] shadow-blue-900/15',
+    },
+    {
+      label: 'Total Approved News',
+      value: summary.totalNews,
+      icon: Newspaper,
+      gradient: 'from-[#4E6BFF] via-[#3F5DF7] to-[#2F4EE8] shadow-blue-500/20',
+    },
+    {
+      label: 'Total Approved Videos',
+      value: summary.totalVideos,
+      icon: Facebook,
+      gradient: 'from-[#8B5CF6] via-[#7C3AED] to-[#6D28D9] shadow-purple-500/20',
+    },
+    {
+      label: 'Revoked Submissions',
+      value: summary.revokedCount,
+      icon: Ban,
+      gradient: 'from-[#F43F5E] via-[#E11D48] to-[#BE123C] shadow-rose-500/20',
+    },
+  ];
+
   return (
     <div className="mx-auto max-w-[1600px] space-y-5 pb-16">
       <PageHero
@@ -53,62 +111,99 @@ export default function ReportsPage() {
         eyebrow="Insights & exports"
         icon={BarChart3}
       >
-          <button
-            onClick={handleDownloadCSV}
-            className="flex items-center gap-2 rounded-xl bg-white px-3.5 py-2.5 text-xs font-bold text-[#134E4A] shadow-sm transition-colors hover:bg-indigo-50"
-          >
-            <Download className="w-4 h-4" />
-            <span>Export CSV</span>
-          </button>
-          <button
-            onClick={handlePrint}
-            className="flex items-center gap-2 rounded-xl border border-white/25 bg-white/10 px-3.5 py-2.5 text-xs font-bold text-white transition-colors hover:bg-white/20"
-          >
-            <Printer className="w-4 h-4" />
-            <span>Print Report</span>
-          </button>
+        <button
+          type="button"
+          onClick={handleDownloadCSV}
+          disabled={isExporting}
+          className="flex cursor-pointer items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-[#14213D] shadow-sm transition hover:bg-blue-50 disabled:opacity-60 whitespace-nowrap"
+        >
+          <Download className="h-4 w-4" />
+          <span>{isExporting ? 'Exporting...' : 'Export CSV'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={handlePrint}
+          className="flex cursor-pointer items-center gap-2 rounded-xl border border-white/25 bg-white/10 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-white/20 whitespace-nowrap"
+        >
+          <Printer className="h-4 w-4" />
+          <span>Print Report</span>
+        </button>
       </PageHero>
 
+      {exportError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800"
+        >
+          <span className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
+            {exportError}
+          </span>
+          <button
+            type="button"
+            aria-label="Dismiss error"
+            onClick={() => setExportError(null)}
+            className="rounded-lg p-1 hover:bg-rose-100"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {/* Summary Metrics */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="rounded-[26px] border border-white/20 bg-gradient-to-br from-[#134E4A] to-[#14B8A6] p-5 text-white shadow-lg shadow-indigo-500/15">
-          <p className="text-xs font-bold uppercase text-indigo-100">Total Work Submissions</p>
-          <h3 className="mt-1 text-2xl font-extrabold text-white">{summary.totalWorks.toLocaleString()}</h3>
-        </div>
-        <div className="rounded-[26px] border border-white/20 bg-gradient-to-br from-[#2479E8] to-[#36B6D8] p-5 text-white shadow-lg shadow-blue-500/15">
-          <p className="text-xs font-bold uppercase text-blue-50">Total Approved News</p>
-          <h3 className="mt-1 text-2xl font-extrabold text-white">{summary.totalNews.toLocaleString()}</h3>
-        </div>
-        <div className="rounded-[26px] border border-white/20 bg-gradient-to-br from-[#06B6D4] to-[#6D42D8] p-5 text-white shadow-lg shadow-purple-500/15">
-          <p className="text-xs font-bold uppercase text-purple-50">Total Approved Videos</p>
-          <h3 className="mt-1 text-2xl font-extrabold text-white">{summary.totalVideos.toLocaleString()}</h3>
-        </div>
-        <div className="rounded-[26px] border border-white/20 bg-gradient-to-br from-[#FB4568] to-[#D62F67] p-5 text-white shadow-lg shadow-rose-500/15">
-          <p className="text-xs font-bold uppercase text-rose-50">Revoked Submissions</p>
-          <h3 className="mt-1 text-2xl font-extrabold text-white">{summary.revokedCount.toLocaleString()}</h3>
-        </div>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        {summaryCards.map((card) => {
+          const Icon = card.icon;
+          return (
+            <div
+              key={card.label}
+              className={`relative overflow-hidden rounded-[22px] border border-white/15 bg-gradient-to-br p-4 text-white shadow-lg sm:p-5 ${card.gradient}`}
+            >
+              <div className="pointer-events-none absolute -right-5 -top-5 h-20 w-20 rounded-full bg-white/15 blur-xl" />
+              <div className="relative flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-white/90">{card.label}</span>
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-white/15 text-white">
+                  <Icon className="h-4 w-4" />
+                </span>
+              </div>
+              <p className="relative mt-3 text-3xl font-black leading-none tracking-tight tabular-nums text-white">
+                {loading ? '—' : Number(card.value || 0).toLocaleString()}
+              </p>
+            </div>
+          );
+        })}
       </div>
 
       {/* Breakdown Tables */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="rounded-[26px] border border-white bg-white p-5 shadow-[0_16px_45px_-30px_rgba(30,41,59,0.35)] ring-1 ring-slate-200/70">
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_10px_-4px_rgba(20,33,61,0.06)] sm:p-6">
           <div className="mb-4 flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-[#134E4A] to-[#14B8A6] text-white shadow-md shadow-indigo-500/20">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-indigo-100 bg-indigo-50 text-[#4E6BFF]">
               <Newspaper className="h-5 w-5" />
             </span>
-            <h3 className="text-sm font-bold text-slate-800">News Publications by Category</h3>
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900">News Publications by Category</h2>
+              <p className="text-[11px] text-slate-500">Approved article count per beat</p>
+            </div>
           </div>
-          <div className="space-y-3 text-xs">
-            {(!reportData?.newsByCategory || reportData.newsByCategory.length === 0) ? (
-              <p className="rounded-2xl bg-gradient-to-r from-indigo-50 to-blue-50 p-4 text-center font-medium text-indigo-700">
+          <div className="space-y-2.5 text-xs">
+            {loading ? (
+              Array.from({ length: 3 }).map((_, i) => (
+                <div key={i} className="h-11 animate-pulse rounded-xl bg-slate-100" />
+              ))
+            ) : !reportData?.newsByCategory || reportData.newsByCategory.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center font-medium text-slate-500">
                 No published news data recorded yet.
               </p>
             ) : (
               reportData.newsByCategory.map((item: any) => (
-                <div key={item._id} className="flex items-center justify-between rounded-xl border border-indigo-100 bg-gradient-to-r from-indigo-50/80 to-white px-3 py-2.5">
-                  <span className="font-semibold text-slate-700">{item._id || 'General'}</span>
-                  <span className="rounded-full bg-gradient-to-r from-[#134E4A] to-[#14B8A6] px-3 py-1 font-extrabold text-white">
-                    {item.count} Articles
+                <div
+                  key={item._id || 'general'}
+                  className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50/60 px-4 py-3"
+                >
+                  <span className="font-semibold text-slate-800">{item._id || 'General'}</span>
+                  <span className="font-extrabold tabular-nums text-[#4E6BFF]">
+                    {Number(item.count || 0).toLocaleString()} Articles
                   </span>
                 </div>
               ))
@@ -116,24 +211,34 @@ export default function ReportsPage() {
           </div>
         </div>
 
-        <div className="rounded-[26px] border border-white bg-white p-5 shadow-[0_16px_45px_-30px_rgba(30,41,59,0.35)] ring-1 ring-slate-200/70">
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_10px_-4px_rgba(20,33,61,0.06)] sm:p-6">
           <div className="mb-4 flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-[#1877F2] to-[#0891B2] text-white shadow-md shadow-blue-500/20">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-sky-100 bg-sky-50 text-sky-600">
               <Facebook className="h-5 w-5" />
             </span>
-            <h3 className="text-sm font-bold text-slate-800">Facebook Videos by Category</h3>
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900">Facebook Videos by Category</h2>
+              <p className="text-[11px] text-slate-500">Approved video count per category</p>
+            </div>
           </div>
-          <div className="space-y-3 text-xs">
-            {(!reportData?.videosByCategory || reportData.videosByCategory.length === 0) ? (
-              <p className="rounded-2xl bg-gradient-to-r from-blue-50 to-purple-50 p-4 text-center font-medium text-blue-700">
+          <div className="space-y-2.5 text-xs">
+            {loading ? (
+              Array.from({ length: 3 }).map((_, i) => (
+                <div key={i} className="h-11 animate-pulse rounded-xl bg-slate-100" />
+              ))
+            ) : !reportData?.videosByCategory || reportData.videosByCategory.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center font-medium text-slate-500">
                 No published video data recorded yet.
               </p>
             ) : (
               reportData.videosByCategory.map((item: any) => (
-                <div key={item._id} className="flex items-center justify-between rounded-xl border border-purple-100 bg-gradient-to-r from-blue-50/80 to-white px-3 py-2.5">
-                  <span className="font-semibold text-slate-700">{item._id || 'News'}</span>
-                  <span className="rounded-full bg-gradient-to-r from-[#1877F2] to-[#0891B2] px-3 py-1 font-extrabold text-white">
-                    {item.count} Videos
+                <div
+                  key={item._id || 'news'}
+                  className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50/60 px-4 py-3"
+                >
+                  <span className="font-semibold text-slate-800">{item._id || 'News'}</span>
+                  <span className="font-extrabold tabular-nums text-sky-700">
+                    {Number(item.count || 0).toLocaleString()} Videos
                   </span>
                 </div>
               ))
@@ -144,4 +249,3 @@ export default function ReportsPage() {
     </div>
   );
 }
-

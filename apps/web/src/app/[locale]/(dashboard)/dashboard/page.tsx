@@ -5,30 +5,25 @@ import { apiRequest } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { Link } from "@/i18n/routing";
 import { formatDateInBangladesh } from "@newswork/shared";
+import PageHero from "@/components/layout/PageHero";
 import {
   Users,
   FileText,
   Video,
-  CheckCircle,
   Trophy,
   ArrowRight,
   Plus,
   BarChart2,
-  Calendar,
   X,
-  ExternalLink,
   Target,
-  ShieldCheck,
   Clock,
   ChevronLeft,
   ChevronRight,
   Search,
-  Filter,
   CheckCircle2,
   AlertCircle,
-  Check,
   Sparkles,
-  TrendingUp,
+  RefreshCw,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -43,53 +38,78 @@ import {
   CartesianGrid,
 } from "recharts";
 
-const IN_PROGRESS_COLORS = [
-  {
-    gradient: "from-[#343182] via-[#29266F] to-[#191747]",
-    glow: "bg-indigo-200/20",
-  },
-  {
-    gradient: "from-[#5574FF] via-[#3F5DF7] to-[#2D49D8]",
-    glow: "bg-sky-200/20",
-  },
-  {
-    gradient: "from-[#9865FF] via-[#7C3AED] to-[#6424D3]",
-    glow: "bg-fuchsia-200/20",
-  },
-  {
-    gradient: "from-[#FB4568] via-[#E11D48] to-[#BE123C]",
-    glow: "bg-rose-200/20",
-  },
-] as const;
+const WORKER_COLORS = [
+  "#4664F9",
+  "#7C3AED",
+  "#10B981",
+  "#F43F5E",
+  "#0EA5E9",
+  "#EA580C",
+];
 
-const WORKER_MONITOR_COLORS = [
+const WORKER_CARD_THEMES = [
   {
-    row: "from-[#343182] via-[#29266F] to-[#191747]",
-    avatar: "from-white/25 to-white/10",
-    progress: "bg-white",
+    card: "relative overflow-hidden border-white/35 bg-gradient-to-br from-[#5A77FF]/95 via-[#4664F9]/95 to-[#304EE0]/95 text-white shadow-[0_12px_28px_-10px_rgba(70,100,249,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)] backdrop-blur-xl hover:from-[#6480FF] hover:to-[#3957E8]",
+    avatar: "border border-white/35 bg-white/20 text-white backdrop-blur-md shadow-inner",
+    badge: "border border-white/30 bg-white/20 text-white backdrop-blur-md",
+    track: "bg-white/25",
+    row: "bg-gradient-to-r from-[#5A77FF]/95 via-[#4664F9]/95 to-[#304EE0]/95 text-white shadow-[0_8px_20px_-8px_rgba(70,100,249,0.5)] hover:from-[#6480FF] hover:to-[#3957E8]",
+    dept: "border-white/30 bg-white/20 text-white backdrop-blur-md",
+    btnHover: "hover:bg-white hover:text-[#304EE0]",
   },
   {
-    row: "from-[#5574FF] via-[#3F5DF7] to-[#2D49D8]",
-    avatar: "from-white/25 to-white/10",
-    progress: "bg-white",
+    card: "relative overflow-hidden border-white/35 bg-gradient-to-br from-[#9D7BFF]/95 via-[#7C3AED]/95 to-[#5B21B6]/95 text-white shadow-[0_12px_28px_-10px_rgba(124,58,237,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)] backdrop-blur-xl hover:from-[#A78BFA] hover:to-[#6D28D9]",
+    avatar: "border border-white/35 bg-white/20 text-white backdrop-blur-md shadow-inner",
+    badge: "border border-white/30 bg-white/20 text-white backdrop-blur-md",
+    track: "bg-white/25",
+    row: "bg-gradient-to-r from-[#9D7BFF]/95 via-[#7C3AED]/95 to-[#5B21B6]/95 text-white shadow-[0_8px_20px_-8px_rgba(124,58,237,0.5)] hover:from-[#A78BFA] hover:to-[#6D28D9]",
+    dept: "border-white/30 bg-white/20 text-white backdrop-blur-md",
+    btnHover: "hover:bg-white hover:text-[#5B21B6]",
   },
   {
-    row: "from-[#9865FF] via-[#7C3AED] to-[#6424D3]",
-    avatar: "from-white/25 to-white/10",
-    progress: "bg-white",
+    card: "relative overflow-hidden border-white/35 bg-gradient-to-br from-[#2DD4BF]/95 via-[#10B981]/95 to-[#047857]/95 text-white shadow-[0_12px_28px_-10px_rgba(16,185,129,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)] backdrop-blur-xl hover:from-[#34D399] hover:to-[#059669]",
+    avatar: "border border-white/35 bg-white/20 text-white backdrop-blur-md shadow-inner",
+    badge: "border border-white/30 bg-white/20 text-white backdrop-blur-md",
+    track: "bg-white/25",
+    row: "bg-gradient-to-r from-[#2DD4BF]/95 via-[#10B981]/95 to-[#047857]/95 text-white shadow-[0_8px_20px_-8px_rgba(16,185,129,0.5)] hover:from-[#34D399] hover:to-[#059669]",
+    dept: "border-white/30 bg-white/20 text-white backdrop-blur-md",
+    btnHover: "hover:bg-white hover:text-[#047857]",
   },
   {
-    row: "from-[#FB4568] via-[#E11D48] to-[#BE123C]",
-    avatar: "from-white/25 to-white/10",
-    progress: "bg-white",
+    card: "relative overflow-hidden border-white/35 bg-gradient-to-br from-[#FB7185]/95 via-[#F43F5E]/95 to-[#BE123C]/95 text-white shadow-[0_12px_28px_-10px_rgba(244,63,94,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)] backdrop-blur-xl hover:from-[#FDA4AF] hover:to-[#E11D48]",
+    avatar: "border border-white/35 bg-white/20 text-white backdrop-blur-md shadow-inner",
+    badge: "border border-white/30 bg-white/20 text-white backdrop-blur-md",
+    track: "bg-white/25",
+    row: "bg-gradient-to-r from-[#FB7185]/95 via-[#F43F5E]/95 to-[#BE123C]/95 text-white shadow-[0_8px_20px_-8px_rgba(244,63,94,0.5)] hover:from-[#FDA4AF] hover:to-[#E11D48]",
+    dept: "border-white/30 bg-white/20 text-white backdrop-blur-md",
+    btnHover: "hover:bg-white hover:text-[#BE123C]",
   },
-] as const;
+  {
+    card: "relative overflow-hidden border-white/35 bg-gradient-to-br from-[#38BDF8]/95 via-[#0EA5E9]/95 to-[#0369A1]/95 text-white shadow-[0_12px_28px_-10px_rgba(14,165,233,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)] backdrop-blur-xl hover:from-[#7DD3FC] hover:to-[#0284C7]",
+    avatar: "border border-white/35 bg-white/20 text-white backdrop-blur-md shadow-inner",
+    badge: "border border-white/30 bg-white/20 text-white backdrop-blur-md",
+    track: "bg-white/25",
+    row: "bg-gradient-to-r from-[#38BDF8]/95 via-[#0EA5E9]/95 to-[#0369A1]/95 text-white shadow-[0_8px_20px_-8px_rgba(14,165,233,0.5)] hover:from-[#7DD3FC] hover:to-[#0284C7]",
+    dept: "border-white/30 bg-white/20 text-white backdrop-blur-md",
+    btnHover: "hover:bg-white hover:text-[#0369A1]",
+  },
+  {
+    card: "relative overflow-hidden border-white/35 bg-gradient-to-br from-[#FB923C]/95 via-[#EA580C]/95 to-[#C2410C]/95 text-white shadow-[0_12px_28px_-10px_rgba(234,88,12,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)] backdrop-blur-xl hover:from-[#FDBA74] hover:to-[#EA580C]",
+    avatar: "border border-white/35 bg-white/20 text-white backdrop-blur-md shadow-inner",
+    badge: "border border-white/30 bg-white/20 text-white backdrop-blur-md",
+    track: "bg-white/25",
+    row: "bg-gradient-to-r from-[#FB923C]/95 via-[#EA580C]/95 to-[#C2410C]/95 text-white shadow-[0_8px_20px_-8px_rgba(234,88,12,0.5)] hover:from-[#FDBA74] hover:to-[#EA580C]",
+    dept: "border-white/30 bg-white/20 text-white backdrop-blur-md",
+    btnHover: "hover:bg-white hover:text-[#C2410C]",
+  },
+];
 
 export default function DashboardPage() {
   const { user, loading: authLoading } = useAuth();
 
   const [stats, setStats] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [statsError, setStatsError] = useState<string | null>(null);
   const [statsReloadKey, setStatsReloadKey] = useState(0);
   const [searchTerm, setSearchTerm] = useState("");
   const [inProgressPage, setInProgressPage] = useState(0);
@@ -97,32 +117,21 @@ export default function DashboardPage() {
   const [targetCompletionPage, setTargetCompletionPage] = useState(0);
   const [overviewTab, setOverviewTab] = useState<
     "daily" | "weekly" | "monthly" | "yearly"
-  >("monthly");
+  >("daily");
 
-  // Quick Action Modal states
+  // Add Worker Modal state
   const [isAddWorkerOpen, setIsAddWorkerOpen] = useState(false);
-  const [isAddNewspaperOpen, setIsAddNewspaperOpen] = useState(false);
-  const [isAddFbPageOpen, setIsAddFbPageOpen] = useState(false);
+  const [workerName, setWorkerName] = useState("");
+  const [workerEmail, setWorkerEmail] = useState("");
+  const [workerPass, setWorkerPass] = useState("Worker@123456");
 
-  // Assign Target Modal
+  // Assign Target Modal state
   const [targetModalOpen, setTargetModalOpen] = useState(false);
   const [selectedWorker, setSelectedWorker] = useState<any>(null);
   const [newsTargetInput, setNewsTargetInput] = useState(10);
   const [videoTargetInput, setVideoTargetInput] = useState(5);
   const [targetError, setTargetError] = useState<string | null>(null);
   const [isTargetSubmitting, setIsTargetSubmitting] = useState(false);
-
-  // Form states
-  const [workerName, setWorkerName] = useState("");
-  const [workerEmail, setWorkerEmail] = useState("");
-  const [workerPass, setWorkerPass] = useState("Worker@123456");
-
-  const [newspaperName, setNewspaperName] = useState("");
-  const [newspaperUrl, setNewspaperUrl] = useState("");
-
-  const [fbPageName, setFbPageName] = useState("");
-  const [fbPageUrl, setFbPageUrl] = useState("");
-  const [fbPageCat, setFbPageCat] = useState("News & Media");
 
   const [feedbackMsg, setFeedbackMsg] = useState("");
   const [modalError, setModalError] = useState<string | null>(null);
@@ -137,13 +146,19 @@ export default function DashboardPage() {
 
     let active = true;
     const fetchStats = async () => {
+      setStatsError(null);
       try {
         const res = await apiRequest("/dashboard/stats");
-        if (active && res.success && res.data) {
+        if (!active) return;
+        if (res.success && res.data) {
           setStats(res.data);
+        } else {
+          setStatsError(res.message || "Could not load dashboard metrics.");
         }
-      } catch (err) {
-        if (active) console.error(err);
+      } catch (err: any) {
+        if (active) {
+          setStatsError(err?.message || "Could not load dashboard metrics.");
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -155,6 +170,35 @@ export default function DashboardPage() {
     };
   }, [authLoading, statsReloadKey, user?.id]);
 
+  // Automatically reload dashboard when crossing midnight in Asia/Dhaka (12:00 AM)
+  useEffect(() => {
+    if (authLoading || !user) return;
+    let activeDate = formatDateInBangladesh();
+    const interval = setInterval(() => {
+      const nowDate = formatDateInBangladesh();
+      if (nowDate !== activeDate) {
+        activeDate = nowDate;
+        setStatsReloadKey((k) => k + 1);
+      }
+    }, 30000);
+    return () => clearInterval(interval);
+  }, [authLoading, user?.id]);
+
+  // Escape key closes open modals
+  useEffect(() => {
+    if (!targetModalOpen && !isAddWorkerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setTargetModalOpen(false);
+        setIsAddWorkerOpen(false);
+        setTargetError(null);
+        setModalError(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [targetModalOpen, isAddWorkerOpen]);
+
   const handleCreateWorker = async (e: React.FormEvent) => {
     e.preventDefault();
     setModalError(null);
@@ -163,8 +207,8 @@ export default function DashboardPage() {
       const res = await apiRequest("/users", {
         method: "POST",
         body: JSON.stringify({
-          name: workerName,
-          email: workerEmail,
+          name: workerName.trim(),
+          email: workerEmail.trim().toLowerCase(),
           password: workerPass,
           role: "WORKER",
         }),
@@ -177,63 +221,6 @@ export default function DashboardPage() {
         setStatsReloadKey((key) => key + 1);
       } else {
         setModalError(res.message || "Failed to create worker");
-      }
-    } catch (err: any) {
-      setModalError(err.message || "An error occurred");
-    } finally {
-      setIsModalSubmitting(false);
-    }
-  };
-
-  const handleCreateNewspaper = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setModalError(null);
-    setIsModalSubmitting(true);
-    try {
-      const res = await apiRequest("/newspapers", {
-        method: "POST",
-        body: JSON.stringify({
-          name: newspaperName,
-          websiteUrl: newspaperUrl,
-        }),
-      });
-      if (res.success) {
-        setFeedbackMsg("Newspaper added successfully!");
-        setIsAddNewspaperOpen(false);
-        setNewspaperName("");
-        setNewspaperUrl("");
-        setStatsReloadKey((key) => key + 1);
-      } else {
-        setModalError(res.message || "Failed to add newspaper");
-      }
-    } catch (err: any) {
-      setModalError(err.message || "An error occurred");
-    } finally {
-      setIsModalSubmitting(false);
-    }
-  };
-
-  const handleCreateFbPage = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setModalError(null);
-    setIsModalSubmitting(true);
-    try {
-      const res = await apiRequest("/facebook-pages", {
-        method: "POST",
-        body: JSON.stringify({
-          name: fbPageName,
-          pageUrl: fbPageUrl,
-          category: fbPageCat,
-        }),
-      });
-      if (res.success) {
-        setFeedbackMsg("Facebook Page added successfully!");
-        setIsAddFbPageOpen(false);
-        setFbPageName("");
-        setFbPageUrl("");
-        setStatsReloadKey((key) => key + 1);
-      } else {
-        setModalError(res.message || "Failed to add Facebook page");
       }
     } catch (err: any) {
       setModalError(err.message || "An error occurred");
@@ -297,7 +284,6 @@ export default function DashboardPage() {
     setTargetModalOpen(true);
   };
 
-  // Real baseline statistics (zero-fallback so only real MongoDB data displays)
   const displayStats = stats || {
     totalWorkers: 0,
     activeWorkers: 0,
@@ -346,7 +332,7 @@ export default function DashboardPage() {
       w.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       (w.departmentName || "").toLowerCase().includes(searchTerm.toLowerCase()),
   );
-  const workerMonitorPageSize = 4;
+  const workerMonitorPageSize = 5;
   const workerMonitorPageCount = Math.ceil(
     workerDailyList.length / workerMonitorPageSize,
   );
@@ -359,7 +345,7 @@ export default function DashboardPage() {
     (currentWorkerMonitorPage + 1) * workerMonitorPageSize,
   );
 
-  // Strictly real MongoDB Overview Analytics for Daily, Weekly, Monthly, Yearly
+  // Overview Analytics for Daily, Weekly, Monthly, Yearly
   const overviewChartData: Array<{
     name: string;
     news: number;
@@ -367,14 +353,39 @@ export default function DashboardPage() {
     target: number;
   }> = displayStats.overviewAnalytics?.[overviewTab] || [];
 
-  const overviewTotals = overviewChartData.reduce(
-    (acc, item) => ({
-      news: acc.news + (item.news || 0),
-      videos: acc.videos + (item.videos || 0),
-      target: acc.target + (item.target || 0),
-    }),
-    { news: 0, videos: 0, target: 0 },
-  );
+  const currentBucket =
+    overviewChartData.length > 0
+      ? overviewChartData[overviewChartData.length - 1]
+      : { name: "", news: 0, videos: 0, target: 0 };
+
+  const overviewTotals =
+    overviewTab === "daily"
+      ? {
+          news: isWorker
+            ? Number(displayStats.todayNewsCount ?? currentBucket.news ?? 0)
+            : Number(displayStats.todayNews ?? currentBucket.news ?? 0),
+          videos: isWorker
+            ? Number(displayStats.todayVideoCount ?? currentBucket.videos ?? 0)
+            : Number(displayStats.todayVideos ?? currentBucket.videos ?? 0),
+          target: Math.max(
+            Number(currentBucket.target || 0),
+            Number(dailyTargetTotal || 0),
+          ),
+        }
+      : {
+          news: Number(currentBucket.news || 0),
+          videos: Number(currentBucket.videos || 0),
+          target: Number(currentBucket.target || 0),
+        };
+
+  const activePeriodLabel =
+    overviewTab === "daily"
+      ? `Today (${currentBucket.name || formatDateInBangladesh()})`
+      : overviewTab === "weekly"
+        ? `This Week (${currentBucket.name || "7 days"})`
+        : overviewTab === "monthly"
+          ? `This Month (${currentBucket.name || "Current"})`
+          : `This Year (${currentBucket.name || new Date().getFullYear()})`;
 
   const overviewProduced = overviewTotals.news + overviewTotals.videos;
   const overviewAchievement =
@@ -398,6 +409,8 @@ export default function DashboardPage() {
         : overviewAchievement >= 50
           ? "On track"
           : "In progress";
+
+  // Restored vibrant gradient colors for the Production Overview KPI cards as requested
   const overviewKpis = [
     {
       key: "news",
@@ -464,6 +477,7 @@ export default function DashboardPage() {
       showRing: true,
     },
   ];
+
   const hasOverviewActivity =
     overviewProduced > 0 || overviewTotals.target > 0;
 
@@ -482,6 +496,7 @@ export default function DashboardPage() {
           },
         ]
       : workersProgressList;
+
   const targetProgressSummary = workerProgressEntries.reduce(
     (summary: { completed: number; target: number }, worker: any) => {
       const newsTarget = Math.max(0, Number(worker.todayNewsTarget) || 0);
@@ -500,6 +515,7 @@ export default function DashboardPage() {
     },
     { completed: 0, target: 0 },
   );
+
   const hasCompletionTargets = targetProgressSummary.target > 0;
   const averageTargetCompletion = hasCompletionTargets
     ? Math.min(
@@ -510,6 +526,7 @@ export default function DashboardPage() {
         ),
       )
     : null;
+
   const targetCompletionPageSize = 3;
   const targetCompletionPageCount = Math.ceil(
     workerProgressEntries.length / targetCompletionPageSize,
@@ -522,6 +539,7 @@ export default function DashboardPage() {
     currentTargetCompletionPage * targetCompletionPageSize,
     (currentTargetCompletionPage + 1) * targetCompletionPageSize,
   );
+
   const inProgressPageSize = 4;
   const inProgressPageCount = Math.ceil(
     workersProgressList.length / inProgressPageSize,
@@ -535,18 +553,9 @@ export default function DashboardPage() {
     (currentInProgressPage + 1) * inProgressPageSize,
   );
 
-  // Dynamic Worker Colors
-  const WORKER_COLORS = [
-    "#343182",
-    "#5574FF",
-    "#9865FF",
-    "#E11D48",
-  ];
-
-  // Radial Gauge Data representing each worker's completed work towards targets
   const getWorkerGaugeData = () => {
     if (!hasCompletionTargets) {
-      return [{ name: "No targets assigned", value: 100, color: "#CBD5E1" }];
+      return [{ name: "No targets assigned", value: 100, color: "#E2E8F0" }];
     }
 
     const segments: Array<{ name: string; value: number; color: string }> = [];
@@ -575,14 +584,14 @@ export default function DashboardPage() {
 
     const pending = Math.max(totalTarget - totalCompleted, 0);
     if (segments.length === 0) {
-      return [{ name: "Remaining Target", value: totalTarget, color: "#CBD5E1" }];
+      return [{ name: "Remaining Target", value: totalTarget, color: "#E2E8F0" }];
     }
 
     if (pending > 0) {
       segments.push({
         name: "Remaining Target",
         value: pending,
-        color: "#CBD5E1",
+        color: "#E2E8F0",
       });
     }
 
@@ -592,100 +601,110 @@ export default function DashboardPage() {
   const donutGaugeData = getWorkerGaugeData();
 
   return (
-    <div className="space-y-5 max-w-[1600px] mx-auto pb-16">
-      <section className="relative isolate overflow-hidden rounded-[28px] bg-gradient-to-br from-[#101735] via-[#1B2860] to-[#3556E8] px-6 py-7 text-white shadow-[0_24px_70px_-34px_rgba(27,40,96,0.65)] sm:px-8 sm:py-8">
-        <div className="pointer-events-none absolute -right-20 -top-32 h-72 w-72 rounded-full bg-[#90A2FF]/20 blur-3xl" />
-        <div className="pointer-events-none absolute bottom-[-120px] right-[22%] h-56 w-56 rounded-full bg-[#7C3AED]/20 blur-3xl" />
-        <div className="relative flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
-          <div className="max-w-2xl">
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-indigo-100 backdrop-blur">
-              <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-              Newsroom intelligence
-            </div>
-            <h1 className="mt-4 text-2xl font-black tracking-tight sm:text-3xl">
-              Welcome back, {user?.name || "Admin"}
-            </h1>
-            <p className="mt-2 max-w-xl text-sm leading-6 text-indigo-100/80">
-              A clear view of your team&apos;s publishing output, daily targets,
-              and newsroom momentum.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2.5 text-xs font-semibold text-white/90 backdrop-blur">
-              <span className="relative flex h-2 w-2">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300 opacity-60" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-300" />
-              </span>
-              Live overview
-            </span>
-            {isWorker ? (
-              <Link
-                href="/submissions/news?submit=1"
-                className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-[#233578] shadow-lg shadow-slate-950/10 transition hover:bg-indigo-50"
-              >
-                <Plus className="h-4 w-4" />
-                Submit work
-              </Link>
-            ) : (
-              <button
-                onClick={() => setIsAddWorkerOpen(true)}
-                className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-[#233578] shadow-lg shadow-slate-950/10 transition hover:bg-indigo-50"
-              >
-                <Plus className="h-4 w-4" />
-                Add a worker
-              </button>
-            )}
-          </div>
+    <div className="mx-auto max-w-[1600px] space-y-5 pb-16">
+      <PageHero
+        title={`Welcome back, ${user?.name || "Admin"}`}
+        description="A clear view of your team's publishing output, daily targets, and newsroom momentum."
+        eyebrow="Newsroom intelligence"
+        icon={Sparkles}
+      >
+        {isWorker ? (
+          <Link
+            href="/submissions/news?submit=1"
+            className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-[#14213D] shadow-sm transition hover:bg-blue-50 whitespace-nowrap"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Submit work</span>
+          </Link>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              setModalError(null);
+              setIsAddWorkerOpen(true);
+            }}
+            className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-[#14213D] shadow-sm transition hover:bg-blue-50 whitespace-nowrap"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Add a worker</span>
+          </button>
+        )}
+      </PageHero>
+
+      {statsError && (
+        <div
+          role="alert"
+          className="flex flex-col gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <span className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
+            {statsError}
+          </span>
+          <button
+            type="button"
+            onClick={() => setStatsReloadKey((k) => k + 1)}
+            className="inline-flex items-center gap-1.5 self-start rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 sm:self-auto"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Retry
+          </button>
         </div>
-      </section>
+      )}
 
       {feedbackMsg && (
-        <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold rounded-2xl flex items-center justify-between shadow-sm animate-in fade-in">
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
             <span>{feedbackMsg}</span>
           </div>
-          <button onClick={() => setFeedbackMsg("")}>
-            <X className="w-4 h-4" />
+          <button
+            type="button"
+            aria-label="Dismiss notification"
+            onClick={() => setFeedbackMsg("")}
+            className="rounded-lg p-1 text-emerald-700 hover:bg-emerald-100"
+          >
+            <X className="h-4 w-4" />
           </button>
         </div>
       )}
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         <div className="contents">
-          {/* CARD 1: OVERVIEW BAR CHART (100% REAL MONGODB DATA) */}
-          <div className="relative overflow-hidden bg-white/95 rounded-[28px] p-5 md:p-7 border border-white shadow-[0_20px_60px_-34px_rgba(15,23,42,0.24)] ring-1 ring-slate-200/70 order-1 xl:order-none xl:col-span-8 xl:row-start-1">
-            <div className="pointer-events-none absolute -top-24 -right-24 w-64 h-64 rounded-full bg-gradient-to-br from-[#4E6BFF]/10 via-[#8B5CF6]/10 to-transparent blur-3xl" />
-
-            <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+          {/* CARD 1: OVERVIEW BAR CHART */}
+          <div className="order-1 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_10px_-4px_rgba(20,33,61,0.06)] md:p-6 xl:order-none xl:col-span-8 xl:row-start-1">
+            <div className="mb-5 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
               <div className="flex items-start gap-3">
-                <div className="hidden sm:flex w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 items-center justify-center text-[#4E6BFF] shrink-0 mt-0.5">
-                  <BarChart2 className="w-5 h-5" />
+                <div className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-indigo-100 bg-indigo-50 text-[#4E6BFF] sm:flex">
+                  <BarChart2 className="h-4 w-4" />
                 </div>
                 <div>
-                  <div className="flex items-center gap-2.5 flex-wrap">
-                    <h3 className="text-lg font-extrabold text-slate-900 tracking-tight">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <h2 className="text-base font-extrabold tracking-tight text-slate-900">
                       Production overview
-                    </h3>
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200/80 text-[10px] font-bold text-emerald-700">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                      Live • Asia/Dhaka
+                    </h2>
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                      Live · Asia/Dhaka
                     </span>
                   </div>
-                  <p className="text-xs text-slate-500 mt-1">
-                    Production output and target allocation across your team
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Production output and target allocation across your team ·{" "}
+                    <span className="font-semibold text-slate-700">
+                      {activePeriodLabel}
+                    </span>
                   </p>
                 </div>
               </div>
 
-              {/* Modern Segmented Timeframe Switcher */}
-              <div className="inline-flex items-center p-1 bg-slate-100/90 rounded-2xl border border-slate-200/70 shadow-inner self-start sm:self-auto">
+              {/* Segmented Timeframe Switcher */}
+              <div className="inline-flex self-start rounded-xl border border-slate-200 bg-slate-50 p-1 sm:self-auto">
                 {(["daily", "weekly", "monthly", "yearly"] as const).map(
                   (tab) => (
                     <button
                       key={tab}
+                      type="button"
                       onClick={() => setOverviewTab(tab)}
-                      className={`capitalize px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer ${
+                      className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-bold capitalize transition-all ${
                         overviewTab === tab
                           ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-900/5"
                           : "text-slate-500 hover:text-slate-800"
@@ -698,15 +717,15 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            {/* Real Period KPI Summary Strip */}
-            <div className="relative grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
+            {/* Period KPI Summary Strip (Original Vibrant Gradient Cards) */}
+            <div className="relative mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
               {overviewKpis.map((kpi) => {
                 const Icon = kpi.icon;
                 const clampedProgress = Math.max(
                   0,
                   Math.min(100, kpi.progress),
                 );
-                const radius = 15;
+                const radius = 14;
                 const circumference = 2 * Math.PI * radius;
                 const strokeDashoffset =
                   circumference - (clampedProgress / 100) * circumference;
@@ -714,68 +733,67 @@ export default function DashboardPage() {
                 return (
                   <div
                     key={kpi.key}
-                    className={`group relative overflow-hidden bg-gradient-to-br ${kpi.cardGradient} text-white rounded-[24px] p-3.5 sm:p-4 shadow-lg border border-white/15 flex flex-col justify-between min-h-[128px] hover:-translate-y-1 hover:shadow-xl transition-all duration-300`}
+                    className={`group relative flex min-h-[128px] flex-col justify-between overflow-hidden rounded-[22px] border border-white/15 bg-gradient-to-br p-3.5 text-white shadow-lg transition-all duration-300 hover:-translate-y-0.5 hover:shadow-xl sm:p-4 ${kpi.cardGradient}`}
                   >
-                    {/* Subtle ambient glass highlights */}
-                    <div className="pointer-events-none absolute -right-6 -top-6 w-24 h-24 rounded-full bg-white/15 blur-xl group-hover:bg-white/20 transition-colors" />
-                    <div className="pointer-events-none absolute -left-6 -bottom-8 w-20 h-20 rounded-full bg-black/10 blur-xl" />
+                    <div className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full bg-white/15 blur-xl transition-colors group-hover:bg-white/20" />
+                    <div className="pointer-events-none absolute -bottom-8 -left-6 h-20 w-20 rounded-full bg-black/10 blur-xl" />
 
-                    {/* Top row: Frosted Icon + Status Pill */}
+                    {/* Top row: Frosted Icon + Status Badge */}
                     <div className="relative flex items-center justify-between gap-2">
-                      <div className="w-9 h-9 rounded-[14px] bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/15 shrink-0 transition-transform duration-300 group-hover:scale-105">
-                        <Icon className="w-[18px] h-[18px] text-white" />
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] border border-white/15 bg-white/15 backdrop-blur-md transition-transform duration-300 group-hover:scale-105">
+                        <Icon className="h-[18px] w-[18px] text-white" />
                       </div>
-                      <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-white/15 backdrop-blur-sm text-white/95 border border-white/10 whitespace-nowrap">
+                      <span className="whitespace-nowrap rounded-full border border-white/15 bg-white/15 px-2.5 py-0.5 text-[10px] font-bold text-white/95 backdrop-blur-sm">
                         {kpi.badge}
                       </span>
                     </div>
 
-                    {/* Middle: Big Tabular Figure, Label & Optional Radial Ring */}
-                    <div className="relative mt-3.5 flex items-end justify-between gap-2">
-                      <div className="min-w-0">
-                        <h3 className="text-2xl sm:text-3xl font-black tracking-tight tabular-nums leading-none text-white">
-                          {kpi.value}
+                    {/* Middle: Tabular Figure & Optional Radial Ring, then Full-width Label */}
+                    <div className="relative mt-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-2xl font-black leading-none tracking-tight tabular-nums text-white sm:text-3xl">
+                          {loading ? "—" : kpi.value}
                         </h3>
-                        <p className="text-[11px] text-white/85 font-semibold mt-1.5 truncate">
-                          {kpi.label}
-                        </p>
-                      </div>
 
-                      {kpi.showRing && (
-                        <div className="relative w-10 h-10 shrink-0 flex items-center justify-center">
-                          <svg
-                            className="w-10 h-10 -rotate-90"
-                            viewBox="0 0 38 38"
-                            aria-hidden="true"
-                          >
-                            <circle
-                              cx="19"
-                              cy="19"
-                              r={radius}
-                              fill="none"
-                              stroke="rgba(255,255,255,0.22)"
-                              strokeWidth="3.5"
-                            />
-                            <circle
-                              cx="19"
-                              cy="19"
-                              r={radius}
-                              fill="none"
-                              stroke="#FFFFFF"
-                              strokeWidth="3.5"
-                              strokeLinecap="round"
-                              strokeDasharray={circumference}
-                              strokeDashoffset={strokeDashoffset}
-                              className="transition-all duration-500"
-                            />
-                          </svg>
-                        </div>
-                      )}
+                        {kpi.showRing && (
+                          <div className="relative flex h-9 w-9 shrink-0 items-center justify-center">
+                            <svg
+                              className="h-9 w-9 -rotate-90"
+                              viewBox="0 0 36 36"
+                              aria-hidden="true"
+                            >
+                              <circle
+                                cx="18"
+                                cy="18"
+                                r={radius}
+                                fill="none"
+                                stroke="rgba(255,255,255,0.22)"
+                                strokeWidth="3.5"
+                              />
+                              <circle
+                                cx="18"
+                                cy="18"
+                                r={radius}
+                                fill="none"
+                                stroke="#FFFFFF"
+                                strokeWidth="3.5"
+                                strokeLinecap="round"
+                                strokeDasharray={circumference}
+                                strokeDashoffset={strokeDashoffset}
+                                className="transition-all duration-500"
+                              />
+                            </svg>
+                          </div>
+                        )}
+                      </div>
+                      <p className="mt-1.5 text-[11px] font-semibold leading-snug text-white/90">
+                        {kpi.label}
+                      </p>
                     </div>
 
                     {/* Bottom micro-progress bar & subtext */}
-                    <div className="relative mt-3">
-                      <div className="h-1.5 w-full rounded-full bg-white/20 overflow-hidden">
+                    <div className="relative mt-2.5">
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/20">
                         <div
                           className="h-full rounded-full bg-white transition-all duration-500"
                           style={{
@@ -783,7 +801,7 @@ export default function DashboardPage() {
                           }}
                         />
                       </div>
-                      <p className="text-[10px] font-medium text-white/75 mt-1.5 truncate">
+                      <p className="mt-1.5 truncate text-[10px] font-medium text-white/75">
                         {kpi.subtext}
                       </p>
                     </div>
@@ -792,24 +810,22 @@ export default function DashboardPage() {
               })}
             </div>
 
-            {/* Recharts Multi-Color Grouped Bar Chart */}
-            <div className="h-64 w-full relative">
+            {/* Recharts Grouped Bar Chart */}
+            <div className="relative h-64 w-full">
               {loading ? (
-                <div className="h-full w-full rounded-2xl bg-slate-50 animate-pulse flex items-center justify-center text-xs font-semibold text-slate-400">
-                  Loading real analytics...
+                <div className="flex h-full w-full animate-pulse items-center justify-center rounded-xl bg-slate-50 text-xs font-semibold text-slate-400">
+                  Loading analytics...
                 </div>
               ) : (
                 <>
                   {!hasOverviewActivity && (
-                    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center pointer-events-none">
-                      <div className="bg-white/90 backdrop-blur-sm border border-slate-200/80 rounded-2xl px-4 py-2.5 shadow-sm text-center">
+                    <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center">
+                      <div className="rounded-xl border border-slate-200 bg-white/95 px-4 py-2.5 text-center shadow-sm">
                         <p className="text-xs font-bold text-slate-700">
-                          No submissions or targets recorded for this{" "}
-                          {overviewTab} window yet
+                          No submissions or targets recorded for this {overviewTab} window yet
                         </p>
-                        <p className="text-[11px] text-slate-400 mt-0.5">
-                          Bars update automatically as news, videos, and daily
-                          targets are saved.
+                        <p className="mt-0.5 text-[11px] text-slate-400">
+                          Bars update automatically as news, videos, and daily targets are saved.
                         </p>
                       </div>
                     </div>
@@ -820,38 +836,6 @@ export default function DashboardPage() {
                       barGap={6}
                       barCategoryGap="22%"
                     >
-                      <defs>
-                        <linearGradient
-                          id="newsBarGrad"
-                          x1="0"
-                          y1="0"
-                          x2="0"
-                          y2="1"
-                        >
-                          <stop offset="0%" stopColor="#607BFF" />
-                          <stop offset="100%" stopColor="#3B55E6" />
-                        </linearGradient>
-                        <linearGradient
-                          id="videoBarGrad"
-                          x1="0"
-                          y1="0"
-                          x2="0"
-                          y2="1"
-                        >
-                          <stop offset="0%" stopColor="#FB5A77" />
-                          <stop offset="100%" stopColor="#E11D48" />
-                        </linearGradient>
-                        <linearGradient
-                          id="targetBarGrad"
-                          x1="0"
-                          y1="0"
-                          x2="0"
-                          y2="1"
-                        >
-                          <stop offset="0%" stopColor="#A78BFA" />
-                          <stop offset="100%" stopColor="#7C3AED" />
-                        </linearGradient>
-                      </defs>
                       <CartesianGrid
                         strokeDasharray="4 4"
                         vertical={false}
@@ -901,42 +885,42 @@ export default function DashboardPage() {
                               : null;
 
                           return (
-                            <div className="bg-slate-900/95 backdrop-blur-md text-white rounded-2xl px-4 py-3 shadow-xl border border-white/10 text-xs min-w-[175px]">
-                              <div className="flex items-center justify-between gap-3 pb-2 mb-2 border-b border-white/10">
-                                <span className="font-extrabold text-white">
+                            <div className="min-w-[175px] rounded-xl border border-slate-700 bg-[#14213D] px-3.5 py-2.5 text-xs text-white shadow-xl">
+                              <div className="mb-2 flex items-center justify-between gap-3 border-b border-white/10 pb-1.5">
+                                <span className="font-bold text-white">
                                   {label}
                                 </span>
                                 {pct !== null && (
-                                  <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-bold text-emerald-300">
+                                  <span className="text-[10px] font-bold tabular-nums text-emerald-300">
                                     {pct}% met
                                   </span>
                                 )}
                               </div>
-                              <div className="space-y-1.5">
+                              <div className="space-y-1">
                                 <div className="flex items-center justify-between gap-4">
                                   <span className="flex items-center gap-1.5 text-slate-300">
-                                    <span className="w-2 h-2 rounded-full bg-[#4E6BFF]" />
+                                    <span className="h-2 w-2 rounded-full bg-[#4E6BFF]" />
                                     News Published
                                   </span>
-                                  <span className="font-extrabold tabular-nums">
+                                  <span className="font-bold tabular-nums">
                                     {newsVal}
                                   </span>
                                 </div>
                                 <div className="flex items-center justify-between gap-4">
                                   <span className="flex items-center gap-1.5 text-slate-300">
-                                    <span className="w-2 h-2 rounded-full bg-[#F43F5E]" />
+                                    <span className="h-2 w-2 rounded-full bg-[#E11D48]" />
                                     Videos Uploaded
                                   </span>
-                                  <span className="font-extrabold tabular-nums">
+                                  <span className="font-bold tabular-nums">
                                     {videoVal}
                                   </span>
                                 </div>
                                 <div className="flex items-center justify-between gap-4">
                                   <span className="flex items-center gap-1.5 text-slate-300">
-                                    <span className="w-2 h-2 rounded-full bg-[#8B5CF6]" />
+                                    <span className="h-2 w-2 rounded-full bg-[#7C3AED]" />
                                     Target Goals
                                   </span>
-                                  <span className="font-extrabold tabular-nums">
+                                  <span className="font-bold tabular-nums">
                                     {targetVal}
                                   </span>
                                 </div>
@@ -947,22 +931,22 @@ export default function DashboardPage() {
                       />
                       <Bar
                         dataKey="news"
-                        fill="url(#newsBarGrad)"
-                        radius={[6, 6, 0, 0]}
+                        fill="#4E6BFF"
+                        radius={[5, 5, 0, 0]}
                         maxBarSize={16}
                         name="News Published"
                       />
                       <Bar
                         dataKey="videos"
-                        fill="url(#videoBarGrad)"
-                        radius={[6, 6, 0, 0]}
+                        fill="#E11D48"
+                        radius={[5, 5, 0, 0]}
                         maxBarSize={16}
                         name="Videos Uploaded"
                       />
                       <Bar
                         dataKey="target"
-                        fill="url(#targetBarGrad)"
-                        radius={[6, 6, 0, 0]}
+                        fill="#7C3AED"
+                        radius={[5, 5, 0, 0]}
                         maxBarSize={16}
                         name="Target Goals"
                       />
@@ -973,177 +957,141 @@ export default function DashboardPage() {
             </div>
 
             {/* Bottom Legend */}
-            <div className="flex flex-wrap items-center justify-between gap-3 mt-4 pt-4 border-t border-slate-100 text-xs font-semibold text-slate-600">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 text-xs font-semibold text-slate-600">
               <div className="flex flex-wrap items-center gap-2.5">
-                <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200/60">
-                  <span className="w-2 h-2 rounded-full bg-[#4E6BFF]" />
-                  <span>News Published</span>
-                </div>
-                <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200/60">
-                  <span className="w-2 h-2 rounded-full bg-[#F43F5E]" />
-                  <span>Videos Uploaded</span>
-                </div>
-                <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200/60">
-                  <span className="w-2 h-2 rounded-full bg-[#8B5CF6]" />
-                  <span>Target Goals</span>
-                </div>
+                <span className="inline-flex items-center gap-2 rounded-full border border-slate-200/80 bg-slate-50/70 px-3 py-1">
+                  <span className="h-2.5 w-2.5 rounded-full bg-[#4E6BFF]" />
+                  News Published
+                </span>
+                <span className="inline-flex items-center gap-2 rounded-full border border-slate-200/80 bg-slate-50/70 px-3 py-1">
+                  <span className="h-2.5 w-2.5 rounded-full bg-[#E11D48]" />
+                  Videos Uploaded
+                </span>
+                <span className="inline-flex items-center gap-2 rounded-full border border-slate-200/80 bg-slate-50/70 px-3 py-1">
+                  <span className="h-2.5 w-2.5 rounded-full bg-[#7C3AED]" />
+                  Target Goals
+                </span>
               </div>
-              <span className="text-[11px] text-slate-400 font-medium">
-                Source: MongoDB live submissions & daily targets
+              <span className="text-[11px] font-medium text-slate-400">
+                Aggregated from approved submissions &amp; daily targets
               </span>
             </div>
           </div>
 
-          {/* Today's production summary */}
+          {/* TODAY'S PRODUCTION SUMMARY (ADMIN & MANAGER) */}
           {!isWorker && (
-          <div className="mt-0 space-y-4 order-2 xl:order-none xl:col-span-12 xl:row-start-2">
-            <div className="flex items-center justify-between">
-              <div>
-                <h4 className="font-extrabold text-slate-900 text-[17px] tracking-tight">
-                  Main Production Metrics{" "}
-                  <span className="text-xs font-semibold text-slate-400">
-                    (Today)
-                  </span>
-                </h4>
+            <div className="order-2 mt-0 space-y-3 xl:order-none xl:col-span-12 xl:row-start-2">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-extrabold tracking-tight text-slate-900">
+                  Today&apos;s Production Summary
+                </h2>
+                <Link
+                  href="/reports"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 whitespace-nowrap"
+                >
+                  View Reports
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
               </div>
-              <Link
-                href={isWorker ? "/submissions/news" : "/reports"}
-                className="px-3.5 py-2 bg-white hover:bg-indigo-50/70 border border-slate-200/80 hover:border-indigo-200 text-slate-700 text-xs font-bold rounded-xl transition-all shadow-sm"
-              >
-                View All
-              </Link>
+
+              <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+                <div className="relative overflow-hidden rounded-[22px] border border-white/15 bg-gradient-to-br from-[#172554] via-[#24418C] to-[#4E6BFF] p-4 text-white shadow-lg shadow-blue-900/15 sm:p-5">
+                  <div className="pointer-events-none absolute -right-5 -top-5 h-20 w-20 rounded-full bg-white/10 blur-xl" />
+                  <div className="relative flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-blue-100">Total Staff</span>
+                    <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-white/15 text-white">
+                      <Users className="h-4 w-4" />
+                    </span>
+                  </div>
+                  <p className="relative mt-3 text-3xl font-black leading-none tracking-tight tabular-nums text-white">
+                    {loading ? "—" : (displayStats.totalWorkers || 0).toLocaleString()}
+                  </p>
+                  <p className="relative mt-1.5 text-[11px] font-medium text-blue-100/80">
+                    {displayStats.activeWorkers ?? displayStats.totalWorkers ?? 0} active accounts
+                  </p>
+                </div>
+
+                <div className="relative overflow-hidden rounded-[22px] border border-white/15 bg-gradient-to-br from-[#4E6BFF] via-[#3F5DF7] to-[#2F4EE8] p-4 text-white shadow-lg shadow-blue-500/20 sm:p-5">
+                  <div className="pointer-events-none absolute -right-5 -top-5 h-20 w-20 rounded-full bg-white/15 blur-xl" />
+                  <div className="relative flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-blue-100">Today News</span>
+                    <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-white/15 text-white">
+                      <FileText className="h-4 w-4" />
+                    </span>
+                  </div>
+                  <p className="relative mt-3 text-3xl font-black leading-none tracking-tight tabular-nums text-white">
+                    {loading ? "—" : (displayStats.todayNews || 0).toLocaleString()}
+                  </p>
+                  <p className="relative mt-1.5 text-[11px] font-medium text-blue-100/80">
+                    All-time {(displayStats.totalNews || 0).toLocaleString()} articles
+                  </p>
+                </div>
+
+                <div className="relative overflow-hidden rounded-[22px] border border-white/15 bg-gradient-to-br from-[#F43F5E] via-[#E11D48] to-[#BE123C] p-4 text-white shadow-lg shadow-rose-500/20 sm:p-5">
+                  <div className="pointer-events-none absolute -right-5 -top-5 h-20 w-20 rounded-full bg-white/15 blur-xl" />
+                  <div className="relative flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-rose-100">Today Videos</span>
+                    <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-white/15 text-white">
+                      <Video className="h-4 w-4" />
+                    </span>
+                  </div>
+                  <p className="relative mt-3 text-3xl font-black leading-none tracking-tight tabular-nums text-white">
+                    {loading ? "—" : (displayStats.todayVideos || 0).toLocaleString()}
+                  </p>
+                  <p className="relative mt-1.5 text-[11px] font-medium text-rose-100/80">
+                    All-time {(displayStats.totalVideos || 0).toLocaleString()} uploads
+                  </p>
+                </div>
+
+                <div className="relative overflow-hidden rounded-[22px] border border-white/15 bg-gradient-to-br from-[#10B981] via-[#059669] to-[#047857] p-4 text-white shadow-lg shadow-emerald-500/20 sm:p-5">
+                  <div className="pointer-events-none absolute -right-5 -top-5 h-20 w-20 rounded-full bg-white/15 blur-xl" />
+                  <div className="relative flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-emerald-100">
+                      {hasDailyTargets ? "Target Met" : "Daily Targets"}
+                    </span>
+                    <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-white/15 text-white">
+                      <Target className="h-4 w-4" />
+                    </span>
+                  </div>
+                  <p className="relative mt-3 text-3xl font-black leading-none tracking-tight tabular-nums text-white">
+                    {loading
+                      ? "—"
+                      : hasDailyTargets
+                        ? `${displayStats.targetCompletionRate || 0}%`
+                        : "N/A"}
+                  </p>
+                  <p className="relative mt-1.5 text-[11px] font-medium text-emerald-100/80">
+                    {displayStats.flaggedCount || 0} flagged submissions
+                  </p>
+                </div>
+              </div>
             </div>
-
-            <div className={`grid grid-cols-2 gap-3.5 ${isWorker ? "sm:grid-cols-2" : "sm:grid-cols-4"}`}>
-              {!isWorker && (
-              <div className="group relative isolate overflow-hidden bg-gradient-to-br from-[#343182] via-[#29266F] to-[#191747] text-white rounded-[24px] p-4 sm:p-5 shadow-[0_16px_30px_-18px_rgba(35,32,104,0.55)] ring-1 ring-white/15 flex flex-col justify-between min-h-[136px] hover:-translate-y-1 hover:shadow-[0_22px_38px_-18px_rgba(35,32,104,0.6)] transition-all duration-200">
-                <div className="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full bg-indigo-300/20 blur-2xl transition-colors group-hover:bg-indigo-200/25" />
-                <div className="pointer-events-none absolute inset-x-5 top-0 h-px bg-gradient-to-r from-transparent via-white/45 to-transparent" />
-                <div className="relative flex items-center justify-between gap-2">
-                  <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/15 shadow-inner">
-                    <Users className="w-[18px] h-[18px] text-white" />
-                  </div>
-                  <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-white/15 text-white/95 border border-white/10 backdrop-blur-sm">
-                    {isWorker
-                      ? "Active"
-                      : `${displayStats.activeWorkers ?? displayStats.totalWorkers ?? 0} active`}
-                  </span>
-                </div>
-                <div className="relative">
-                  <p className="text-[11px] text-white/75 font-semibold truncate">
-                    {isWorker ? "Active Account" : "Total Staff"}
-                  </p>
-                  <h3 className="text-[34px] font-black tracking-[-0.04em] tabular-nums text-white leading-none mt-1">
-                    {isWorker
-                      ? "1"
-                      : (displayStats.totalWorkers || 0).toLocaleString()}
-                  </h3>
-                </div>
-              </div>
-              )}
-
-              <div className="group relative isolate overflow-hidden bg-gradient-to-br from-[#5574FF] via-[#3F5DF7] to-[#2D49D8] text-white rounded-[24px] p-4 sm:p-5 shadow-[0_16px_30px_-18px_rgba(63,93,247,0.55)] ring-1 ring-white/20 flex flex-col justify-between min-h-[136px] hover:-translate-y-1 hover:shadow-[0_22px_38px_-18px_rgba(63,93,247,0.6)] transition-all duration-200">
-                <div className="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full bg-sky-200/20 blur-2xl transition-colors group-hover:bg-sky-100/25" />
-                <div className="pointer-events-none absolute inset-x-5 top-0 h-px bg-gradient-to-r from-transparent via-white/55 to-transparent" />
-                <div className="relative flex items-center justify-between gap-2">
-                  <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/20 shadow-inner">
-                    <FileText className="w-[18px] h-[18px] text-white" />
-                  </div>
-                  <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-white/15 text-white/95 border border-white/10 backdrop-blur-sm">
-                    {isWorker
-                      ? `Target ${displayStats.todayNewsTarget || 0}`
-                      : `All-time ${(displayStats.totalNews || 0).toLocaleString()}`}
-                  </span>
-                </div>
-                <div className="relative">
-                  <p className="text-[11px] text-white/80 font-semibold truncate">
-                    Today News
-                  </p>
-                  <h3 className="text-[34px] font-black tracking-[-0.04em] tabular-nums text-white leading-none mt-1">
-                    {isWorker
-                      ? `${displayStats.todayNewsCount || 0}`
-                      : (displayStats.todayNews || 0).toLocaleString()}
-                  </h3>
-                </div>
-              </div>
-
-              <div className="group relative isolate overflow-hidden bg-gradient-to-br from-[#9865FF] via-[#7C3AED] to-[#6424D3] text-white rounded-[24px] p-4 sm:p-5 shadow-[0_16px_30px_-18px_rgba(124,58,237,0.55)] ring-1 ring-white/20 flex flex-col justify-between min-h-[136px] hover:-translate-y-1 hover:shadow-[0_22px_38px_-18px_rgba(124,58,237,0.6)] transition-all duration-200">
-                <div className="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full bg-fuchsia-200/20 blur-2xl transition-colors group-hover:bg-fuchsia-100/25" />
-                <div className="pointer-events-none absolute inset-x-5 top-0 h-px bg-gradient-to-r from-transparent via-white/55 to-transparent" />
-                <div className="relative flex items-center justify-between gap-2">
-                  <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/20 shadow-inner">
-                    <Video className="w-[18px] h-[18px] text-white" />
-                  </div>
-                  <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-white/15 text-white/95 border border-white/10 backdrop-blur-sm">
-                    {isWorker
-                      ? `Target ${displayStats.todayVideoTarget || 0}`
-                      : `All-time ${(displayStats.totalVideos || 0).toLocaleString()}`}
-                  </span>
-                </div>
-                <div className="relative">
-                  <p className="text-[11px] text-white/80 font-semibold truncate">
-                    Today Videos
-                  </p>
-                  <h3 className="text-[34px] font-black tracking-[-0.04em] tabular-nums text-white leading-none mt-1">
-                    {isWorker
-                      ? `${displayStats.todayVideoCount || 0}`
-                      : (displayStats.todayVideos || 0).toLocaleString()}
-                  </h3>
-                </div>
-              </div>
-
-              {!isWorker && (
-              <div className="group relative isolate overflow-hidden bg-gradient-to-br from-[#FB4568] via-[#E11D48] to-[#BE123C] text-white rounded-[24px] p-4 sm:p-5 shadow-[0_16px_30px_-18px_rgba(225,29,72,0.5)] ring-1 ring-white/20 flex flex-col justify-between min-h-[136px] hover:-translate-y-1 hover:shadow-[0_22px_38px_-18px_rgba(225,29,72,0.58)] transition-all duration-200">
-                <div className="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full bg-rose-200/20 blur-2xl transition-colors group-hover:bg-rose-100/25" />
-                <div className="pointer-events-none absolute inset-x-5 top-0 h-px bg-gradient-to-r from-transparent via-white/55 to-transparent" />
-                <div className="relative flex items-center justify-between gap-2">
-                  <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/20 shadow-inner">
-                    <Target className="w-[18px] h-[18px] text-white" />
-                  </div>
-                  <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-white/15 text-white/95 border border-white/10 backdrop-blur-sm">
-                    {displayStats.flaggedCount || 0} flagged
-                  </span>
-                </div>
-                <div className="relative">
-                  <p className="text-[11px] text-white/80 font-semibold truncate">
-                    {hasDailyTargets ? "Target Met" : "No daily target"}
-                  </p>
-                  <h3 className="text-[34px] font-black tracking-[-0.04em] tabular-nums text-white leading-none mt-1">
-                    {hasDailyTargets
-                      ? `${displayStats.targetCompletionRate || 0}%`
-                      : "N/A"}
-                  </h3>
-                </div>
-              </div>
-              )}
-            </div>
-          </div>
           )}
 
           {/* CARD 5: WORKER DAILY SUBMISSION & TARGET MONITOR TABLE */}
           {(isSuperAdmin || isManager) && (
-            <div className="bg-white/95 rounded-[26px] border border-white shadow-[0_18px_52px_-34px_rgba(15,23,42,0.24)] ring-1 ring-slate-200/70 overflow-hidden mt-1 order-5 xl:order-none xl:col-span-8 xl:row-start-3">
-              <div className="p-5 md:p-6 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
+            <div className="order-5 overflow-hidden rounded-[26px] border border-white bg-white shadow-[0_16px_45px_-30px_rgba(30,41,59,0.35)] ring-1 ring-slate-200/70 xl:order-none xl:col-span-8 xl:row-start-3">
+              <div className="relative overflow-hidden border-b border-white/25 bg-gradient-to-r from-[#2D49D8] via-[#4664F9] to-[#627FFF] p-5 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.4)] backdrop-blur-xl sm:flex-row sm:items-center md:p-6 flex flex-col justify-between gap-4">
+                <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent" />
+                <div className="relative">
                   <div className="flex items-center gap-2.5">
-                    <div className="w-9 h-9 rounded-xl bg-indigo-50 text-[#4E6BFF] border border-indigo-100 flex items-center justify-center">
-                      <Target className="w-4 h-4" />
+                    <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/30 bg-white/20 text-white backdrop-blur-md">
+                      <Target className="h-4 w-4" />
                     </div>
-                    <h3 className="font-bold text-slate-900 text-base">
+                    <h3 className="text-base font-extrabold tracking-tight text-white">
                       {isManager
                         ? "Team Daily Target Monitor"
                         : "Worker Daily Submissions & Target Monitor"}
                     </h3>
                   </div>
-                  <p className="text-xs text-slate-400 mt-1">
-                    Real-time tracking of news articles and video uploads
-                    submitted today (Asia/Dhaka)
+                  <p className="mt-1 text-xs text-blue-50/90">
+                    Real-time tracking of news articles and video uploads submitted today (Asia/Dhaka)
                   </p>
                 </div>
 
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                  <div className="relative w-full sm:w-56">
-                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <div className="relative flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <div className="relative w-full sm:w-52">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/75" />
                     <input
                       type="search"
                       placeholder="Search workers..."
@@ -1152,43 +1100,50 @@ export default function DashboardPage() {
                         setSearchTerm(e.target.value);
                         setWorkerMonitorPage(0);
                       }}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/80 py-2.5 pl-9 pr-3 text-xs font-medium text-slate-700 outline-none transition focus:border-indigo-300 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
+                      className="w-full rounded-xl border border-white/30 bg-white/20 py-2 pl-9 pr-3 text-xs font-medium text-white placeholder:text-white/75 outline-none backdrop-blur-md transition focus:border-white focus:bg-white/30"
                     />
                   </div>
                   <button
-                    onClick={() => setIsAddWorkerOpen(true)}
-                    className="px-4 py-2.5 bg-gradient-to-r from-[#4E6BFF] to-[#6D5DFB] hover:brightness-105 text-white text-xs font-bold rounded-xl transition-all shadow-md shadow-indigo-500/20 flex items-center gap-1.5 cursor-pointer"
+                    type="button"
+                    onClick={() => {
+                      setModalError(null);
+                      setIsAddWorkerOpen(true);
+                    }}
+                    className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-white/40 bg-white/95 px-3.5 py-2 text-xs font-bold text-[#2D49D8] shadow-sm transition hover:bg-white whitespace-nowrap"
                   >
-                    <Plus className="w-3.5 h-3.5" />
+                    <Plus className="h-3.5 w-3.5" />
                     <span>Add Worker</span>
                   </button>
                 </div>
               </div>
 
-              <div className="overflow-x-auto">
-                <table className="w-full border-separate border-spacing-x-0 border-spacing-y-2 text-left text-xs">
+              <div className="overflow-x-auto bg-gradient-to-b from-[#EEF2FF]/70 via-white to-[#EEF2FF]/40 px-3 py-3 sm:px-4">
+                <table className="w-full min-w-[640px] border-separate border-spacing-y-2.5 text-left text-xs">
                   <thead>
-                    <tr className="bg-slate-50/80 text-slate-500 uppercase font-bold border-b border-slate-100 text-[10px] tracking-[0.12em]">
-                      <th className="py-3.5 px-5">Worker Name</th>
-                      <th className="py-3.5 px-4">Department</th>
-                      <th className="py-3.5 px-4 text-center">Today's News</th>
-                      <th className="py-3.5 px-4 text-center">
-                        Today's Videos
-                      </th>
-                      <th className="py-3.5 px-4 text-center">Daily Target</th>
-                      <th className="py-3.5 px-4 text-center">Status</th>
-                      <th className="py-3.5 px-5 text-right">Action</th>
+                    <tr className="bg-gradient-to-r from-[#314EE0] via-[#4664F9] to-[#5B78FF] text-[11px] font-bold uppercase tracking-[0.08em] text-white shadow-[0_6px_16px_-6px_rgba(70,100,249,0.5)]">
+                      <th className="rounded-l-xl py-3 px-4">Worker</th>
+                      <th className="py-3 px-3">Department</th>
+                      <th className="py-3 px-3 text-right">Today&apos;s News</th>
+                      <th className="py-3 px-3 text-right">Today&apos;s Videos</th>
+                      <th className="py-3 px-3">Daily Target</th>
+                      <th className="py-3 px-3 text-center">Status</th>
+                      <th className="rounded-r-xl py-3 px-4 text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {workerDailyList.length === 0 ? (
+                    {loading ? (
+                      Array.from({ length: 4 }).map((_, idx) => (
+                        <tr key={idx}>
+                          <td colSpan={7} className="px-2 py-1">
+                            <div className="h-14 animate-pulse rounded-2xl bg-indigo-100/80" />
+                          </td>
+                        </tr>
+                      ))
+                    ) : workerDailyList.length === 0 ? (
                       <tr>
-                        <td
-                          colSpan={7}
-                          className="py-12 text-center text-slate-400"
-                        >
+                        <td colSpan={7} className="py-12 text-center text-slate-400">
                           <div className="flex flex-col items-center justify-center gap-2">
-                            <Users className="w-8 h-8 text-slate-300" />
+                            <Users className="h-8 w-8 text-slate-300" />
                             <span className="text-xs font-semibold text-slate-500">
                               {searchTerm
                                 ? "No workers found matching your search."
@@ -1200,11 +1155,10 @@ export default function DashboardPage() {
                     ) : (
                       paginatedWorkerDailyList.map((w: any, index: number) => {
                         const workerIndex =
-                          currentWorkerMonitorPage * workerMonitorPageSize +
-                          index;
-                        const color =
-                          WORKER_MONITOR_COLORS[
-                            workerIndex % WORKER_MONITOR_COLORS.length
+                          currentWorkerMonitorPage * workerMonitorPageSize + index;
+                        const theme =
+                          WORKER_CARD_THEMES[
+                            workerIndex % WORKER_CARD_THEMES.length
                           ];
                         const hasDailyTarget =
                           Number(w.todayNewsTarget || 0) +
@@ -1222,117 +1176,121 @@ export default function DashboardPage() {
                         const isAllMet =
                           hasDailyTarget &&
                           (w.status === "TARGET_MET" || completion >= 100);
+                        const totalDone =
+                          Number(w.todayNewsCount || 0) +
+                          Number(w.todayVideoCount || 0);
+                        const totalTarget =
+                          Number(w.todayNewsTarget || 0) +
+                          Number(w.todayVideoTarget || 0);
 
                         return (
                           <tr
                             key={w.workerId}
-                            className={`bg-gradient-to-r text-white shadow-sm transition hover:brightness-110 ${color.row}`}
+                            className={`transition-all duration-200 ${theme.row}`}
                           >
-                            {/* Worker Name & Avatar */}
-                            <td className="rounded-l-xl py-3.5 px-5">
-                              <div className="flex items-center gap-3">
+                            <td className="rounded-l-2xl border-y border-l border-white/35 py-3.5 px-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.4)]">
+                              <div className="flex items-center gap-2.5">
                                 <div
-                                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-gradient-to-br text-xs font-bold text-white shadow-sm ${color.avatar}`}
+                                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-extrabold ${theme.avatar}`}
                                 >
                                   {w.name
                                     ? w.name.slice(0, 1).toUpperCase()
                                     : "W"}
                                 </div>
-                                <div>
-                                  <p className="font-bold leading-tight text-white">
+                                <div className="min-w-0">
+                                  <p className="truncate font-bold text-white">
                                     {w.name}
                                   </p>
-                                  <p className="mt-0.5 text-[11px] text-white/75">
+                                  <p className="truncate text-[11px] text-blue-100/85">
                                     {w.email}
                                   </p>
                                 </div>
                               </div>
                             </td>
 
-                            {/* Department */}
-                            <td className="py-3.5 px-4">
-                              <span className="rounded-md border border-white/25 bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white">
+                            <td className="border-y border-white/35 py-3.5 px-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.4)]">
+                              <span
+                                className={`inline-flex items-center rounded-lg border px-2.5 py-1 text-[11px] font-bold whitespace-nowrap ${theme.dept}`}
+                              >
                                 {w.departmentName || "General Desk"}
                               </span>
                             </td>
 
-                            {/* Today's News */}
-                            <td className="py-3.5 px-4 text-center">
-                              <div className="mx-auto inline-flex min-w-[72px] flex-col items-center rounded-xl border border-white/25 bg-white/15 px-3 py-1.5 shadow-sm">
-                                <span className="text-base font-black leading-none tabular-nums text-white">
-                                  {w.todayNewsCount}
-                                </span>
-                                <span className="mt-1 text-[10px] font-semibold leading-none text-white/75">
-                                  of {w.todayNewsTarget}
-                                </span>
-                              </div>
+                            <td className="border-y border-white/35 py-3.5 px-3 text-right font-extrabold tabular-nums text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.4)]">
+                              {w.todayNewsCount}{" "}
+                              <span className="font-medium text-blue-100/80">
+                                / {w.todayNewsTarget}
+                              </span>
                             </td>
 
-                            {/* Today's Videos */}
-                            <td className="py-3.5 px-4 text-center">
-                              <div className="mx-auto inline-flex min-w-[72px] flex-col items-center rounded-xl border border-white/25 bg-white/15 px-3 py-1.5 shadow-sm">
-                                <span className="text-base font-black leading-none tabular-nums text-white">
-                                  {w.todayVideoCount}
-                                </span>
-                                <span className="mt-1 text-[10px] font-semibold leading-none text-white/75">
-                                  of {w.todayVideoTarget}
-                                </span>
-                              </div>
+                            <td className="border-y border-white/35 py-3.5 px-3 text-right font-extrabold tabular-nums text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.4)]">
+                              {w.todayVideoCount}{" "}
+                              <span className="font-medium text-blue-100/80">
+                                / {w.todayVideoTarget}
+                              </span>
                             </td>
 
-                            {/* Progress Bar */}
-                            <td className="py-3.5 px-4 text-center">
-                              <div className="mx-auto max-w-[120px]">
-                                {hasDailyTarget ? (
-                                  <>
-                                    <div className="mb-1 flex items-center justify-between text-[11px] font-bold text-white">
-                                      <span>{completion}%</span>
-                                      <span className="font-normal text-white/75">
-                                        {Number(w.todayNewsCount || 0) +
-                                          Number(w.todayVideoCount || 0)}
-                                        /{Number(w.todayNewsTarget || 0) +
-                                          Number(w.todayVideoTarget || 0)}
-                                      </span>
-                                    </div>
-                                    <div className="h-2 w-full overflow-hidden rounded-full bg-black/20">
-                                      <div
-                                        className={`h-full rounded-full transition-all duration-300 ${color.progress}`}
-                                        style={{ width: `${completion}%` }}
-                                      />
-                                    </div>
-                                  </>
-                                ) : (
-                                  <span className="inline-flex rounded-full border border-white/25 bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white/90">
-                                    No target
-                                  </span>
-                                )}
-                              </div>
+                            <td className="border-y border-white/35 py-3.5 px-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.4)]">
+                              {hasDailyTarget ? (
+                                <div className="w-24">
+                                  <div className="mb-1 flex items-center justify-between text-[11px] font-bold tabular-nums">
+                                    <span
+                                      className={
+                                        isAllMet
+                                          ? "text-emerald-200"
+                                          : "text-white"
+                                      }
+                                    >
+                                      {completion}%
+                                    </span>
+                                    <span className="font-medium text-blue-100/85">
+                                      {totalDone}/{totalTarget}
+                                    </span>
+                                  </div>
+                                  <div
+                                    className={`h-1.5 w-full overflow-hidden rounded-full ${theme.track}`}
+                                  >
+                                    <div
+                                      className="h-full rounded-full transition-all duration-300"
+                                      style={{
+                                        width: `${completion}%`,
+                                        backgroundColor: isAllMet
+                                          ? "#6EE7B7"
+                                          : "#FFFFFF",
+                                      }}
+                                    />
+                                  </div>
+                                </div>
+                              ) : (
+                                <span className="text-[11px] font-medium text-blue-100/80">
+                                  No target
+                                </span>
+                              )}
                             </td>
 
-                            {/* Status */}
-                            <td className="py-3.5 px-4 text-center">
+                            <td className="border-y border-white/35 py-3.5 px-3 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.4)]">
                               {!hasDailyTarget ? (
-                                <span className="inline-flex items-center rounded-full border border-white/25 bg-white/15 px-2.5 py-1 text-[10px] font-bold text-white">
+                                <span className="text-[11px] font-medium text-blue-100/80">
                                   Not assigned
                                 </span>
                               ) : isAllMet ? (
-                                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10px] font-extrabold text-emerald-700">
-                                  <CheckCircle2 className="h-3 w-3" />
+                                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200/50 bg-emerald-400/25 px-2.5 py-1 text-[10px] font-bold text-white backdrop-blur-md whitespace-nowrap">
+                                  <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-200" />
                                   Target Met
                                 </span>
                               ) : (
-                                <span className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-[10px] font-extrabold text-blue-700">
-                                  <Clock className="h-3 w-3" />
+                                <span className="inline-flex items-center gap-1 rounded-full border border-white/35 bg-white/20 px-2.5 py-1 text-[10px] font-bold text-white backdrop-blur-md whitespace-nowrap">
+                                  <Clock className="h-3 w-3 shrink-0 text-white" />
                                   In Progress
                                 </span>
                               )}
                             </td>
 
-                            {/* Actions */}
-                            <td className="rounded-r-xl py-3.5 px-5 text-right">
+                            <td className="rounded-r-2xl border-y border-r border-white/35 py-3.5 px-4 text-right shadow-[inset_0_1px_0_rgba(255,255,255,0.4)]">
                               <button
+                                type="button"
                                 onClick={() => openTargetModal(w)}
-                                className="cursor-pointer rounded-lg border border-white/80 bg-white/80 px-3 py-2 text-[11px] font-bold text-slate-700 transition-colors hover:bg-white"
+                                className={`cursor-pointer rounded-xl border border-white/40 bg-white/20 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm backdrop-blur-md transition-all whitespace-nowrap ${theme.btnHover}`}
                               >
                                 Assign Target
                               </button>
@@ -1344,9 +1302,10 @@ export default function DashboardPage() {
                   </tbody>
                 </table>
               </div>
+
               {workerMonitorPageCount > 1 && (
                 <div className="flex items-center justify-between border-t border-slate-100 px-5 py-3">
-                  <span className="text-[11px] font-medium text-slate-500">
+                  <span className="text-[11px] font-medium tabular-nums text-slate-500">
                     Showing{" "}
                     {currentWorkerMonitorPage * workerMonitorPageSize + 1}-
                     {Math.min(
@@ -1363,11 +1322,11 @@ export default function DashboardPage() {
                         setWorkerMonitorPage(currentWorkerMonitorPage - 1)
                       }
                       disabled={currentWorkerMonitorPage === 0}
-                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-40"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <ChevronLeft className="h-4 w-4" />
                     </button>
-                    <span className="min-w-10 text-center text-[11px] font-bold text-slate-600">
+                    <span className="min-w-10 text-center text-[11px] font-bold tabular-nums text-slate-600">
                       {currentWorkerMonitorPage + 1}/{workerMonitorPageCount}
                     </span>
                     <button
@@ -1379,7 +1338,7 @@ export default function DashboardPage() {
                       disabled={
                         currentWorkerMonitorPage >= workerMonitorPageCount - 1
                       }
-                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-40"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <ChevronRight className="h-4 w-4" />
                     </button>
@@ -1391,34 +1350,41 @@ export default function DashboardPage() {
         </div>
 
         <div className="contents">
-          {/* CARD 1: IN PROGRESS (ADMIN & MANAGER ONLY - REAL USER DATA ONLY) */}
+          {/* IN PROGRESS CARD (ADMIN & MANAGER) */}
           {(isSuperAdmin || isManager) && (
-            <div className="bg-white/95 rounded-[26px] p-5 md:p-6 border border-white shadow-[0_18px_52px_-34px_rgba(15,23,42,0.24)] ring-1 ring-slate-200/70 flex flex-col justify-between order-3 xl:order-none xl:col-span-4 xl:row-start-1">
+            <div className="order-3 flex flex-col justify-between overflow-hidden rounded-[26px] border border-white bg-white shadow-[0_16px_45px_-30px_rgba(30,41,59,0.35)] ring-1 ring-slate-200/70 xl:order-none xl:col-span-4 xl:row-start-1">
               <div>
-                <div className="flex items-center justify-between mb-5">
-                  <div className="flex items-center gap-2">
-                    <span className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center">
-                      <Clock className="w-4 h-4 text-[#4E6BFF]" />
+                <div className="relative flex items-center justify-between gap-2 overflow-hidden border-b border-white/25 bg-gradient-to-r from-[#2D49D8] via-[#4664F9] to-[#627FFF] p-5 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.4)] backdrop-blur-xl">
+                  <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent" />
+                  <div className="relative flex items-center gap-2.5">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/30 bg-white/20 text-white backdrop-blur-md">
+                      <Clock className="h-4 w-4" />
                     </span>
-                    <h4 className="font-extrabold text-slate-900 text-base tracking-tight">
+                    <h3 className="text-base font-extrabold tracking-tight text-white">
                       In Progress
-                    </h4>
+                    </h3>
                   </div>
                   <Link
                     href="/workers"
-                    className="px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-[#3D50BD] text-[11px] font-bold rounded-xl transition-colors"
+                    className="relative rounded-xl border border-white/35 bg-white/20 px-3 py-1.5 text-[11px] font-bold text-white backdrop-blur-md transition-colors hover:bg-white hover:text-[#2D49D8] whitespace-nowrap"
                   >
                     View all
                   </Link>
                 </div>
 
-                {/* Progress items: REAL WORKER SUBMISSIONS ONLY */}
-                <div className="space-y-3">
-                  {inProgressWorkers.length > 0 ? (
+                <div className="space-y-3 p-5 md:p-6">
+                  {loading ? (
+                    Array.from({ length: 4 }).map((_, idx) => (
+                      <div key={idx} className="h-24 animate-pulse rounded-xl bg-indigo-100/70" />
+                    ))
+                  ) : inProgressWorkers.length > 0 ? (
                     inProgressWorkers.map((w: any, index: number) => {
-                      const color = IN_PROGRESS_COLORS[
-                        index % IN_PROGRESS_COLORS.length
-                      ];
+                      const workerIndex =
+                        currentInProgressPage * inProgressPageSize + index;
+                      const theme =
+                        WORKER_CARD_THEMES[
+                          workerIndex % WORKER_CARD_THEMES.length
+                        ];
                       const hasDailyTarget =
                         Number(w.todayNewsTarget || 0) +
                           Number(w.todayVideoTarget || 0) >
@@ -1434,100 +1400,94 @@ export default function DashboardPage() {
                         : 0;
                       return (
                         <div
-                          key={w.workerId || index}
-                          className={`group relative isolate overflow-hidden rounded-[20px] bg-gradient-to-br p-3.5 text-white shadow-[0_10px_24px_-16px_rgba(15,23,42,0.6)] ring-1 ring-white/15 transition-all duration-200 hover:-translate-y-0.5 ${color.gradient}`}
+                          key={w.workerId || workerIndex}
+                          className={`rounded-2xl border p-3.5 transition-all duration-200 ${theme.card}`}
                         >
-                          <div
-                            className={`pointer-events-none absolute -right-5 -top-6 h-20 w-20 rounded-full blur-2xl ${color.glow}`}
-                          />
-                          <div className="pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent via-white/45 to-transparent" />
-                          <div className="relative space-y-3">
-                            <div className="flex items-center justify-between gap-3">
-                              <div className="flex min-w-0 items-center gap-2.5">
-                                <span
-                                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/15 text-xs font-bold text-white shadow-inner backdrop-blur-md"
-                                >
-                                  {w.name?.charAt(0)?.toUpperCase() || "W"}
-                                </span>
-                                <span className="truncate text-sm font-semibold text-white">
-                                  {w.name}
-                                </span>
-                              </div>
-                              {hasDailyTarget ? (
-                                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/15 bg-white/10 px-2 py-1 text-xs font-semibold tabular-nums text-white">
-                                  {completion}%
-                                  <span className="text-[10px] font-medium text-white/70">
-                                    done
-                                  </span>
-                                </span>
-                              ) : (
-                                <span className="shrink-0 rounded-full border border-white/15 bg-white/10 px-2 py-1 text-[10px] font-medium text-white/75">
-                                  No target
-                                </span>
-                              )}
-                            </div>
+                          <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 via-white/[0.05] to-transparent" />
+                          <div className="pointer-events-none absolute -right-6 -top-6 h-20 w-20 rounded-full bg-white/20 blur-xl" />
 
-                            <div className="grid grid-cols-2 gap-2">
-                              <div className="min-w-0 rounded-xl border border-white/10 bg-white/10 px-2.5 py-2">
-                                <div className="flex items-center gap-1.5 text-[10px] font-medium text-white/75">
-                                  <FileText className="h-3.5 w-3.5 shrink-0" />
-                                  <span>News</span>
-                                </div>
-                                <div className="mt-1 text-sm font-bold tabular-nums text-white">
-                                  {w.todayNewsCount || 0}
-                                  <span className="ml-1 text-xs font-medium text-white/65">
-                                    / {w.todayNewsTarget || 0}
-                                  </span>
-                                </div>
-                              </div>
-                              <div className="min-w-0 rounded-xl border border-white/10 bg-white/10 px-2.5 py-2">
-                                <div className="flex items-center gap-1.5 text-[10px] font-medium text-white/75">
-                                  <Video className="h-3.5 w-3.5 shrink-0" />
-                                  <span>Videos</span>
-                                </div>
-                                <div className="mt-1 text-sm font-bold tabular-nums text-white">
-                                  {w.todayVideoCount || 0}
-                                  <span className="ml-1 text-xs font-medium text-white/65">
-                                    / {w.todayVideoTarget || 0}
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
-
-                            {hasDailyTarget && (
-                              <div
-                                role="progressbar"
-                                aria-label={`${w.name} daily target completion`}
-                                aria-valuemin={0}
-                                aria-valuemax={100}
-                                aria-valuenow={completion}
-                                className="h-1.5 w-full overflow-hidden rounded-full bg-white/20"
+                          <div className="relative flex items-center justify-between gap-3">
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <span
+                                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-xs font-extrabold ${theme.avatar}`}
                               >
-                                <div
-                                  className="h-full rounded-full bg-white/90 transition-[width] duration-300"
-                                  style={{ width: `${completion}%` }}
-                                />
-                              </div>
+                                {w.name?.charAt(0)?.toUpperCase() || "W"}
+                              </span>
+                              <span className="truncate text-sm font-bold text-white">
+                                {w.name}
+                              </span>
+                            </div>
+                            {hasDailyTarget ? (
+                              <span
+                                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${theme.badge}`}
+                              >
+                                {completion}%
+                              </span>
+                            ) : (
+                              <span className="shrink-0 text-[11px] font-medium text-blue-100/80">
+                                No target
+                              </span>
                             )}
                           </div>
+
+                          <div className="relative mt-2.5 flex items-center justify-between gap-3 text-xs text-blue-50">
+                            <span className="inline-flex items-center gap-1.5 tabular-nums">
+                              <FileText className="h-3.5 w-3.5 text-white/90" />
+                              <strong className="font-extrabold text-white">
+                                {w.todayNewsCount || 0}
+                              </strong>
+                              <span className="text-blue-100/85">
+                                / {w.todayNewsTarget || 0} news
+                              </span>
+                            </span>
+                            <span className="inline-flex items-center gap-1.5 tabular-nums">
+                              <Video className="h-3.5 w-3.5 text-white/90" />
+                              <strong className="font-extrabold text-white">
+                                {w.todayVideoCount || 0}
+                              </strong>
+                              <span className="text-blue-100/85">
+                                / {w.todayVideoTarget || 0} videos
+                              </span>
+                            </span>
+                          </div>
+
+                          {hasDailyTarget && (
+                            <div
+                              role="progressbar"
+                              aria-label={`${w.name} daily target completion`}
+                              aria-valuemin={0}
+                              aria-valuemax={100}
+                              aria-valuenow={completion}
+                              className={`relative mt-2.5 h-2 w-full overflow-hidden rounded-full ${theme.track}`}
+                            >
+                              <div
+                                className="h-full rounded-full transition-[width] duration-300"
+                                style={{
+                                  width: `${completion}%`,
+                                  backgroundColor:
+                                    completion >= 100 ? "#6EE7B7" : "#FFFFFF",
+                                }}
+                              />
+                            </div>
+                          )}
                         </div>
                       );
                     })
                   ) : (
                     <div className="py-8 text-center text-slate-400">
-                      <Users className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                      <Users className="mx-auto mb-2 h-8 w-8 text-slate-300" />
                       <p className="text-xs font-semibold text-slate-600">
                         No active workers registered
                       </p>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
+                      <p className="mt-0.5 text-[11px] text-slate-400">
                         Worker progress will appear here once they are active.
                       </p>
                     </div>
                   )}
-                </div>
+
                 {inProgressPageCount > 1 && (
                   <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
-                    <span className="text-xs font-medium text-slate-500">
+                    <span className="text-xs font-medium tabular-nums text-slate-500">
                       Showing {currentInProgressPage * inProgressPageSize + 1}-
                       {Math.min(
                         (currentInProgressPage + 1) * inProgressPageSize,
@@ -1545,7 +1505,7 @@ export default function DashboardPage() {
                         disabled={currentInProgressPage === 0}
                         className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
                       >
-                        <ChevronLeft className="w-4 h-4" />
+                        <ChevronLeft className="h-4 w-4" />
                       </button>
                       <button
                         type="button"
@@ -1558,82 +1518,107 @@ export default function DashboardPage() {
                         }
                         className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
                       >
-                        <ChevronRight className="w-4 h-4" />
+                        <ChevronRight className="h-4 w-4" />
                       </button>
                     </div>
                   </div>
                 )}
+                </div>
               </div>
-
             </div>
           )}
 
-          {/* FOR WORKERS ONLY: QUICK SUBMISSION CARD */}
+          {/* WORKER QUICK SUBMISSION & MINI LEADERBOARD */}
           {isWorker && (
             <div className="order-3 flex flex-col gap-5 xl:order-none xl:col-span-4 xl:row-start-1">
-              <div className="relative isolate h-fit self-start overflow-hidden rounded-[26px] border border-indigo-100 bg-gradient-to-br from-white via-white to-indigo-50/80 p-5 shadow-[0_20px_50px_-32px_rgba(63,93,247,0.35)] ring-1 ring-white md:p-6">
-                <div className="pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full bg-indigo-200/35 blur-3xl" />
-                <div className="relative">
-                  <div className="mb-2 flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-[#5574FF] to-[#343182] text-white shadow-lg shadow-indigo-500/25">
-                      <Target className="h-[18px] w-[18px]" />
-                    </div>
-                    <div>
-                      <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-indigo-500">
-                        Worker tools
-                      </p>
-                      <h4 className="text-base font-extrabold tracking-tight text-slate-900">
-                        Daily Production
-                      </h4>
-                    </div>
+              <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_10px_-4px_rgba(20,33,61,0.06)] md:p-6">
+                <div className="mb-3 flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-indigo-100 bg-indigo-50 text-[#4E6BFF]">
+                    <Target className="h-5 w-5" />
                   </div>
-                  <p className="mb-5 text-xs leading-relaxed text-slate-500">
-                    Submit news articles and video links to meet your daily
-                    production target. Valid submissions are auto-verified in real
-                    time.
-                  </p>
-
-                  <div className="space-y-3">
-                    <Link
-                      href="/submissions/news?submit=1"
-                      className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#5574FF] to-[#3D5AF1] px-4 py-3.5 text-center text-xs font-bold text-white shadow-lg shadow-blue-500/25 transition-all hover:-translate-y-0.5 hover:shadow-xl hover:shadow-blue-500/30 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200"
-                    >
-                      <Plus className="w-4 h-4" />
-                      <span>Submit News Article</span>
-                    </Link>
-
-                    <Link
-                      href="/submissions/videos"
-                      className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#9865FF] to-[#6424D3] px-4 py-3.5 text-center text-xs font-bold text-white shadow-lg shadow-purple-500/25 transition-all hover:-translate-y-0.5 hover:shadow-xl hover:shadow-purple-500/30 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-purple-200"
-                    >
-                      <Plus className="w-4 h-4" />
-                      <span>Submit Facebook Video</span>
-                    </Link>
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#4E6BFF]">
+                      Worker tools
+                    </p>
+                    <h3 className="text-base font-extrabold tracking-tight text-slate-900">
+                      Daily Production
+                    </h3>
                   </div>
+                </div>
+                <p className="mb-4 text-xs leading-relaxed text-slate-500">
+                  Submit news articles and video links to meet your daily production target.
+                </p>
+
+                <div className="mb-4 grid grid-cols-2 gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3">
+                  <div>
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                      Today&apos;s News
+                    </p>
+                    <p className="mt-1 text-base font-extrabold tabular-nums text-slate-900">
+                      {displayStats.todayNewsCount || 0}
+                      <span className="text-xs font-medium text-slate-400">
+                        {" "}
+                        / {displayStats.todayNewsTarget || 0}
+                      </span>
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                      Today&apos;s Videos
+                    </p>
+                    <p className="mt-1 text-base font-extrabold tabular-nums text-slate-900">
+                      {displayStats.todayVideoCount || 0}
+                      <span className="text-xs font-medium text-slate-400">
+                        {" "}
+                        / {displayStats.todayVideoTarget || 0}
+                      </span>
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  <Link
+                    href="/submissions/news?submit=1"
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#4E6BFF] px-4 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#3B55E6]"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Submit News Article</span>
+                  </Link>
+
+                  <Link
+                    href="/submissions/videos?submit=1"
+                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs font-bold text-slate-800 transition hover:border-[#4E6BFF]/40 hover:bg-indigo-50/60 hover:text-[#4E6BFF]"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Submit Facebook Video</span>
+                  </Link>
                 </div>
               </div>
 
               <section
                 aria-labelledby="worker-leaderboard-heading"
-                className="overflow-hidden rounded-[26px] border border-white bg-white/95 p-4 shadow-[0_18px_52px_-34px_rgba(15,23,42,0.24)] ring-1 ring-slate-200/70 sm:p-5"
+                className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_10px_-4px_rgba(20,33,61,0.06)]"
               >
                 <div className="mb-3 flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-100 bg-gradient-to-br from-amber-50 to-orange-100 text-amber-600">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-200 bg-amber-50 text-amber-600">
                       <Trophy className="h-4 w-4" />
                     </span>
                     <div className="min-w-0">
-                      <p className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-indigo-500">
+                      <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
                         Team rankings
                       </p>
-                      <h4 id="worker-leaderboard-heading" className="truncate text-sm font-extrabold text-slate-900">
+                      <h3
+                        id="worker-leaderboard-heading"
+                        className="truncate text-sm font-extrabold text-slate-900"
+                      >
                         Leaderboard
-                      </h4>
+                      </h3>
                     </div>
                   </div>
                   <Link
                     href="/performance"
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-[10px] font-bold text-indigo-600 transition hover:bg-indigo-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold text-[#4E6BFF] transition hover:bg-indigo-50"
                   >
                     View all
                     <ArrowRight className="h-3 w-3" />
@@ -1645,17 +1630,18 @@ export default function DashboardPage() {
                     {[0, 1, 2].map((item) => (
                       <div
                         key={item}
-                        className={`h-28 animate-pulse rounded-2xl bg-slate-50 ${
+                        className={`h-28 animate-pulse rounded-xl bg-slate-100 ${
                           item === 0 ? "col-span-2 mx-auto w-full max-w-[190px]" : ""
                         }`}
                       />
                     ))}
                   </div>
                 ) : topPerformers.length > 0 ? (
-                  <ol className="grid grid-cols-2 items-stretch gap-2">
+                  <ol className="grid grid-cols-2 items-stretch gap-2.5">
                     {topPerformers.slice(0, 3).map((performer: any) => {
                       const isLeader = performer.rank === 1;
-                      const isSecondPlaceOnly = topPerformers.length === 2 && performer.rank === 2;
+                      const isSecondPlaceOnly =
+                        topPerformers.length === 2 && performer.rank === 2;
                       const initials = performer.name
                         .trim()
                         .split(/\s+/)
@@ -1667,49 +1653,58 @@ export default function DashboardPage() {
                       return (
                         <li
                           key={performer.workerId}
-                          className={`relative flex min-h-28 flex-col items-center justify-center overflow-hidden rounded-2xl border p-3 text-center transition hover:-translate-y-0.5 ${
+                          className={`relative flex min-h-28 flex-col items-center justify-center rounded-xl border p-3 text-center ${
                             isLeader
-                              ? "col-span-2 mx-auto w-full max-w-[190px] border-indigo-300 bg-gradient-to-br from-[#101735] via-[#1B2860] to-[#3556E8] text-white shadow-lg shadow-indigo-900/15"
+                              ? "col-span-2 mx-auto w-full max-w-[200px] border-[#1E3158] bg-gradient-to-br from-[#14213D] to-[#26418A] text-white"
                               : isSecondPlaceOnly
-                                ? "col-span-2 mx-auto w-full max-w-[190px] border-sky-200 bg-gradient-to-br from-sky-50 to-white text-slate-800"
-                                : performer.rank === 2
-                                  ? "mx-auto w-full max-w-[200px] border-sky-200 bg-gradient-to-br from-sky-50 to-white text-slate-800"
-                                  : "mx-auto w-full max-w-[200px] border-violet-200 bg-gradient-to-br from-violet-50 to-white text-slate-800"
+                                ? "col-span-2 mx-auto w-full max-w-[200px] border-slate-200 bg-slate-50/70 text-slate-800"
+                                : "mx-auto w-full border-slate-200 bg-slate-50/70 text-slate-800"
                           }`}
                         >
-                          <span className={`absolute left-2.5 top-2.5 rounded-full px-2 py-1 text-[9px] font-extrabold ${
-                            isLeader
-                              ? "bg-amber-300/20 text-amber-100 ring-1 ring-amber-200/30"
-                              : performer.rank === 2
-                                ? "bg-sky-100 text-sky-700"
-                                : "bg-violet-100 text-violet-700"
-                          }`}>
+                          <span
+                            className={`absolute left-2.5 top-2 text-[10px] font-extrabold tabular-nums ${
+                              isLeader ? "text-amber-300" : "text-slate-400"
+                            }`}
+                          >
                             #{performer.rank}
                           </span>
-                          <span className={`mt-3 flex h-9 w-9 items-center justify-center overflow-hidden rounded-full text-[10px] font-extrabold ${
-                            isLeader
-                              ? "bg-white/15 text-white ring-1 ring-white/25"
-                              : performer.rank === 2
-                                ? "bg-sky-200 text-sky-800"
-                                : "bg-violet-200 text-violet-800"
-                          }`}>
+                          <span
+                            className={`mt-2 flex h-9 w-9 items-center justify-center overflow-hidden rounded-full text-[10px] font-extrabold ${
+                              isLeader
+                                ? "bg-white/15 text-white ring-1 ring-white/25"
+                                : "border border-indigo-100 bg-indigo-50 text-[#4E6BFF]"
+                            }`}
+                          >
                             {performer.avatarUrl ? (
-                              <img src={performer.avatarUrl} alt="" className="h-full w-full object-cover" />
-                            ) : initials}
+                              <img
+                                src={performer.avatarUrl}
+                                alt={performer.name}
+                                referrerPolicy="no-referrer"
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              initials
+                            )}
                           </span>
-                          <p className={`mt-1.5 w-full truncate text-[11px] font-extrabold ${
-                            isLeader ? "text-white" : "text-slate-800"
-                          }`}>
+                          <p
+                            className={`mt-1.5 w-full truncate text-xs font-extrabold ${
+                              isLeader ? "text-white" : "text-slate-900"
+                            }`}
+                          >
                             {performer.name}
                           </p>
-                          <p className={`mt-0.5 text-[10px] font-bold ${
-                            isLeader ? "text-indigo-100" : "text-indigo-700"
-                          }`}>
+                          <p
+                            className={`mt-0.5 text-[11px] font-bold tabular-nums ${
+                              isLeader ? "text-blue-200" : "text-[#4E6BFF]"
+                            }`}
+                          >
                             {performer.totalWorks} works
                           </p>
-                          <p className={`text-[9px] ${
-                            isLeader ? "text-white/70" : "text-slate-500"
-                          }`}>
+                          <p
+                            className={`text-[10px] tabular-nums ${
+                              isLeader ? "text-white/70" : "text-slate-500"
+                            }`}
+                          >
                             {performer.newsCount} news · {performer.videoCount} videos
                           </p>
                         </li>
@@ -1717,7 +1712,7 @@ export default function DashboardPage() {
                     })}
                   </ol>
                 ) : (
-                  <p className="rounded-xl bg-slate-50 px-3 py-4 text-center text-[11px] leading-5 text-slate-500">
+                  <p className="rounded-xl bg-slate-50 px-3 py-4 text-center text-xs leading-5 text-slate-500">
                     Team rankings will appear after submissions are recorded.
                   </p>
                 )}
@@ -1725,280 +1720,312 @@ export default function DashboardPage() {
             </div>
           )}
 
-          {/* CARD 2: WORKER TARGET COMPLETION GAUGE & RATES */}
+          {/* TARGET COMPLETION DONUT & RATES */}
           {!isWorker && (
-          <div className="bg-white/95 rounded-[26px] p-5 md:p-6 border border-white shadow-[0_18px_52px_-34px_rgba(15,23,42,0.24)] ring-1 ring-slate-200/70 order-4 xl:order-none xl:col-span-4 xl:row-start-3">
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#5574FF] to-[#2D49D8] text-white shadow-md shadow-blue-900/20">
-                  <Target className="h-4 w-4" />
+            <div className="order-4 overflow-hidden rounded-[26px] border border-white bg-white shadow-[0_16px_45px_-30px_rgba(30,41,59,0.35)] ring-1 ring-slate-200/70 xl:order-none xl:col-span-4 xl:row-start-3">
+              <div className="relative mb-4 flex items-center justify-between gap-2 overflow-hidden border-b border-white/25 bg-gradient-to-r from-[#0F766E] via-[#0D9488] to-[#10B981] p-5 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.4)] backdrop-blur-xl">
+                <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent" />
+                <div className="relative flex items-center gap-2.5">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/30 bg-white/20 text-white backdrop-blur-md">
+                    <Target className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-extrabold tracking-tight text-white">
+                      Target Completion
+                    </h3>
+                    <p className="text-[11px] font-medium text-blue-50/90">
+                      Worker individual completion rate
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h4 className="font-extrabold text-slate-900 text-base tracking-tight">
-                    Target Completion
-                  </h4>
-                  <p className="text-[11px] text-slate-500 font-medium">
-                    Worker individual completion rate
-                  </p>
-                </div>
-              </div>
-              <span className="text-[10px] font-extrabold uppercase tracking-wider text-white px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#5574FF] to-[#2D49D8] shadow-sm">
-                Today
-              </span>
-            </div>
-
-            {/* Radial Donut Gauge */}
-            <div className="relative w-52 h-52 mx-auto flex items-center justify-center">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={donutGaugeData}
-                    innerRadius={66}
-                    outerRadius={88}
-                    paddingAngle={donutGaugeData.length > 1 ? 3 : 0}
-                    cornerRadius={8}
-                    startAngle={90}
-                    endAngle={-270}
-                    dataKey="value"
-                    strokeWidth={0}
-                  >
-                    {donutGaugeData.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={entry.color} />
-                    ))}
-                  </Pie>
-                </PieChart>
-              </ResponsiveContainer>
-
-              <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                <span className="text-4xl font-black text-slate-900 tracking-tight">
-                  {averageTargetCompletion === null
-                    ? "N/A"
-                    : `${averageTargetCompletion}%`}
-                </span>
-                <span className="text-xs text-slate-500 font-bold mt-1">
-                  {hasCompletionTargets ? "Average Met" : "No targets"}
+                <span className="relative rounded-full border border-white/35 bg-white/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white backdrop-blur-md">
+                  Today
                 </span>
               </div>
-            </div>
 
-            {/* Bottom Worker Completion List (K Koto % Complete Korse) */}
-            <div className="space-y-2.5 mt-6 pt-5 border-t border-slate-100">
-              {workerProgressEntries.length === 0 ? (
-                <div className="py-2 text-center text-slate-400 text-xs font-semibold">
-                  No workers assigned yet.
+              <div className="px-5 pb-5 md:px-6 md:pb-6">
+              {/* Radial Donut Gauge */}
+              <div className="relative mx-auto flex h-52 w-52 items-center justify-center">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={donutGaugeData}
+                      innerRadius={66}
+                      outerRadius={88}
+                      paddingAngle={donutGaugeData.length > 1 ? 3 : 0}
+                      cornerRadius={8}
+                      startAngle={90}
+                      endAngle={-270}
+                      dataKey="value"
+                      strokeWidth={0}
+                    >
+                      {donutGaugeData.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={entry.color} />
+                      ))}
+                    </Pie>
+                  </PieChart>
+                </ResponsiveContainer>
+
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+                  <span className="text-4xl font-extrabold tracking-tight tabular-nums text-slate-900">
+                    {averageTargetCompletion === null
+                      ? "N/A"
+                      : `${averageTargetCompletion}%`}
+                  </span>
+                  <span className="mt-1 text-xs font-semibold text-slate-500">
+                    {hasCompletionTargets ? "Average Met" : "No targets"}
+                  </span>
                 </div>
-              ) : (
-                <>
-                  {paginatedTargetCompletionWorkers.map(
-                    (w: any, idx: number) => {
-                      const workerIndex =
-                        currentTargetCompletionPage * targetCompletionPageSize +
-                        idx;
-                      const workerColor =
-                        WORKER_COLORS[workerIndex % WORKER_COLORS.length];
-                      const color =
-                        IN_PROGRESS_COLORS[
-                          workerIndex % IN_PROGRESS_COLORS.length
-                        ];
-                      const totalDone =
-                        (Number(w.todayNewsCount) || 0) +
-                        (Number(w.todayVideoCount) || 0);
-                      const totalTarget =
-                        (Number(w.todayNewsTarget) || 0) +
-                        (Number(w.todayVideoTarget) || 0);
-                      const hasTarget = totalTarget > 0;
-                      const completion = hasTarget
-                        ? Math.min(
-                            100,
-                            Math.round(
-                              (Math.max(0, totalDone) / totalTarget) * 100,
-                            ),
-                          )
-                        : null;
+              </div>
 
-                      return (
-                        <div
-                          key={w.workerId || idx}
-                          className={`rounded-xl bg-gradient-to-r px-3 py-2.5 text-white shadow-sm transition hover:brightness-110 ${color.gradient}`}
-                        >
-                          <div className="flex items-center justify-between text-xs">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span
-                                className="w-2.5 h-2.5 rounded-full shrink-0 ring-2 ring-white/35"
-                                style={{ backgroundColor: workerColor }}
-                              />
-                              <span className="font-bold text-white truncate">
-                                {w.name}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <span className="text-[11px] text-white/75 font-medium">
-                                {hasTarget
-                                  ? `${totalDone}/${totalTarget} works`
-                                  : `${totalDone} works`}
-                              </span>
-                              <span className="font-extrabold text-white px-2 py-0.5 rounded-md border border-white/25 bg-white/15 text-[11px]">
-                                {hasTarget ? `${completion}%` : "No target"}
-                              </span>
-                            </div>
-                          </div>
+              {/* Worker Completion List */}
+              <div className="mt-5 space-y-2.5 border-t border-slate-100 pt-5">
+                {workerProgressEntries.length === 0 ? (
+                  <div className="py-2 text-center text-xs font-semibold text-slate-400">
+                    No workers assigned yet.
+                  </div>
+                ) : (
+                  <>
+                    {paginatedTargetCompletionWorkers.map(
+                      (w: any, idx: number) => {
+                        const workerIndex =
+                          currentTargetCompletionPage *
+                            targetCompletionPageSize +
+                          idx;
+                        const workerColor =
+                          WORKER_COLORS[workerIndex % WORKER_COLORS.length];
+                        const totalDone =
+                          (Number(w.todayNewsCount) || 0) +
+                          (Number(w.todayVideoCount) || 0);
+                        const totalTarget =
+                          (Number(w.todayNewsTarget) || 0) +
+                          (Number(w.todayVideoTarget) || 0);
+                        const hasTarget = totalTarget > 0;
+                        const completion = hasTarget
+                          ? Math.min(
+                              100,
+                              Math.round(
+                                (Math.max(0, totalDone) / totalTarget) * 100,
+                              ),
+                            )
+                          : null;
 
-                          {hasTarget && (
-                            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-black/20">
+                        const theme =
+                          WORKER_CARD_THEMES[
+                            workerIndex % WORKER_CARD_THEMES.length
+                          ];
+
+                        return (
+                          <div
+                            key={w.workerId || workerIndex}
+                            className={`rounded-xl border px-3 py-2.5 transition-all ${theme.card}`}
+                          >
+                            <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent" />
+                            <div className="relative flex items-center justify-between gap-2 text-xs">
+                              <div className="flex min-w-0 items-center gap-2">
+                                <span
+                                  className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/80 shadow-sm"
+                                  style={{ backgroundColor: "#FFFFFF" }}
+                                />
+                                <span className="truncate font-bold text-white">
+                                  {w.name}
+                                </span>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-2 tabular-nums">
+                                <span className="text-[11px] font-semibold text-blue-100/90">
+                                  {hasTarget
+                                    ? `${totalDone}/${totalTarget}`
+                                    : `${totalDone} works`}
+                                </span>
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold ${theme.badge}`}
+                                >
+                                  {hasTarget ? `${completion}%` : "—"}
+                                </span>
+                              </div>
+                            </div>
+
+                            {hasTarget && (
                               <div
-                                className="h-full rounded-full transition-all duration-300"
-                                style={{
-                                  backgroundColor: workerColor,
-                                  width: `${completion}%`,
-                                }}
-                              />
-                            </div>
-                          )}
-                        </div>
-                      );
-                    },
-                  )}
-                  {targetCompletionPageCount > 1 && (
-                    <div className="flex items-center justify-between pt-1">
-                      <span className="text-[10px] font-medium text-slate-500">
-                        Showing{" "}
-                        {currentTargetCompletionPage *
-                          targetCompletionPageSize +
-                          1}
-                        -
-                        {Math.min(
-                          (currentTargetCompletionPage + 1) *
-                            targetCompletionPageSize,
-                          workerProgressEntries.length,
-                        )}{" "}
-                        of {workerProgressEntries.length}
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          aria-label="Previous target completion page"
-                          onClick={() =>
-                            setTargetCompletionPage(
-                              currentTargetCompletionPage - 1,
-                            )
-                          }
-                          disabled={currentTargetCompletionPage === 0}
-                          className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-40"
-                        >
-                          <ChevronLeft className="h-3.5 w-3.5" />
-                        </button>
-                        <span className="min-w-8 text-center text-[10px] font-bold text-slate-600">
-                          {currentTargetCompletionPage + 1}/
-                          {targetCompletionPageCount}
+                                className={`relative mt-2 h-1.5 w-full overflow-hidden rounded-full ${theme.track}`}
+                              >
+                                <div
+                                  className="h-full rounded-full transition-all duration-300"
+                                  style={{
+                                    backgroundColor:
+                                      (completion || 0) >= 100
+                                        ? "#6EE7B7"
+                                        : "#FFFFFF",
+                                    width: `${completion}%`,
+                                  }}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        );
+                      },
+                    )}
+                    {targetCompletionPageCount > 1 && (
+                      <div className="flex items-center justify-between pt-1">
+                        <span className="text-[11px] font-medium tabular-nums text-slate-500">
+                          Showing{" "}
+                          {currentTargetCompletionPage *
+                            targetCompletionPageSize +
+                            1}
+                          -
+                          {Math.min(
+                            (currentTargetCompletionPage + 1) *
+                              targetCompletionPageSize,
+                            workerProgressEntries.length,
+                          )}{" "}
+                          of {workerProgressEntries.length}
                         </span>
-                        <button
-                          type="button"
-                          aria-label="Next target completion page"
-                          onClick={() =>
-                            setTargetCompletionPage(
-                              currentTargetCompletionPage + 1,
-                            )
-                          }
-                          disabled={
-                            currentTargetCompletionPage >=
-                            targetCompletionPageCount - 1
-                          }
-                          className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-40"
-                        >
-                          <ChevronRight className="h-3.5 w-3.5" />
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            aria-label="Previous target completion page"
+                            onClick={() =>
+                              setTargetCompletionPage(
+                                currentTargetCompletionPage - 1,
+                              )
+                            }
+                            disabled={currentTargetCompletionPage === 0}
+                            className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            <ChevronLeft className="h-3.5 w-3.5" />
+                          </button>
+                          <span className="min-w-8 text-center text-[11px] font-bold tabular-nums text-slate-600">
+                            {currentTargetCompletionPage + 1}/
+                            {targetCompletionPageCount}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label="Next target completion page"
+                            onClick={() =>
+                              setTargetCompletionPage(
+                                currentTargetCompletionPage + 1,
+                              )
+                            }
+                            disabled={
+                              currentTargetCompletionPage >=
+                              targetCompletionPageCount - 1
+                            }
+                            className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            <ChevronRight className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  )}
-                </>
-              )}
+                    )}
+                  </>
+                )}
+              </div>
+              </div>
             </div>
-          </div>
           )}
         </div>
       </div>
 
-      {/* ============================================================== */}
-      {/* MODAL: ASSIGN DAILY TARGET                                     */}
-      {/* ============================================================== */}
+      {/* MODAL: ASSIGN DAILY TARGET */}
       {targetModalOpen && selectedWorker && (
-        <div className="fixed inset-0 bg-slate-950/45 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-[28px] max-w-md w-full p-6 shadow-[0_28px_90px_-28px_rgba(15,23,42,0.5)] border border-white animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between pb-3 border-b mb-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="assign-target-title"
+          onClick={() => {
+            setTargetModalOpen(false);
+            setTargetError(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+          >
+            <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
-                <h3 className="font-bold text-slate-900 text-base">
+                <h3
+                  id="assign-target-title"
+                  className="text-base font-bold text-slate-900"
+                >
                   Assign Daily Target
                 </h3>
                 <p className="text-xs text-slate-500">
                   Worker: {selectedWorker.name}
                 </p>
               </div>
-              <button onClick={() => setTargetModalOpen(false)}>
-                <X className="w-4 h-4 text-slate-400" />
+              <button
+                type="button"
+                aria-label="Close modal"
+                onClick={() => {
+                  setTargetModalOpen(false);
+                  setTargetError(null);
+                }}
+                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+              >
+                <X className="h-4 w-4" />
               </button>
             </div>
 
             {targetError && (
-              <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs font-semibold rounded-xl flex items-center gap-2 mb-3">
-                <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+              <div className="mb-3 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700">
+                <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
                 <span>{targetError}</span>
               </div>
             )}
 
             <form onSubmit={handleAssignTarget} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
                   Daily News Target
                 </label>
                 <input
                   type="number"
                   min="0"
-                  max="100"
+                  max="1000"
                   required
                   value={newsTargetInput}
                   onChange={(e) => setNewsTargetInput(Number(e.target.value))}
-                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-[#4E6BFF] focus:ring-2 focus:ring-[#4E6BFF]/20"
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs font-medium text-slate-900 outline-none focus:border-[#4E6BFF] focus:ring-2 focus:ring-[#4E6BFF]/20"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
                   Daily Facebook Video Target
                 </label>
                 <input
                   type="number"
                   min="0"
-                  max="100"
+                  max="1000"
                   required
                   value={videoTargetInput}
                   onChange={(e) => setVideoTargetInput(Number(e.target.value))}
-                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-[#8B5CF6] focus:ring-2 focus:ring-[#8B5CF6]/20"
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs font-medium text-slate-900 outline-none focus:border-[#4E6BFF] focus:ring-2 focus:ring-[#4E6BFF]/20"
                 />
               </div>
 
-              <div className="p-3 bg-blue-50/70 border border-blue-100 rounded-xl text-[11px] text-blue-900">
-                Target applies to today (Asia/Dhaka timezone). Submissions count
-                automatically towards target completion.
+              <div className="rounded-xl border border-blue-100 bg-blue-50/70 p-3 text-[11px] text-blue-900">
+                Target applies to today (Asia/Dhaka timezone). Submissions count automatically towards target completion.
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setTargetModalOpen(false)}
-                  className="px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-xs font-bold hover:bg-slate-50 transition-colors"
+                  onClick={() => {
+                    setTargetModalOpen(false);
+                    setTargetError(null);
+                  }}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 transition-colors hover:bg-slate-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isTargetSubmitting}
-                  className="px-4 py-2 bg-[#4E6BFF] hover:bg-[#3D5AF1] text-white rounded-xl text-xs font-bold shadow-sm disabled:opacity-60 transition-all cursor-pointer flex items-center gap-1.5"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#4E6BFF] px-4 py-2 text-xs font-bold text-white shadow-sm transition-all hover:bg-[#3B55E6] disabled:opacity-60"
                 >
-                  <span>
-                    {isTargetSubmitting
-                      ? "Saving Target..."
-                      : "Save Daily Target"}
-                  </span>
+                  {isTargetSubmitting ? "Saving Target..." : "Save Daily Target"}
                 </button>
               </div>
             </form>
@@ -2006,29 +2033,50 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* ============================================================== */}
-      {/* MODAL: ADD WORKER                                              */}
-      {/* ============================================================== */}
+      {/* MODAL: ADD WORKER */}
       {isAddWorkerOpen && (
-        <div className="fixed inset-0 bg-slate-950/45 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-[28px] max-w-md w-full p-6 shadow-[0_28px_90px_-28px_rgba(15,23,42,0.5)] border border-white animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between pb-3 border-b mb-4">
-              <h3 className="font-bold text-slate-900 text-base">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="add-worker-title"
+          onClick={() => {
+            setIsAddWorkerOpen(false);
+            setModalError(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+          >
+            <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3
+                id="add-worker-title"
+                className="text-base font-bold text-slate-900"
+              >
                 Add New Worker
               </h3>
-              <button onClick={() => setIsAddWorkerOpen(false)}>
-                <X className="w-4 h-4 text-slate-400" />
+              <button
+                type="button"
+                aria-label="Close modal"
+                onClick={() => {
+                  setIsAddWorkerOpen(false);
+                  setModalError(null);
+                }}
+                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+              >
+                <X className="h-4 w-4" />
               </button>
             </div>
             {modalError && (
-              <div className="mb-3 p-3 bg-red-50 border border-red-200 text-red-700 text-xs font-semibold rounded-xl flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
+              <div className="mb-3 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700">
+                <AlertCircle className="h-4 w-4 shrink-0" />
                 <span>{modalError}</span>
               </div>
             )}
             <form onSubmit={handleCreateWorker} className="space-y-3.5">
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
                   Full Name
                 </label>
                 <input
@@ -2037,11 +2085,11 @@ export default function DashboardPage() {
                   value={workerName}
                   onChange={(e) => setWorkerName(e.target.value)}
                   placeholder="e.g. Shakil Ahmed"
-                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-[#4E6BFF] focus:ring-2 focus:ring-[#4E6BFF]/20"
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs font-medium text-slate-900 outline-none focus:border-[#4E6BFF] focus:ring-2 focus:ring-[#4E6BFF]/20"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
                   Email
                 </label>
                 <input
@@ -2050,11 +2098,11 @@ export default function DashboardPage() {
                   value={workerEmail}
                   onChange={(e) => setWorkerEmail(e.target.value)}
                   placeholder="e.g. shakil@newswork.com"
-                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-[#4E6BFF] focus:ring-2 focus:ring-[#4E6BFF]/20"
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs font-medium text-slate-900 outline-none focus:border-[#4E6BFF] focus:ring-2 focus:ring-[#4E6BFF]/20"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
                   Default Password
                 </label>
                 <input
@@ -2062,174 +2110,26 @@ export default function DashboardPage() {
                   required
                   value={workerPass}
                   onChange={(e) => setWorkerPass(e.target.value)}
-                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-[#4E6BFF] focus:ring-2 focus:ring-[#4E6BFF]/20"
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs font-medium text-slate-900 outline-none focus:border-[#4E6BFF] focus:ring-2 focus:ring-[#4E6BFF]/20"
                 />
               </div>
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setIsAddWorkerOpen(false)}
-                  className="px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-xs font-bold hover:bg-slate-50 transition-colors"
+                  onClick={() => {
+                    setIsAddWorkerOpen(false);
+                    setModalError(null);
+                  }}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 transition-colors hover:bg-slate-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isModalSubmitting}
-                  className="px-4 py-2 bg-[#4E6BFF] hover:bg-[#3D5AF1] text-white rounded-xl text-xs font-bold disabled:opacity-50 transition-colors cursor-pointer shadow-sm"
+                  className="cursor-pointer rounded-xl bg-[#4E6BFF] px-4 py-2 text-xs font-bold text-white shadow-sm transition-colors hover:bg-[#3B55E6] disabled:opacity-50"
                 >
                   {isModalSubmitting ? "Creating..." : "Create Worker"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ============================================================== */}
-      {/* MODAL: ADD NEWSPAPER                                           */}
-      {/* ============================================================== */}
-      {isAddNewspaperOpen && (
-        <div className="fixed inset-0 bg-slate-950/45 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-[28px] max-w-md w-full p-6 shadow-[0_28px_90px_-28px_rgba(15,23,42,0.5)] border border-white animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between pb-3 border-b mb-4">
-              <h3 className="font-bold text-slate-900 text-base">
-                Add Newspaper (Website)
-              </h3>
-              <button onClick={() => setIsAddNewspaperOpen(false)}>
-                <X className="w-4 h-4 text-slate-400" />
-              </button>
-            </div>
-            {modalError && (
-              <div className="mb-3 p-3 bg-red-50 border border-red-200 text-red-700 text-xs font-semibold rounded-xl flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{modalError}</span>
-              </div>
-            )}
-            <form onSubmit={handleCreateNewspaper} className="space-y-3.5">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                  Newspaper Name
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={newspaperName}
-                  onChange={(e) => setNewspaperName(e.target.value)}
-                  placeholder="e.g. The Financial Express"
-                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-[#4E6BFF] focus:ring-2 focus:ring-[#4E6BFF]/20"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                  Website URL
-                </label>
-                <input
-                  type="url"
-                  required
-                  value={newspaperUrl}
-                  onChange={(e) => setNewspaperUrl(e.target.value)}
-                  placeholder="https://thefinancialexpress.com.bd"
-                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-[#4E6BFF] focus:ring-2 focus:ring-[#4E6BFF]/20"
-                />
-              </div>
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsAddNewspaperOpen(false)}
-                  className="px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-xs font-bold hover:bg-slate-50 transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isModalSubmitting}
-                  className="px-4 py-2 bg-[#4E6BFF] hover:bg-[#3D5AF1] text-white rounded-xl text-xs font-bold disabled:opacity-50 transition-colors cursor-pointer shadow-sm"
-                >
-                  {isModalSubmitting ? "Adding..." : "Add Newspaper"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ============================================================== */}
-      {/* MODAL: ADD FACEBOOK PAGE                                       */}
-      {/* ============================================================== */}
-      {isAddFbPageOpen && (
-        <div className="fixed inset-0 bg-slate-950/45 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-[28px] max-w-md w-full p-6 shadow-[0_28px_90px_-28px_rgba(15,23,42,0.5)] border border-white animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between pb-3 border-b mb-4">
-              <h3 className="font-bold text-slate-900 text-base">
-                Add Facebook Page
-              </h3>
-              <button onClick={() => setIsAddFbPageOpen(false)}>
-                <X className="w-4 h-4 text-slate-400" />
-              </button>
-            </div>
-            {modalError && (
-              <div className="mb-3 p-3 bg-red-50 border border-red-200 text-red-700 text-xs font-semibold rounded-xl flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{modalError}</span>
-              </div>
-            )}
-            <form onSubmit={handleCreateFbPage} className="space-y-3.5">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                  Page Name
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={fbPageName}
-                  onChange={(e) => setFbPageName(e.target.value)}
-                  placeholder="e.g. Channel 24"
-                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-[#8B5CF6] focus:ring-2 focus:ring-[#8B5CF6]/20"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                  Facebook Page URL
-                </label>
-                <input
-                  type="url"
-                  required
-                  value={fbPageUrl}
-                  onChange={(e) => setFbPageUrl(e.target.value)}
-                  placeholder="https://www.facebook.com/channel24bd"
-                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-[#8B5CF6] focus:ring-2 focus:ring-[#8B5CF6]/20"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                  Category
-                </label>
-                <select
-                  value={fbPageCat}
-                  onChange={(e) => setFbPageCat(e.target.value)}
-                  className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs outline-none focus:border-[#8B5CF6] focus:ring-2 focus:ring-[#8B5CF6]/20"
-                >
-                  <option value="News & Media">News & Media</option>
-                  <option value="Broadcasting">Broadcasting</option>
-                  <option value="Television">Television</option>
-                  <option value="Digital Agency">Digital Agency</option>
-                </select>
-              </div>
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsAddFbPageOpen(false)}
-                  className="px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-xs font-bold hover:bg-slate-50 transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isModalSubmitting}
-                  className="px-4 py-2 bg-[#8B5CF6] hover:bg-[#7C3AED] text-white rounded-xl text-xs font-bold disabled:opacity-50 transition-colors cursor-pointer shadow-sm"
-                >
-                  {isModalSubmitting ? "Adding..." : "Add Facebook Page"}
                 </button>
               </div>
             </form>

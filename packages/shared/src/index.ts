@@ -4,3 +4,4 @@ export * from './schemas';
 export * from './constants';
 export * from './url-normalizer';
 export * from './date-time';
+export * from './news-classifier';

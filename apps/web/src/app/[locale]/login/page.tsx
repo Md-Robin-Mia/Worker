@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { useRouter } from '@/i18n/routing';
 import { useAuth } from '@/lib/auth-context';
 import { apiRequest } from '@/lib/api';
-import { Lock, Mail, AlertCircle, ArrowRight } from 'lucide-react';
+import { Lock, Mail, AlertCircle, ArrowRight, Eye, EyeOff } from 'lucide-react';
 import { BrandLogo } from '@/components/BrandLogo';
 
 export default function LoginPage() {
@@ -12,6 +12,7 @@ export default function LoginPage() {
   const { login } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -47,88 +48,101 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-transparent p-4">
-      <div className="pointer-events-none absolute -left-24 top-0 h-72 w-72 rounded-full bg-[#4E6BFF]/12 blur-3xl" />
-      <div className="pointer-events-none absolute -bottom-24 -right-20 h-80 w-80 rounded-full bg-[#7795FF]/15 blur-3xl" />
-      <div className="relative w-full max-w-md overflow-hidden rounded-[32px] border border-white bg-white shadow-[0_30px_90px_-35px_rgba(30,58,138,0.3)] ring-1 ring-blue-100/80">
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#F6F8FC] p-4">
+      <div className="relative w-full max-w-md overflow-hidden rounded-3xl border border-slate-200/90 bg-white shadow-[0_24px_60px_-28px_rgba(20,33,61,0.22)]">
         {/* Top Header */}
-        <div className="bg-gradient-to-br from-[#14213D] via-[#1E3A8A] to-[#4E6BFF] p-8 text-white text-center relative overflow-hidden">
-          <div className="absolute -top-12 -right-12 w-32 h-32 bg-white/10 rounded-full blur-2xl" />
-          <div className="mx-auto w-[245px] max-w-full">
+        <div className="relative overflow-hidden bg-gradient-to-r from-[#134E4A] via-[#4B55B9] to-[#14B8A6] px-8 py-8 text-center text-white">
+          <div className="pointer-events-none absolute -right-12 -top-12 h-32 w-32 rounded-full bg-white/20 blur-2xl" />
+          <div className="relative mx-auto w-[225px] max-w-full">
             <BrandLogo inverse />
           </div>
-          <p className="text-xs text-blue-100/85 mt-1 font-semibold">Workspace Management Dashboard</p>
+          <p className="relative mt-2 text-xs font-medium text-blue-100/85">
+            Newsroom Operations &amp; Target Tracking
+          </p>
         </div>
 
         {/* Form Body */}
         <div className="p-7 sm:p-8">
-          <div className="mb-1 flex items-center gap-2">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-[#1E3A8A] to-[#4E6BFF] text-white">
-              <Lock className="h-3.5 w-3.5" />
+          <div className="mb-1 flex items-center gap-2.5">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-50 text-[#4E6BFF] ring-1 ring-indigo-100">
+              <Lock className="h-4 w-4" />
             </span>
-            <h3 className="text-lg font-bold text-slate-900">Sign in to your account</h3>
+            <h1 className="text-lg font-extrabold text-slate-900">Sign in to your account</h1>
           </div>
-          <p className="text-xs text-slate-500 mb-6">Enter your organizational credentials to continue</p>
+          <p className="mb-6 text-xs text-slate-500">
+            Enter your organizational credentials to continue.
+          </p>
 
           {error && (
-            <div className="mb-4 flex items-center gap-2 rounded-xl border border-rose-200 bg-gradient-to-r from-rose-50 to-red-50 p-3 text-xs font-semibold text-rose-700">
-              <AlertCircle className="w-4 h-4 shrink-0" />
+            <div
+              role="alert"
+              className="mb-4 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700"
+            >
+              <AlertCircle className="h-4 w-4 shrink-0" />
               <span>{error}</span>
             </div>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+              <label
+                htmlFor="login-email"
+                className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600"
+              >
                 Email Address
               </label>
               <div className="relative">
-                <Mail className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#4E6BFF]" />
+                <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
+                  id="login-email"
                   type="email"
+                  autoComplete="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="name@organization.com"
-                  className="w-full rounded-xl border border-slate-200 bg-[#F7F9FC] py-3 pl-10 pr-4 text-sm text-slate-800 outline-none transition-all focus:border-[#4E6BFF] focus:bg-white focus:ring-4 focus:ring-blue-100"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2.5 pl-10 pr-4 text-sm text-slate-900 outline-none transition focus:border-[#4E6BFF] focus:bg-white focus:ring-4 focus:ring-[#4E6BFF]/10"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+              <label
+                htmlFor="login-password"
+                className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600"
+              >
                 Password
               </label>
               <div className="relative">
-                <Lock className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#4E6BFF]" />
+                <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
-                  type="password"
+                  id="login-password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full rounded-xl border border-slate-200 bg-[#F7F9FC] py-3 pl-10 pr-4 text-sm text-slate-800 outline-none transition-all focus:border-[#4E6BFF] focus:bg-white focus:ring-4 focus:ring-blue-100"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2.5 pl-10 pr-11 text-sm text-slate-900 outline-none transition focus:border-[#4E6BFF] focus:bg-white focus:ring-4 focus:ring-[#4E6BFF]/10"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-200/60 hover:text-slate-700"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
               </div>
-            </div>
-
-            <div className="flex items-center justify-between text-xs pt-1">
-              <label className="flex items-center gap-2 cursor-pointer text-slate-600 font-medium">
-                <input type="checkbox" className="h-4 w-4 rounded accent-[#4E6BFF]" defaultChecked />
-                <span>Remember me</span>
-              </label>
-              <a href="#" className="font-semibold text-[#3F5FE0] hover:underline">
-                Forgot password?
-              </a>
             </div>
 
             <button
               type="submit"
               disabled={loading}
-              className="mt-2 flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#1E3A8A] to-[#4E6BFF] py-3 text-sm font-bold text-white shadow-lg shadow-blue-900/20 transition-all hover:brightness-110 disabled:opacity-70"
+              className="mt-2 flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#4E6BFF] py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#3B55E6] disabled:cursor-not-allowed disabled:opacity-70"
             >
-              <span>{loading ? 'Authenticating...' : 'Sign In'}</span>
-              <ArrowRight className="w-4 h-4" />
+              <span>{loading ? 'Signing in...' : 'Sign In'}</span>
+              <ArrowRight className="h-4 w-4" />
             </button>
           </form>
         </div>
@@ -136,4 +150,3 @@ export default function LoginPage() {
     </div>
   );
 }
-

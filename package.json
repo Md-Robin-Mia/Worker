@@ -3,23 +3,22 @@
   "version": "1.0.0",
   "private": true,
   "description": "NewsWork Manager - Production employee work management platform for news publishing and video submissions",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
-    "dev": "pnpm --parallel run dev",
-    "dev:api": "pnpm --filter @newswork/api dev",
-    "dev:web": "pnpm --filter @newswork/web dev",
-    "build": "pnpm --filter @newswork/shared build && pnpm --filter @newswork/api build && pnpm --filter @newswork/web build",
-    "test": "pnpm --filter @newswork/api test",
-    "lint": "pnpm --recursive run lint",
-    "seed": "pnpm --filter @newswork/api seed"
+    "predev": "npm run build --workspace=packages/shared",
+    "dev": "npm run dev --workspace=apps/web",
+    "dev:api": "npm run dev --workspace=apps/api",
+    "dev:web": "npm run dev --workspace=apps/web",
+    "build": "npm run build --workspace=packages/shared && npm run build --workspace=apps/api && npm run build --workspace=apps/web",
+    "start": "npm run start --workspace=apps/web",
+    "test": "npm run test --workspace=apps/api",
+    "lint": "npm run lint --workspaces --if-present",
+    "seed": "npm run seed --workspace=apps/api"
   },
   "devDependencies": {
     "typescript": "^5.7.3"
-  },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "esbuild",
-      "@swc/core",
-      "sharp"
-    ]
   }
 }

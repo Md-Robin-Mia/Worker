@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import type { IDailyWorkerPerformanceReport } from '@newswork/shared';
 import { useTranslations } from 'next-intl';
 import { apiRequest } from '@/lib/api';
+import PageHero from '@/components/layout/PageHero';
 import {
   AlertCircle,
   CalendarDays,
@@ -76,43 +77,66 @@ export default function DailyReportPage() {
     { news: 0, videos: 0, targetsMet: 0 }
   );
 
+  const summaryCards = [
+    {
+      label: t('workers'),
+      value: workers.length,
+      icon: Users,
+      gradient: 'from-[#172554] via-[#24418C] to-[#4E6BFF] shadow-blue-900/15',
+    },
+    {
+      label: t('newsSubmitted'),
+      value: totals.news,
+      icon: Newspaper,
+      gradient: 'from-[#4E6BFF] via-[#3F5DF7] to-[#2F4EE8] shadow-blue-500/20',
+    },
+    {
+      label: t('videosUploaded'),
+      value: totals.videos,
+      icon: Video,
+      gradient: 'from-[#F43F5E] via-[#E11D48] to-[#BE123C] shadow-rose-500/20',
+    },
+    {
+      label: t('targetsMet'),
+      value: totals.targetsMet,
+      icon: CheckCircle2,
+      gradient: 'from-[#10B981] via-[#059669] to-[#047857] shadow-emerald-500/20',
+    },
+  ];
+
   return (
     <div className="mx-auto max-w-[1600px] space-y-5 pb-16">
-      <section className="relative isolate overflow-hidden rounded-[28px] bg-gradient-to-br from-[#101735] via-[#1B2860] to-[#3556E8] px-6 py-6 text-white shadow-[0_24px_70px_-34px_rgba(27,40,96,0.65)] sm:px-8 sm:py-7">
-        <div aria-hidden="true" className="pointer-events-none absolute -right-20 -top-32 h-72 w-72 rounded-full bg-[#90A2FF]/20 blur-3xl" />
-        <div aria-hidden="true" className="pointer-events-none absolute bottom-[-120px] right-[22%] h-56 w-56 rounded-full bg-[#7C3AED]/20 blur-3xl" />
-        <div className="relative flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
-          <div className="max-w-2xl">
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-indigo-100 backdrop-blur">
-              <CalendarDays className="h-3.5 w-3.5 text-amber-300" />
-              {t('reportDate')}
-            </div>
-            <h1 className="mt-3 text-2xl font-black tracking-tight sm:text-3xl">{t('title')}</h1>
-            <p className="mt-2 text-sm leading-6 text-indigo-100/80">{t('description')}</p>
-          </div>
-          <label className="flex shrink-0 flex-col gap-1.5 text-xs font-semibold text-indigo-100">
-            <span>{t('reportDate')}</span>
-            <input
-              aria-label={t('reportDate')}
-              type="date"
-              value={selectedDate}
-              onChange={(event) => setSelectedDate(event.target.value)}
-              className="rounded-xl border border-white/20 bg-white/10 px-3.5 py-2.5 text-sm font-bold text-white outline-none [color-scheme:dark] focus-visible:ring-2 focus-visible:ring-white/70"
-            />
-          </label>
-        </div>
-      </section>
+      <PageHero
+        title={t('title')}
+        description={t('description')}
+        eyebrow={t('reportDate')}
+        icon={CalendarDays}
+      >
+        <label className="flex flex-col gap-1 text-[11px] font-semibold text-blue-100">
+          <span>{t('reportDate')}</span>
+          <input
+            aria-label={t('reportDate')}
+            type="date"
+            value={selectedDate}
+            onChange={(event) => setSelectedDate(event.target.value)}
+            className="rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-xs font-bold text-white outline-none [color-scheme:dark] focus-visible:ring-2 focus-visible:ring-white/70"
+          />
+        </label>
+      </PageHero>
 
       {error && (
-        <div role="alert" className="flex flex-col gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 sm:flex-row sm:items-center sm:justify-between">
+        <div
+          role="alert"
+          className="flex flex-col gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800 sm:flex-row sm:items-center sm:justify-between"
+        >
           <span className="flex items-center gap-2">
-            <AlertCircle className="h-4 w-4 shrink-0" />
+            <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
             {error}
           </span>
           <button
             type="button"
             onClick={() => setReloadKey((key) => key + 1)}
-            className="inline-flex items-center gap-2 self-start rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100 sm:self-auto"
+            className="inline-flex items-center gap-2 self-start rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100 sm:self-auto"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             {t('retry')}
@@ -121,20 +145,21 @@ export default function DailyReportPage() {
       )}
 
       <section aria-label={t('title')} className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-        {[
-          { label: t('workers'), value: workers.length, icon: Users, color: 'from-[#343182] via-[#4B55B9] to-[#5574FF]' },
-          { label: t('newsSubmitted'), value: totals.news, icon: Newspaper, color: 'from-[#9865FF] via-[#7C3AED] to-[#6424D3]' },
-          { label: t('videosUploaded'), value: totals.videos, icon: Video, color: 'from-[#2479E8] via-[#2F8FCF] to-[#36B6D8]' },
-          { label: t('targetsMet'), value: totals.targetsMet, icon: CheckCircle2, color: 'from-[#059669] via-[#0D9488] to-[#14B8A6]' },
-        ].map((card) => {
+        {summaryCards.map((card) => {
           const Icon = card.icon;
           return (
-            <div key={card.label} className={`relative overflow-hidden rounded-[22px] bg-gradient-to-br p-4 text-white shadow-[0_16px_30px_-18px_rgba(35,32,104,0.45)] sm:p-5 ${card.color}`}>
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[11px] font-semibold text-white/80">{card.label}</p>
-                <Icon className="h-4 w-4 text-white/90" />
+            <div
+              key={card.label}
+              className={`relative overflow-hidden rounded-[22px] border border-white/15 bg-gradient-to-br p-4 text-white shadow-lg sm:p-5 ${card.gradient}`}
+            >
+              <div className="pointer-events-none absolute -right-5 -top-5 h-20 w-20 rounded-full bg-white/15 blur-xl" />
+              <div className="relative flex items-center justify-between gap-2">
+                <p className="text-xs font-bold text-white/90">{card.label}</p>
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-white/15 text-white">
+                  <Icon className="h-4 w-4" />
+                </span>
               </div>
-              <p className="mt-3 text-3xl font-black leading-none tabular-nums">
+              <p className="relative mt-3 text-3xl font-black leading-none tracking-tight tabular-nums text-white">
                 {loading ? '—' : numberFormat.format(card.value)}
               </p>
             </div>
@@ -142,16 +167,18 @@ export default function DailyReportPage() {
         })}
       </section>
 
-      <section className="overflow-hidden rounded-[26px] border border-white bg-white/95 shadow-[0_18px_52px_-34px_rgba(15,23,42,0.24)] ring-1 ring-slate-200/70">
-        <div className="flex flex-col gap-2 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+      <section className="overflow-hidden rounded-[26px] border border-white bg-white shadow-[0_16px_45px_-30px_rgba(30,41,59,0.35)] ring-1 ring-slate-200/70">
+        <div className="flex flex-col gap-2 border-b border-indigo-400/30 bg-gradient-to-r from-[#134E4A] via-[#4B55B9] to-[#14B8A6] p-5 text-white sm:flex-row sm:items-center sm:justify-between sm:p-6">
           <div>
-            <h2 className="text-base font-extrabold tracking-tight text-slate-900">{t('title')}</h2>
-            {report && <p className="mt-1 text-xs text-slate-500">{report.date}</p>}
+            <h2 className="text-base font-extrabold tracking-tight text-white">{t('title')}</h2>
+            {report && (
+              <p className="mt-0.5 text-xs font-medium tabular-nums text-teal-50/85">{report.date}</p>
+            )}
           </div>
-          {loading && <span className="text-xs font-medium text-slate-500">{t('loading')}</span>}
+          {loading && <span className="text-xs font-medium text-teal-100">{t('loading')}</span>}
         </div>
 
-        <div className="hidden grid-cols-[minmax(0,1.4fr)_repeat(2,minmax(7rem,0.8fr))_minmax(10rem,1fr)] items-center gap-4 bg-slate-50/80 px-6 py-3 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500 sm:grid">
+        <div className="hidden grid-cols-[minmax(0,1.4fr)_repeat(2,minmax(7rem,0.8fr))_minmax(10rem,1fr)] items-center gap-4 border-b border-indigo-400/30 bg-gradient-to-r from-[#134E4A] via-[#4B55B9] to-[#14B8A6] px-6 py-3 text-[11px] font-bold uppercase tracking-[0.08em] text-white sm:grid">
           <span>{t('worker')}</span>
           <span>{t('newsTarget')}</span>
           <span>{t('videoTarget')}</span>
@@ -160,7 +187,9 @@ export default function DailyReportPage() {
 
         {loading && workers.length === 0 ? (
           <div className="space-y-3 p-5">
-            {[0, 1, 2].map((item) => <div key={item} className="h-16 animate-pulse rounded-xl bg-slate-50" />)}
+            {[0, 1, 2, 3].map((item) => (
+              <div key={item} className="h-14 animate-pulse rounded-xl bg-slate-100" />
+            ))}
           </div>
         ) : workers.length === 0 ? (
           <div className="px-5 py-12 text-center text-sm text-slate-500">{t('noWorkers')}</div>
@@ -169,14 +198,24 @@ export default function DailyReportPage() {
             {workers.map((worker) => (
               <div
                 key={worker.workerId}
-                className="grid grid-cols-2 items-center gap-x-4 gap-y-3 px-4 py-4 sm:grid-cols-[minmax(0,1.4fr)_repeat(2,minmax(7rem,0.8fr))_minmax(10rem,1fr)] sm:gap-4 sm:px-6"
+                className="grid grid-cols-2 items-center gap-x-4 gap-y-3 px-4 py-3.5 transition-colors hover:bg-slate-50/70 sm:grid-cols-[minmax(0,1.4fr)_repeat(2,minmax(7rem,0.8fr))_minmax(10rem,1fr)] sm:gap-4 sm:px-6"
               >
                 <div className="col-span-2 flex min-w-0 items-center gap-3 sm:col-span-1">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-indigo-50 text-xs font-bold text-indigo-700">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-indigo-100 bg-indigo-50 text-xs font-bold text-[#4E6BFF]">
                     {worker.avatarUrl ? (
-                      <img src={worker.avatarUrl} alt="" className="h-full w-full object-cover" />
+                      <img
+                        src={worker.avatarUrl}
+                        alt={worker.name}
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover"
+                      />
                     ) : (
-                      worker.name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('')
+                      worker.name
+                        .trim()
+                        .split(/\s+/)
+                        .slice(0, 2)
+                        .map((part) => part[0]?.toUpperCase() ?? '')
+                        .join('')
                     )}
                   </div>
                   <div className="min-w-0">
@@ -187,28 +226,42 @@ export default function DailyReportPage() {
 
                 <div className="flex items-baseline justify-between sm:block">
                   <span className="text-[10px] font-medium text-slate-400 sm:hidden">{t('newsTarget')}</span>
-                  <span className="inline-flex min-w-16 justify-center rounded-full bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-700 ring-1 ring-amber-100">
-                    {numberFormat.format(worker.newsCount)} / {numberFormat.format(worker.newsTarget)}
+                  <span className="text-xs font-bold tabular-nums text-slate-900">
+                    {numberFormat.format(worker.newsCount)}{' '}
+                    <span className="font-medium text-slate-400">
+                      / {numberFormat.format(worker.newsTarget)}
+                    </span>
                   </span>
                 </div>
 
                 <div className="flex items-baseline justify-between sm:block">
                   <span className="text-[10px] font-medium text-slate-400 sm:hidden">{t('videoTarget')}</span>
-                  <span className="inline-flex min-w-16 justify-center rounded-full bg-cyan-50 px-2.5 py-1 text-xs font-bold text-cyan-700 ring-1 ring-cyan-100">
-                    {numberFormat.format(worker.videoCount)} / {numberFormat.format(worker.videoTarget)}
+                  <span className="text-xs font-bold tabular-nums text-slate-900">
+                    {numberFormat.format(worker.videoCount)}{' '}
+                    <span className="font-medium text-slate-400">
+                      / {numberFormat.format(worker.videoTarget)}
+                    </span>
                   </span>
                 </div>
 
                 <div className="col-span-2 sm:col-span-1">
                   {worker.hasTargets ? (
-                    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${
-                      worker.targetMet ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100' : 'bg-amber-50 text-amber-700 ring-1 ring-amber-100'
-                    }`}>
-                      {worker.targetMet ? <CheckCircle2 className="h-3.5 w-3.5" /> : <CircleDashed className="h-3.5 w-3.5" />}
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                        worker.targetMet
+                          ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/70'
+                          : 'bg-amber-50 text-amber-700 ring-1 ring-amber-200/70'
+                      }`}
+                    >
+                      {worker.targetMet ? (
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                      ) : (
+                        <CircleDashed className="h-3.5 w-3.5 shrink-0" />
+                      )}
                       {worker.targetMet ? t('targetMet') : t('inProgress')}
                     </span>
                   ) : (
-                    <span className="text-[11px] font-medium text-slate-500">{t('noTarget')}</span>
+                    <span className="text-xs font-medium text-slate-400">{t('noTarget')}</span>
                   )}
                 </div>
               </div>
@@ -216,7 +269,7 @@ export default function DailyReportPage() {
           </div>
         )}
 
-        <div className="border-t border-slate-100 bg-slate-50/70 px-5 py-3 text-[11px] text-slate-500 sm:px-6">
+        <div className="border-t border-slate-100 bg-slate-50/70 px-5 py-3 text-[11px] font-medium text-slate-500 sm:px-6">
           {t('timeNote')}
         </div>
       </section>

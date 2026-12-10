@@ -10,7 +10,8 @@ import {
   ExternalLink,
   X,
   Edit2,
-  CheckCircle,
+  CheckCircle2,
+  Ban,
   AlertCircle,
   Globe,
 } from 'lucide-react';
@@ -23,6 +24,7 @@ export default function NewspapersPage() {
   const canManageSources = user?.role === 'SUPER_ADMIN' || user?.role === 'MANAGER';
 
   const [newspapers, setNewspapers] = useState<any[]>([]);
+  const [fetching, setFetching] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [editItem, setEditItem] = useState<any | null>(null);
 
@@ -32,8 +34,12 @@ export default function NewspapersPage() {
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   const fetchNewspapers = async () => {
-    const res = await apiRequest('/newspapers');
-    if (res.success) setNewspapers(res.data);
+    try {
+      const res = await apiRequest('/newspapers');
+      if (res.success) setNewspapers(res.data || []);
+    } finally {
+      setFetching(false);
+    }
   };
 
   useEffect(() => {
@@ -45,6 +51,15 @@ export default function NewspapersPage() {
       fetchNewspapers();
     }
   }, [loading, user, canManageSources, router]);
+
+  useEffect(() => {
+    if (!modalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [modalOpen]);
 
   if (loading || !canManageSources) {
     return null;
@@ -75,7 +90,7 @@ export default function NewspapersPage() {
 
       const res = await apiRequest(endpoint, {
         method,
-        body: JSON.stringify({ name, websiteUrl }),
+        body: JSON.stringify({ name: name.trim(), websiteUrl: websiteUrl.trim() }),
       });
 
       if (res.success) {
@@ -125,10 +140,11 @@ export default function NewspapersPage() {
       >
         {isAdmin && (
           <button
+            type="button"
             onClick={handleOpenCreate}
-            className="flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-emerald-700 shadow-sm transition-all hover:bg-emerald-50 active:scale-[0.98]"
+            className="flex cursor-pointer items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-[#14213D] shadow-sm transition hover:bg-blue-50 whitespace-nowrap"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="h-4 w-4" />
             <span>Add Newspaper</span>
           </button>
         )}
@@ -136,147 +152,242 @@ export default function NewspapersPage() {
 
       {feedback && (
         <div
-          className={`p-3.5 rounded-2xl border text-xs font-semibold flex items-center justify-between ${
+          className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-xs font-semibold ${
             feedback.type === 'success'
-              ? 'bg-gradient-to-r from-emerald-50 to-teal-50 border-emerald-200 text-emerald-800'
-              : 'bg-gradient-to-r from-rose-50 to-red-50 border-rose-200 text-rose-800'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              : 'border-rose-200 bg-rose-50 text-rose-800'
           }`}
         >
           <div className="flex items-center gap-2">
-            {feedback.type === 'success' ? <CheckCircle className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
+            {feedback.type === 'success' ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+            ) : (
+              <AlertCircle className="h-4 w-4 shrink-0" />
+            )}
             <span>{feedback.message}</span>
           </div>
-          <button onClick={() => setFeedback(null)} className="p-1 hover:opacity-70"><X className="w-4 h-4" /></button>
+          <button
+            type="button"
+            aria-label="Dismiss notification"
+            onClick={() => setFeedback(null)}
+            className="rounded-lg p-1 hover:bg-black/5"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {newspapers.map((np) => (
-          <div key={np._id} className="flex flex-col justify-between rounded-[26px] border border-white bg-white p-5 shadow-[0_16px_45px_-30px_rgba(30,41,59,0.35)] ring-1 ring-slate-200/70 transition-all hover:-translate-y-0.5 hover:shadow-lg">
-            <div>
-              <div className="flex items-start justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#134E4A] to-[#14B8A6] p-2 text-white shadow-lg shadow-indigo-500/20">
-                    <Newspaper className="h-6 w-6" />
-                  </div>
-                  <div>
-                    <h3 className="font-bold text-slate-800 text-sm leading-tight">{np.name}</h3>
-                    <a
-                      href={np.websiteUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-xs text-[#0D9488] hover:underline flex items-center gap-1 mt-1 font-medium"
-                    >
-                      <Globe className="w-3 h-3" />
-                      <span>Visit Website</span>
-                      <ExternalLink className="w-2.5 h-2.5" />
-                    </a>
-                  </div>
-                </div>
+      {fetching ? (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-44 animate-pulse rounded-2xl border border-slate-200 bg-white p-5" />
+          ))}
+        </div>
+      ) : newspapers.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center shadow-sm">
+          <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-indigo-100 bg-indigo-50 text-[#4E6BFF]">
+            <Newspaper className="h-6 w-6" />
+          </span>
+          <h3 className="mt-4 text-sm font-bold text-slate-900">No newspapers configured yet</h3>
+          <p className="mx-auto mt-1 max-w-sm text-xs text-slate-500">
+            Add recognized news portals so writers can attribute their published articles.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+          {newspapers.map((np, idx) => {
+            const glossyThemes = [
+              {
+                card: 'bg-gradient-to-br from-[#5A77FF]/95 via-[#4664F9]/95 to-[#304EE0]/95 shadow-[0_14px_34px_-12px_rgba(70,100,249,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)] hover:shadow-[0_18px_38px_-12px_rgba(70,100,249,0.7),inset_0_1px_1px_rgba(255,255,255,0.6)]',
+                btnHover: 'hover:bg-white hover:text-[#304EE0]',
+              },
+              {
+                card: 'bg-gradient-to-br from-[#9D7BFF]/95 via-[#7C3AED]/95 to-[#5B21B6]/95 shadow-[0_14px_34px_-12px_rgba(124,58,237,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)] hover:shadow-[0_18px_38px_-12px_rgba(124,58,237,0.7),inset_0_1px_1px_rgba(255,255,255,0.6)]',
+                btnHover: 'hover:bg-white hover:text-[#5B21B6]',
+              },
+              {
+                card: 'bg-gradient-to-br from-[#2DD4BF]/95 via-[#10B981]/95 to-[#047857]/95 shadow-[0_14px_34px_-12px_rgba(16,185,129,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)] hover:shadow-[0_18px_38px_-12px_rgba(16,185,129,0.7),inset_0_1px_1px_rgba(255,255,255,0.6)]',
+                btnHover: 'hover:bg-white hover:text-[#047857]',
+              },
+              {
+                card: 'bg-gradient-to-br from-[#FB7185]/95 via-[#F43F5E]/95 to-[#BE123C]/95 shadow-[0_14px_34px_-12px_rgba(244,63,94,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)] hover:shadow-[0_18px_38px_-12px_rgba(244,63,94,0.7),inset_0_1px_1px_rgba(255,255,255,0.6)]',
+                btnHover: 'hover:bg-white hover:text-[#BE123C]',
+              },
+              {
+                card: 'bg-gradient-to-br from-[#38BDF8]/95 via-[#0EA5E9]/95 to-[#0369A1]/95 shadow-[0_14px_34px_-12px_rgba(14,165,233,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)] hover:shadow-[0_18px_38px_-12px_rgba(14,165,233,0.7),inset_0_1px_1px_rgba(255,255,255,0.6)]',
+                btnHover: 'hover:bg-white hover:text-[#0369A1]',
+              },
+              {
+                card: 'bg-gradient-to-br from-[#FB923C]/95 via-[#EA580C]/95 to-[#C2410C]/95 shadow-[0_14px_34px_-12px_rgba(234,88,12,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)] hover:shadow-[0_18px_38px_-12px_rgba(234,88,12,0.7),inset_0_1px_1px_rgba(255,255,255,0.6)]',
+                btnHover: 'hover:bg-white hover:text-[#C2410C]',
+              },
+            ];
+            const theme = glossyThemes[idx % glossyThemes.length];
 
-                <div className="flex items-center gap-1.5">
-                  {isAdmin ? (
-                    <button
-                      onClick={() => handleToggle(np)}
-                      title="Toggle active status"
-                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold cursor-pointer transition-colors border ${
-                        np.active
-                          ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white border-transparent hover:brightness-110'
-                          : 'bg-gradient-to-r from-slate-400 to-slate-500 text-white border-transparent hover:brightness-110'
-                      }`}
-                    >
-                      {np.active ? 'Active' : 'Inactive'}
-                    </button>
-                  ) : (
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
-                        np.active ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white border-transparent' : 'bg-gradient-to-r from-slate-400 to-slate-500 text-white border-transparent'
-                      }`}
-                    >
-                      {np.active ? 'Active' : 'Inactive'}
+            return (
+              <div
+                key={np._id}
+                className={`group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-white/35 p-5 text-white backdrop-blur-xl transition-all duration-200 hover:-translate-y-0.5 ${theme.card}`}
+              >
+                <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 via-white/[0.06] to-transparent" />
+                <div className="pointer-events-none absolute -right-8 -top-8 h-24 w-24 rounded-full bg-white/20 blur-2xl" />
+
+                <div className="relative">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/35 bg-white/20 text-white shadow-inner backdrop-blur-md">
+                        <Newspaper className="h-5 w-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="truncate text-sm font-bold leading-tight text-white">{np.name}</h3>
+                        <a
+                          href={np.websiteUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-white/85 hover:text-white hover:underline"
+                        >
+                          <Globe className="h-3 w-3 shrink-0" />
+                          <span>Visit Website</span>
+                          <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                        </a>
+                      </div>
+                    </div>
+
+                    {isAdmin ? (
+                      <button
+                        type="button"
+                        onClick={() => handleToggle(np)}
+                        title="Toggle active status"
+                        className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-bold backdrop-blur-md transition whitespace-nowrap ${
+                          np.active
+                            ? 'border-emerald-200/50 bg-emerald-400/25 text-white hover:bg-emerald-400/35'
+                            : 'border-white/25 bg-slate-900/25 text-white/85 hover:bg-slate-900/35'
+                        }`}
+                      >
+                        {np.active ? <CheckCircle2 className="h-3 w-3 text-emerald-200" /> : <Ban className="h-3 w-3" />}
+                        {np.active ? 'Active' : 'Inactive'}
+                      </button>
+                    ) : (
+                      <span
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-bold backdrop-blur-md whitespace-nowrap ${
+                          np.active
+                            ? 'border-emerald-200/50 bg-emerald-400/25 text-white'
+                            : 'border-white/25 bg-slate-900/25 text-white/85'
+                        }`}
+                      >
+                        {np.active ? <CheckCircle2 className="h-3 w-3 text-emerald-200" /> : <Ban className="h-3 w-3" />}
+                        {np.active ? 'Active' : 'Inactive'}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="mt-4 flex items-center justify-between rounded-xl border border-white/25 bg-white/15 px-3.5 py-2.5 text-xs backdrop-blur-md">
+                    <span className="font-semibold text-white/90">Total Published Articles</span>
+                    <span className="font-extrabold tabular-nums text-white">
+                      {(np.totalNewsCount || 0).toLocaleString()}
                     </span>
-                  )}
+                  </div>
                 </div>
-              </div>
 
-              <div className="mt-4 flex items-center justify-between rounded-xl border border-indigo-100 bg-gradient-to-r from-indigo-50 to-blue-50 p-3 text-xs">
-                <span className="font-semibold text-indigo-800">Total Published Articles</span>
-                <span className="rounded-full bg-gradient-to-r from-[#134E4A] to-[#14B8A6] px-3 py-1 font-extrabold text-white">
-                  {np.totalNewsCount || 0}
-                </span>
+                {isAdmin && (
+                  <div className="relative mt-4 flex items-center justify-end border-t border-white/20 pt-3">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEdit(np)}
+                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/35 bg-white/20 px-3 py-1.5 text-xs font-bold text-white backdrop-blur-md transition ${theme.btnHover}`}
+                    >
+                      <Edit2 className="h-3.5 w-3.5" />
+                      <span>Edit</span>
+                    </button>
+                  </div>
+                )}
               </div>
-            </div>
-
-            {isAdmin && (
-              <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
-                <button
-                  onClick={() => handleOpenEdit(np)}
-                  className="flex cursor-pointer items-center gap-1 rounded-xl bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100"
-                  title="Edit details"
-                >
-                  <Edit2 className="w-3.5 h-3.5" />
-                  <span>Edit</span>
-                </button>
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* Create / Edit Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-[28px] border border-white bg-white p-6 shadow-[0_28px_90px_-28px_rgba(15,23,42,0.5)] ring-1 ring-slate-200/70">
-            <div className="mb-5 flex items-center justify-between border-b border-indigo-100 pb-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="newspaper-modal-title"
+          onClick={() => setModalOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+          >
+            <div className="mb-5 flex items-center justify-between border-b border-slate-100 pb-4">
               <div className="flex items-center gap-3">
-                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-[#134E4A] to-[#14B8A6] text-white shadow-md shadow-indigo-500/20">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-indigo-100 bg-indigo-50 text-[#4E6BFF]">
                   <Newspaper className="h-5 w-5" />
                 </span>
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">
+                  <h3 id="newspaper-modal-title" className="text-sm font-bold text-slate-900">
                     {editItem ? 'Edit Recognized Newspaper' : 'Add Recognized Newspaper'}
                   </h3>
                   <p className="mt-0.5 text-[11px] text-slate-500">Maintain an approved publishing source.</p>
                 </div>
               </div>
-              <button onClick={() => setModalOpen(false)} className="rounded-xl bg-slate-100 p-2 text-slate-500 transition-colors hover:bg-rose-100 hover:text-rose-600">✕</button>
+              <button
+                type="button"
+                aria-label="Close modal"
+                onClick={() => setModalOpen(false)}
+                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
-            <form onSubmit={handleSave} className="space-y-3">
+            <form onSubmit={handleSave} className="space-y-3.5">
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Newspaper Name</label>
+                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  Newspaper Name
+                </label>
                 <input
                   type="text"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. Daily Star"
-                  className="w-full rounded-xl border border-emerald-100 bg-[#F8FAFC] px-3 py-2.5 text-xs outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-100"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-900 outline-none transition focus:border-[#4E6BFF] focus:bg-white focus:ring-2 focus:ring-[#4E6BFF]/20"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Website URL</label>
+                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  Website URL
+                </label>
                 <input
                   type="url"
                   required
                   value={websiteUrl}
                   onChange={(e) => setWebsiteUrl(e.target.value)}
                   placeholder="https://www.thedailystar.net"
-                  className="w-full rounded-xl border border-emerald-100 bg-[#F8FAFC] px-3 py-2.5 text-xs outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-100"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-900 outline-none transition focus:border-[#4E6BFF] focus:bg-white focus:ring-2 focus:ring-[#4E6BFF]/20"
                 />
               </div>
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="mt-3 w-full cursor-pointer rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 py-2.5 text-xs font-bold text-white shadow-lg shadow-emerald-500/20 transition-all hover:brightness-110 disabled:opacity-50"
-              >
-                {isSubmitting ? 'Saving...' : editItem ? 'Update Newspaper' : 'Save Newspaper'}
-              </button>
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 transition hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="cursor-pointer rounded-xl bg-[#4E6BFF] px-5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#3B55E6] disabled:opacity-50"
+                >
+                  {isSubmitting ? 'Saving...' : editItem ? 'Update Newspaper' : 'Save Newspaper'}
+                </button>
+              </div>
             </form>
           </div>
         </div>
       )}
-
     </div>
   );
 }
-

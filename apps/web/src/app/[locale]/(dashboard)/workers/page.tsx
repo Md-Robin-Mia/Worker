@@ -2,14 +2,14 @@
 
 import React, { useState, useEffect } from 'react';
 import { apiRequest } from '@/lib/api';
-import { Users, Plus, Check, X, Shield, Search, AlertCircle } from 'lucide-react';
+import { Users, Plus, CheckCircle2, Ban, Shield, Search, AlertCircle, X } from 'lucide-react';
+import PageHero from '@/components/layout/PageHero';
 
-const WORKER_ROW_GRADIENTS = [
-  'from-[#134E4A] via-[#29266F] to-[#191747]',
-  'from-[#14B8A6] via-[#3F5DF7] to-[#2D49D8]',
-  'from-[#06B6D4] via-[#0891B2] to-[#0E7490]',
-  'from-[#FB4568] via-[#E11D48] to-[#BE123C]',
-] as const;
+function formatRoleLabel(role: string): string {
+  if (role === 'SUPER_ADMIN') return 'Super Admin';
+  if (role === 'MANAGER') return 'Manager';
+  return 'Worker';
+}
 
 export default function WorkersPage() {
   const [workers, setWorkers] = useState<any[]>([]);
@@ -35,8 +35,8 @@ export default function WorkersPage() {
         apiRequest(`/users?search=${encodeURIComponent(search)}`),
         apiRequest('/departments'),
       ]);
-      if (uRes.success) setWorkers(uRes.data);
-      if (dRes.success) setDepartments(dRes.data);
+      if (uRes.success) setWorkers(uRes.data || []);
+      if (dRes.success) setDepartments(dRes.data || []);
     } catch (e) {
       console.error(e);
     } finally {
@@ -47,6 +47,18 @@ export default function WorkersPage() {
   useEffect(() => {
     fetchData();
   }, [search]);
+
+  useEffect(() => {
+    if (!createModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setCreateModalOpen(false);
+        setCreateError('');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [createModalOpen]);
 
   const handleCreateWorker = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -66,7 +78,7 @@ export default function WorkersPage() {
       });
 
       if (res.success) {
-        setMessage(`User ${name} created successfully!`);
+        setMessage(`User ${name.trim()} created successfully.`);
         setCreateModalOpen(false);
         setName('');
         setEmail('');
@@ -75,7 +87,7 @@ export default function WorkersPage() {
         setRole('WORKER');
         fetchData();
       } else {
-        const fieldErrors = res.errors?.map((e: any) => `${e.field ? `${e.field}: ` : ''}${e.message}`).join(', ');
+        const fieldErrors = res.errors?.map((err: any) => `${err.field ? `${err.field}: ` : ''}${err.message}`).join(', ');
         setCreateError(fieldErrors || res.message || 'Failed to create user. Please check your information.');
       }
     } catch (err: any) {
@@ -97,66 +109,55 @@ export default function WorkersPage() {
 
   const summaryCards = [
     {
-      label: 'Users Found',
+      label: 'Total Users',
       value: workers.length,
-      detail: search ? 'Matching this search' : 'Across all roles',
+      detail: search ? 'Matching search' : 'Across all roles',
       icon: Users,
-      gradient: 'from-[#134E4A] via-[#29266F] to-[#191747]',
+      gradient: 'from-[#172554] via-[#24418C] to-[#4E6BFF] shadow-blue-900/15',
     },
     {
       label: 'Active Accounts',
-      value: workers.filter((worker) => worker.active).length,
-      detail: 'Ready to sign in',
-      icon: Check,
-      gradient: 'from-[#14B8A6] via-[#3F5DF7] to-[#2D49D8]',
+      value: workers.filter((w) => w.active).length,
+      detail: 'Enabled for sign in',
+      icon: CheckCircle2,
+      gradient: 'from-[#10B981] via-[#059669] to-[#047857] shadow-emerald-500/20',
     },
     {
       label: 'Workers',
-      value: workers.filter((worker) => worker.role === 'WORKER').length,
-      detail: 'Production team',
+      value: workers.filter((w) => w.role === 'WORKER').length,
+      detail: 'Production contributors',
       icon: Users,
-      gradient: 'from-[#06B6D4] via-[#0891B2] to-[#0E7490]',
+      gradient: 'from-[#4E6BFF] via-[#3F5DF7] to-[#2F4EE8] shadow-blue-500/20',
     },
     {
       label: 'Managers',
-      value: workers.filter((worker) => worker.role === 'MANAGER').length,
-      detail: 'Team leadership',
+      value: workers.filter((w) => w.role === 'MANAGER').length,
+      detail: 'Desk supervisors',
       icon: Shield,
-      gradient: 'from-[#FB4568] via-[#E11D48] to-[#BE123C]',
+      gradient: 'from-[#8B5CF6] via-[#7C3AED] to-[#6D28D9] shadow-purple-500/20',
     },
   ];
 
   return (
     <div className="mx-auto max-w-[1600px] space-y-5 pb-16">
-      <section className="relative isolate overflow-hidden rounded-[28px] bg-gradient-to-br from-[#0F172A] via-[#1B2860] to-[#3556E8] px-6 py-6 text-white shadow-[0_24px_70px_-34px_rgba(27,40,96,0.65)] sm:px-8 sm:py-7">
-        <div className="pointer-events-none absolute -right-20 -top-32 h-72 w-72 rounded-full bg-[#5EEAD4]/20 blur-3xl" />
-        <div className="pointer-events-none absolute bottom-[-120px] right-[22%] h-56 w-56 rounded-full bg-[#0891B2]/20 blur-3xl" />
-        <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="max-w-2xl">
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-indigo-100 backdrop-blur">
-              <Users className="h-3.5 w-3.5 text-sky-200" />
-              Team management
-            </div>
-            <h1 className="mt-3 text-2xl font-black tracking-tight sm:text-3xl">
-              Manage Workers &amp; Managers
-            </h1>
-            <p className="mt-2 text-sm leading-6 text-indigo-100/80">
-              Organize your newsroom team, manage access, assign departments, and set daily targets.
-            </p>
-          </div>
-
-          <button
-            onClick={() => {
-              setCreateError('');
-              setCreateModalOpen(true);
-            }}
-            className="inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-xl bg-white px-4 py-3 text-xs font-extrabold text-[#29266F] shadow-lg shadow-slate-950/15 transition hover:-translate-y-0.5 hover:bg-indigo-50 sm:self-auto"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Add New Worker</span>
-          </button>
-        </div>
-      </section>
+      <PageHero
+        title="Manage Workers & Managers"
+        description="Organize your newsroom team, manage account access, and assign departments."
+        eyebrow="Team directory"
+        icon={Users}
+      >
+        <button
+          type="button"
+          onClick={() => {
+            setCreateError('');
+            setCreateModalOpen(true);
+          }}
+          className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-[#14213D] shadow-sm transition hover:bg-blue-50 whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Plus className="h-4 w-4" />
+          <span>Add New Worker</span>
+        </button>
+      </PageHero>
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         {summaryCards.map((card) => {
@@ -164,37 +165,34 @@ export default function WorkersPage() {
           return (
             <div
               key={card.label}
-              className={`group relative isolate overflow-hidden rounded-[22px] bg-gradient-to-br p-4 text-white shadow-[0_16px_30px_-18px_rgba(35,32,104,0.55)] ring-1 ring-white/15 transition duration-200 hover:-translate-y-1 sm:p-5 ${card.gradient}`}
+              className={`relative overflow-hidden rounded-[22px] border border-white/15 bg-gradient-to-br p-4 text-white shadow-lg sm:p-5 ${card.gradient}`}
             >
-              <div className="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full bg-white/15 blur-2xl transition-colors group-hover:bg-white/20" />
+              <div className="pointer-events-none absolute -right-5 -top-5 h-20 w-20 rounded-full bg-white/15 blur-xl" />
               <div className="relative flex items-center justify-between gap-2">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/20 bg-white/15 shadow-inner">
-                  <Icon className="h-4 w-4 text-white" />
-                </div>
-                <span className="rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[9px] font-bold text-white/85">
-                  Team
+                <span className="text-xs font-bold text-white/90">{card.label}</span>
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-white/15 text-white">
+                  <Icon className="h-4 w-4" />
                 </span>
               </div>
-              <div className="relative mt-4">
-                <p className="text-[11px] font-semibold text-white/75">
-                  {card.label}
-                </p>
-                <p className="mt-1 text-3xl font-black leading-none tracking-tight tabular-nums">
-                  {card.value.toLocaleString()}
-                </p>
-                <p className="mt-2 truncate text-[10px] font-medium text-white/70">
-                  {card.detail}
-                </p>
-              </div>
+              <p className="relative mt-3 text-3xl font-black leading-none tracking-tight tabular-nums text-white">
+                {loading ? '—' : card.value.toLocaleString()}
+              </p>
+              <p className="relative mt-1.5 truncate text-[11px] font-medium text-white/75">
+                {card.detail}
+              </p>
             </div>
           );
         })}
       </div>
 
       {message && (
-        <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800 shadow-sm">
-          <span>{message}</span>
+        <div className="flex items-center justify-between rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800">
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            {message}
+          </span>
           <button
+            type="button"
             onClick={() => setMessage('')}
             aria-label="Dismiss message"
             className="rounded-lg p-1 transition hover:bg-emerald-100"
@@ -204,50 +202,58 @@ export default function WorkersPage() {
         </div>
       )}
 
-      <div className="overflow-hidden rounded-[26px] border border-white bg-white/95 shadow-[0_18px_52px_-34px_rgba(15,23,42,0.24)] ring-1 ring-slate-200/70">
-        <div className="flex flex-col gap-4 border-b border-slate-100 p-5 md:flex-row md:items-center md:justify-between md:p-6">
+      <div className="overflow-hidden rounded-[26px] border border-white bg-white shadow-[0_16px_45px_-30px_rgba(30,41,59,0.35)] ring-1 ring-slate-200/70">
+        <div className="flex flex-col gap-4 border-b border-indigo-400/30 bg-gradient-to-r from-[#134E4A] via-[#4B55B9] to-[#14B8A6] p-5 text-white md:flex-row md:items-center md:justify-between md:p-6">
           <div>
             <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-indigo-100 bg-indigo-50 text-[#0D9488]">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/20 bg-white/15 text-white">
                 <Users className="h-4 w-4" />
               </div>
-              <h2 className="text-base font-extrabold tracking-tight text-slate-900">
+              <h2 className="text-base font-extrabold tracking-tight text-white">
                 Team Directory
               </h2>
             </div>
-            <p className="mt-1 text-xs text-slate-500">
-              Manage roles, departments, account status, and daily targets.
+            <p className="mt-1 text-xs text-teal-50/85">
+              Manage roles, departments, and account access.
             </p>
           </div>
-          <div className="relative w-full md:max-w-sm">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <div className="relative w-full md:max-w-xs">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/70" />
             <input
               type="search"
-              placeholder="Search by worker name or email..."
+              placeholder="Search by name or email..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/80 py-2.5 pl-9 pr-4 text-xs font-medium text-slate-700 outline-none transition focus:border-indigo-300 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
+              className="w-full rounded-xl border border-white/25 bg-white/15 py-2.5 pl-9 pr-4 text-xs font-medium text-white placeholder:text-white/70 outline-none backdrop-blur-sm transition focus:border-white focus:bg-white/25"
             />
           </div>
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] border-separate border-spacing-x-0 border-spacing-y-2 text-left text-xs">
+          <table className="w-full min-w-[640px] border-collapse text-left text-xs">
             <thead>
-              <tr className="bg-slate-50/80 text-slate-500 uppercase font-bold text-[10px] tracking-[0.12em]">
-                <th className="rounded-l-xl py-3.5 px-5">Worker</th>
+              <tr className="border-b border-indigo-400/30 bg-gradient-to-r from-[#134E4A] via-[#4B55B9] to-[#14B8A6] text-[11px] font-bold uppercase tracking-[0.08em] text-white">
+                <th className="py-3.5 px-5">Worker</th>
                 <th className="py-3.5 px-4">Role</th>
                 <th className="py-3.5 px-4">Department</th>
-                <th className="rounded-r-xl py-3.5 px-4">Status</th>
+                <th className="py-3.5 px-5 text-right">Status</th>
               </tr>
             </thead>
-            <tbody>
-              {workers.length === 0 ? (
+            <tbody className="divide-y divide-slate-100">
+              {loading ? (
+                Array.from({ length: 4 }).map((_, i) => (
+                  <tr key={i}>
+                    <td colSpan={4} className="px-5 py-3.5">
+                      <div className="h-9 animate-pulse rounded-lg bg-slate-100" />
+                    </td>
+                  </tr>
+                ))
+              ) : workers.length === 0 ? (
                 <tr>
                   <td colSpan={4} className="py-14 text-center">
                     <div className="flex flex-col items-center gap-2">
                       <Users className="h-8 w-8 text-slate-300" />
-                      <span className="text-xs font-semibold text-slate-600">
+                      <span className="text-xs font-semibold text-slate-500">
                         {search
                           ? 'No team members match your search.'
                           : 'No team members have been added yet.'}
@@ -256,18 +262,16 @@ export default function WorkersPage() {
                   </td>
                 </tr>
               ) : (
-                workers.map((worker, index) => (
-                  <tr
-                    key={worker.id}
-                    className={`bg-gradient-to-r text-white shadow-sm transition hover:brightness-110 ${WORKER_ROW_GRADIENTS[index % WORKER_ROW_GRADIENTS.length]}`}
-                  >
-                    <td className="rounded-l-xl py-3.5 px-5">
+                workers.map((worker) => (
+                  <tr key={worker.id} className="transition-colors hover:bg-slate-50/70">
+                    <td className="py-3.5 px-5">
                       <div className="flex items-center gap-3">
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-white/25 bg-white/15 text-sm font-black text-white shadow-sm">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-indigo-100 bg-indigo-50 text-xs font-bold text-[#4E6BFF]">
                           {worker.avatarUrl ? (
                             <img
                               src={worker.avatarUrl}
                               alt={worker.name}
+                              referrerPolicy="no-referrer"
                               className="h-full w-full object-cover"
                             />
                           ) : (
@@ -275,42 +279,42 @@ export default function WorkersPage() {
                           )}
                         </div>
                         <div className="min-w-0">
-                          <p className="truncate font-bold leading-tight text-white">
-                            {worker.name}
-                          </p>
-                          <p className="mt-0.5 truncate text-[11px] text-white/75">
-                            {worker.email}
-                          </p>
+                          <p className="truncate font-bold text-slate-900">{worker.name}</p>
+                          <p className="mt-0.5 truncate text-[11px] text-slate-400">{worker.email}</p>
                         </div>
                       </div>
                     </td>
                     <td className="py-3.5 px-4">
                       <span
-                        className={`inline-flex rounded-full border px-2.5 py-1 text-[10px] font-extrabold ${
+                        className={`inline-flex items-center rounded-md px-2.5 py-1 text-[11px] font-bold ${
                           worker.role === 'SUPER_ADMIN'
-                            ? 'border-rose-100/30 bg-rose-300/20 text-white'
+                            ? 'bg-rose-50 text-rose-700 ring-1 ring-rose-200/70'
                             : worker.role === 'MANAGER'
-                              ? 'border-violet-100/30 bg-violet-300/20 text-white'
-                              : 'border-sky-100/30 bg-sky-300/20 text-white'
+                              ? 'bg-violet-50 text-violet-700 ring-1 ring-violet-200/70'
+                              : 'bg-indigo-50 text-[#4E6BFF] ring-1 ring-indigo-200/70'
                         }`}
                       >
-                        {worker.role}
+                        {formatRoleLabel(worker.role)}
                       </span>
                     </td>
-                    <td className="py-3.5 px-4">
-                      <span className="inline-flex rounded-lg border border-white/20 bg-white/10 px-2.5 py-1.5 text-[11px] font-semibold text-white/90">
-                        {worker.department?.name || 'General Desk'}
-                      </span>
+                    <td className="py-3.5 px-4 text-xs font-medium text-slate-600">
+                      {worker.department?.name || 'General Desk'}
                     </td>
-                    <td className="rounded-r-xl py-3.5 px-4">
+                    <td className="py-3.5 px-5 text-right">
                       <button
+                        type="button"
                         onClick={() => handleToggleActive(worker)}
-                        className={`rounded-full border px-2.5 py-1 text-[10px] font-extrabold transition ${
+                        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold transition whitespace-nowrap ${
                           worker.active
-                            ? 'border-emerald-100/30 bg-emerald-300/20 text-emerald-50 hover:bg-emerald-300/30'
-                            : 'border-white/20 bg-white/10 text-white/80 hover:bg-white/20'
+                            ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/70 hover:bg-emerald-100'
+                            : 'bg-slate-100 text-slate-600 ring-1 ring-slate-200 hover:bg-slate-200'
                         }`}
                       >
+                        {worker.active ? (
+                          <CheckCircle2 className="h-3 w-3 shrink-0" />
+                        ) : (
+                          <Ban className="h-3 w-3 shrink-0" />
+                        )}
                         {worker.active ? 'Active' : 'Deactivated'}
                       </button>
                     </td>
@@ -324,77 +328,102 @@ export default function WorkersPage() {
 
       {/* Create Modal */}
       {createModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-md">
-          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[28px] border border-white bg-white p-6 shadow-[0_28px_90px_-28px_rgba(15,23,42,0.5)]">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="create-user-title"
+          onClick={() => {
+            setCreateModalOpen(false);
+            setCreateError('');
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+          >
             <div className="mb-5 flex items-center justify-between border-b border-slate-100 pb-4">
               <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#06B6D4] to-[#0E7490] text-white shadow-md shadow-violet-500/20">
-                  <Users className="h-4 w-4" />
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-indigo-100 bg-indigo-50 text-[#4E6BFF]">
+                  <Users className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-extrabold text-slate-900">Add New User</h3>
-                  <p className="mt-0.5 text-xs text-slate-500">Create a team account and assign a role.</p>
+                  <h3 id="create-user-title" className="text-sm font-bold text-slate-900">
+                    Add New User
+                  </h3>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Create a team account and assign a role.
+                  </p>
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => {
                   setCreateModalOpen(false);
                   setCreateError('');
                 }}
-                aria-label="Close create user modal"
-                className="rounded-lg p-2 transition hover:bg-slate-100"
+                aria-label="Close modal"
+                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
               >
-                <X className="h-4 w-4 text-slate-500" />
+                <X className="h-4 w-4" />
               </button>
             </div>
 
             {createError && (
               <div className="mb-4 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700">
-                <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+                <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
                 <span>{createError}</span>
               </div>
             )}
 
-            <form onSubmit={handleCreateWorker} className="space-y-3">
+            <form onSubmit={handleCreateWorker} className="space-y-3.5">
               <div>
-                <label className="mb-1.5 block text-[11px] font-bold uppercase text-slate-600">Full Name</label>
+                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  Full Name
+                </label>
                 <input
                   type="text"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. Mahbub Alam"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2.5 text-xs text-slate-700 outline-none transition focus:border-indigo-300 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-900 outline-none transition focus:border-[#4E6BFF] focus:bg-white focus:ring-2 focus:ring-[#4E6BFF]/20"
                 />
               </div>
               <div>
-                <label className="mb-1.5 block text-[11px] font-bold uppercase text-slate-600">Email</label>
+                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  Email
+                </label>
                 <input
                   type="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="mahbub@newswork.com"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2.5 text-xs text-slate-700 outline-none transition focus:border-indigo-300 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-900 outline-none transition focus:border-[#4E6BFF] focus:bg-white focus:ring-2 focus:ring-[#4E6BFF]/20"
                 />
               </div>
               <div>
-                <label className="mb-1.5 block text-[11px] font-bold uppercase text-slate-600">Password</label>
+                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  Password
+                </label>
                 <input
                   type="password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2.5 text-xs text-slate-700 outline-none transition focus:border-indigo-300 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-900 outline-none transition focus:border-[#4E6BFF] focus:bg-white focus:ring-2 focus:ring-[#4E6BFF]/20"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1.5 block text-[11px] font-bold uppercase text-slate-600">Role</label>
+                  <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                    Role
+                  </label>
                   <select
                     value={role}
                     onChange={(e) => setRole(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2.5 text-xs text-slate-700 outline-none transition focus:border-indigo-300 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-900 outline-none transition focus:border-[#4E6BFF] focus:bg-white focus:ring-2 focus:ring-[#4E6BFF]/20"
                   >
                     <option value="WORKER">Worker</option>
                     <option value="MANAGER">Manager</option>
@@ -402,26 +431,42 @@ export default function WorkersPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1.5 block text-[11px] font-bold uppercase text-slate-600">Department</label>
+                  <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                    Department
+                  </label>
                   <select
                     value={deptId}
                     onChange={(e) => setDeptId(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2.5 text-xs text-slate-700 outline-none transition focus:border-indigo-300 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-900 outline-none transition focus:border-[#4E6BFF] focus:bg-white focus:ring-2 focus:ring-[#4E6BFF]/20"
                   >
                     <option value="">None / General</option>
                     {departments.map((d) => (
-                      <option key={d.id} value={d.id}>{d.name}</option>
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
                     ))}
                   </select>
                 </div>
               </div>
-              <button
-                type="submit"
-                disabled={isCreating}
-                className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#14B8A6] to-[#0891B2] py-3 text-xs font-extrabold text-white shadow-md shadow-indigo-500/20 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                <span>{isCreating ? 'Creating Account...' : 'Create Account'}</span>
-              </button>
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCreateModalOpen(false);
+                    setCreateError('');
+                  }}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 transition hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isCreating}
+                  className="cursor-pointer rounded-xl bg-[#4E6BFF] px-5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#3B55E6] disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {isCreating ? 'Creating Account...' : 'Create Account'}
+                </button>
+              </div>
             </form>
           </div>
         </div>
@@ -429,4 +474,3 @@ export default function WorkersPage() {
     </div>
   );
 }
-

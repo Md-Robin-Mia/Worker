@@ -11,19 +11,33 @@ type PageHeroProps = {
 
 export default function PageHero({ title, description, eyebrow, icon: Icon, children }: PageHeroProps) {
   return (
-    <section className="relative isolate overflow-hidden rounded-[28px] bg-gradient-to-br from-[#14213D] via-[#1E3A8A] to-[#4E6BFF] p-5 text-white shadow-[0_20px_50px_-25px_rgba(30,58,138,0.5)] sm:p-7">
-      <div aria-hidden="true" className="pointer-events-none absolute -right-12 -top-20 h-56 w-56 rounded-full bg-[#AFC0FF]/20 blur-3xl" />
-      <div aria-hidden="true" className="pointer-events-none absolute -bottom-28 left-1/3 h-48 w-48 rounded-full bg-[#6E8BFF]/25 blur-3xl" />
-      <div className="relative flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
-        <div className="min-w-0">
-          <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.18em] text-blue-100">
-            <Icon className="h-3.5 w-3.5" />
-            {eyebrow}
+    <section className="relative overflow-hidden rounded-[26px] border border-white/35 bg-gradient-to-r from-[#2D49D8] via-[#4664F9] to-[#627FFF] px-5 py-6 text-white shadow-[0_18px_42px_-16px_rgba(70,100,249,0.6),inset_0_1px_1px_rgba(255,255,255,0.45)] backdrop-blur-xl sm:px-7 sm:py-6">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-16 -top-24 h-64 w-64 rounded-full bg-white/20 blur-3xl"
+      />
+      <div className="relative flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+        <div className="min-w-0 max-w-2xl">
+          <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.14em] text-blue-100">
+            <Icon className="h-3.5 w-3.5 shrink-0 text-white" />
+            <span>{eyebrow}</span>
           </div>
-          <h1 className="mt-3 text-2xl font-black tracking-tight sm:text-[30px]">{title}</h1>
-          <p className="mt-1.5 max-w-3xl text-sm leading-6 text-blue-100/85">{description}</p>
+          <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-white [text-wrap:balance] sm:text-[28px] sm:leading-tight">
+            {title}
+          </h1>
+          <p className="mt-1.5 text-sm leading-6 text-blue-50/90">
+            {description}
+          </p>
         </div>
-        {children && <div className="flex shrink-0 flex-wrap items-center gap-2">{children}</div>}
+        {children && (
+          <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+            {children}
+          </div>
+        )}
       </div>
     </section>
   );

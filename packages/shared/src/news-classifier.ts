@@ -1,0 +1,755 @@
+export const NEWS_SUBMISSION_CATEGORIES = [
+  'National',
+  'Politics',
+  'Economy & Business',
+  'International',
+  'Sports',
+  'Entertainment',
+  'Technology',
+] as const;
+
+export type NewsSubmissionCategory = (typeof NEWS_SUBMISSION_CATEGORIES)[number];
+
+export interface NewspaperCandidate {
+  _id: string;
+  name?: string;
+  websiteUrl?: string;
+}
+
+const TECHNICAL_PREFIXES = /^(?:www\d*|m|mobile|amp|wap)\./i;
+
+const MULTI_PART_TLDS = new Set([
+  'com.bd',
+  'org.bd',
+  'net.bd',
+  'edu.bd',
+  'gov.bd',
+  'ac.bd',
+  'co.uk',
+  'org.uk',
+  'co.in',
+  'com.au',
+  'com.sg',
+  'com.pk',
+]);
+
+const SHARED_HOST_BASES = new Set([
+  'blogspot.com',
+  'wordpress.com',
+  'wixsite.com',
+  'weebly.com',
+  'netlify.app',
+  'vercel.app',
+  'github.io',
+  'herokuapp.com',
+  'onrender.com',
+  'medium.com',
+  'substack.com',
+  'tumblr.com',
+  'pages.dev',
+  'web.app',
+  'firebaseapp.com',
+]);
+
+const GENERIC_SUBDOMAIN_TOKENS = new Set([
+  'news',
+  'blog',
+  'post',
+  'live',
+  'info',
+  'online',
+  'portal',
+  'daily',
+  'bangla',
+  'bn',
+  'en',
+  'english',
+  'epaper',
+  'e-paper',
+  'paper',
+  'sports',
+  'sport',
+  'tech',
+  'video',
+  'videos',
+  'media',
+  'archive',
+  'edition',
+  'today',
+  'home',
+  'web',
+  'app',
+]);
+
+function parseUrlSafely(rawUrl: string): URL | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(withProto);
+    if (!parsed.hostname || !parsed.hostname.includes('.')) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function stripTechnicalSubdomains(hostname: string): string {
+  let host = hostname.toLowerCase().trim().replace(/\.+$/, '');
+  while (TECHNICAL_PREFIXES.test(host)) {
+    host = host.replace(TECHNICAL_PREFIXES, '');
+  }
+  return host;
+}
+
+function getRegistrableDomain(host: string): string {
+  const labels = host.split('.').filter(Boolean);
+  if (labels.length <= 2) return labels.join('.');
+  const lastTwo = `${labels[labels.length - 2]}.${labels[labels.length - 1]}`;
+  if (MULTI_PART_TLDS.has(lastTwo) && labels.length >= 3) {
+    return labels.slice(-3).join('.');
+  }
+  return lastTwo;
+}
+
+function getFirstSubdomainLabel(host: string): string | null {
+  const base = getRegistrableDomain(host);
+  if (host === base) return null;
+  const prefix = host.slice(0, host.length - base.length - 1);
+  if (!prefix) return null;
+  return prefix.split('.')[0] || null;
+}
+
+function normalizeSlug(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function normalizePath(pathname: string): string {
+  const trimmed = pathname.toLowerCase().replace(/\/+$/, '');
+  return trimmed === '' ? '/' : trimmed;
+}
+
+/**
+ * Matches a news article URL against registered newspaper portals.
+ * Prioritizes exact host/path matches, then subdomain first-label matches
+ * (so subdomains like `sub.portal.com` or `portal.blogspot.com` select by
+ * their first part), then parent/base domain matches.
+ */
+export function matchNewspaperByUrl<T extends NewspaperCandidate>(
+  rawUrl: string,
+  newspapers: T[],
+): T | null {
+  const parsedUrl = parseUrlSafely(rawUrl);
+  if (!parsedUrl || !Array.isArray(newspapers) || newspapers.length === 0) {
+    return null;
+  }
+
+  const urlHost = stripTechnicalSubdomains(parsedUrl.hostname);
+  const urlBase = getRegistrableDomain(urlHost);
+  const urlFirstSub = getFirstSubdomainLabel(urlHost);
+  const urlFirstLabel = urlHost.split('.')[0] || '';
+  const urlPath = normalizePath(parsedUrl.pathname);
+
+  let bestMatch: T | null = null;
+  let bestScore = 0;
+
+  for (const np of newspapers) {
+    if (!np.websiteUrl) continue;
+    const parsedNp = parseUrlSafely(np.websiteUrl);
+    if (!parsedNp) continue;
+
+    const npHost = stripTechnicalSubdomains(parsedNp.hostname);
+    const npBase = getRegistrableDomain(npHost);
+    const npFirstSub = getFirstSubdomainLabel(npHost);
+    const npFirstLabel = npHost.split('.')[0] || '';
+    const npPath = normalizePath(parsedNp.pathname);
+    const npNameSlug = normalizeSlug(np.name || '');
+
+    let score = 0;
+
+    if (npHost === urlHost) {
+      if (npPath !== '/' && (urlPath === npPath || urlPath.startsWith(`${npPath}/`))) {
+        score = 1000 + npPath.length;
+      } else if (npPath === '/') {
+        score = 920;
+      } else {
+        score = 880;
+      }
+    } else if (urlBase === npBase) {
+      const isSharedHost = SHARED_HOST_BASES.has(urlBase);
+
+      if (urlFirstSub && npFirstSub && urlFirstSub === npFirstSub) {
+        score = 860;
+      } else if (urlHost.endsWith(`.${npHost}`)) {
+        // News URL has a subdomain (e.g. `epaper.prothomalo.com`) and portal is `prothomalo.com`
+        score = isSharedHost ? 0 : 700;
+        if (score > 0 && urlFirstSub) {
+          if (
+            (npPath !== '/' && (npPath === `/${urlFirstSub}` || npPath.startsWith(`/${urlFirstSub}/`))) ||
+            (npNameSlug && npNameSlug.includes(normalizeSlug(urlFirstSub)))
+          ) {
+            score += 140;
+          }
+        }
+      } else if (npHost.endsWith(`.${urlHost}`)) {
+        // Portal has a subdomain (e.g. `bangla.prothomalo.com`) and news URL is root `prothomalo.com`
+        score = isSharedHost ? 0 : 620;
+      } else if (!isSharedHost && (!urlFirstSub || !npFirstSub)) {
+        score = 520;
+      } else if (!isSharedHost) {
+        // Both have different subdomains on a non-shared domain (e.g. `en.site.com` vs `bn.site.com`)
+        score = 420;
+      }
+    } else if (urlFirstSub && urlFirstLabel.length >= 3 && !GENERIC_SUBDOMAIN_TOKENS.has(urlFirstLabel)) {
+      // If news URL has a subdomain and the first label matches the portal's primary label or name
+      const firstSlug = normalizeSlug(urlFirstLabel);
+      if (firstSlug && (firstSlug === normalizeSlug(npFirstLabel) || firstSlug === npNameSlug)) {
+        score = 380;
+      }
+    } else if (npNameSlug.length >= 5) {
+      const hostSlug = normalizeSlug(urlHost);
+      if (hostSlug.includes(npNameSlug)) {
+        score = 260;
+      }
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestMatch = np;
+    }
+  }
+
+  return bestMatch;
+}
+
+interface CategoryRule {
+  category: NewsSubmissionCategory;
+  sectionPatterns: RegExp[];
+  urlPatterns: RegExp[];
+  textKeywords: string[];
+}
+
+const CATEGORY_RULES: CategoryRule[] = [
+  {
+    category: 'Sports',
+    sectionPatterns: [/\bsports?\b/i, /\bcricket\b/i, /\bfootball\b/i, /খেলা/i, /ক্রিকেট/i, /ফুটবল/i],
+    urlPatterns: [
+      /(?:^|[/.=-])(sports?|khela|cricket|football|soccer|fifa|icc|bpl|ipl|tennis|badminton|olympics?)(?:$|[/.=-])/i,
+    ],
+    textKeywords: [
+      'cricket',
+      'football',
+      'soccer',
+      'fifa',
+      'icc',
+      'bpl',
+      'ipl',
+      't20',
+      'odi',
+      'test match',
+      'world cup',
+      'premier league',
+      'champions league',
+      'olympic',
+      'shakib',
+      'tamim',
+      'liton',
+      'messi',
+      'ronaldo',
+      'mbappe',
+      'tournament',
+      'trophy',
+      'wicket',
+      'innings',
+      'century',
+      'coach',
+      'stadium',
+      'match',
+      'ক্রিকেট',
+      'ফুটবল',
+      'খেলা',
+      'বিশ্বকাপ',
+      'বিপিএল',
+      'আইপিএল',
+      'সাকিব',
+      'তামিম',
+      'লিটন',
+      'ম্যাচ',
+      'অধিনায়ক',
+      'উইকেট',
+      'সেঞ্চুরি',
+      'গোল',
+      'টুর্নামেন্ট',
+      'শিরোপা',
+      'স্টেডিয়াম',
+    ],
+  },
+  {
+    category: 'Entertainment',
+    sectionPatterns: [
+      /\bentertainment\b/i,
+      /\bshowbiz\b/i,
+      /\bculture\b/i,
+      /\bcinema\b/i,
+      /\bmusic\b/i,
+      /বিনোদন/i,
+      /সিনেমা/i,
+      /নাটক/i,
+    ],
+    urlPatterns: [
+      /(?:^|[/.=-])(entertainment|binodon|showbiz|cinema|movies?|film|music|drama|natok|celebrity|bollywood|hollywood|dhallywood|lifestyle-entertainment)(?:$|[/.=-])/i,
+    ],
+    textKeywords: [
+      'entertainment',
+      'movie',
+      'film',
+      'cinema',
+      'actor',
+      'actress',
+      'singer',
+      'music',
+      'song',
+      'drama',
+      'natok',
+      'netflix',
+      'bollywood',
+      'hollywood',
+      'dhallywood',
+      'shakib khan',
+      'celebrity',
+      'oscar',
+      'box office',
+      'trailer',
+      'teaser',
+      'web series',
+      'বিনোদন',
+      'সিনেমা',
+      'চলচ্চিত্র',
+      'নাটক',
+      'গান',
+      'অভিনেতা',
+      'অভিনেত্রী',
+      'নায়ক',
+      'নায়িকা',
+      'গায়ক',
+      'শাকিব খান',
+      'ওটিটি',
+      'বলিউড',
+      'হলিউড',
+      'ঢালিউড',
+      'অ্যালবাম',
+      'অ্যাওয়ার্ড',
+      'ওয়েব সিরিজ',
+    ],
+  },
+  {
+    category: 'Technology',
+    sectionPatterns: [
+      /\btech(?:nology)?\b/i,
+      /\bscience\b/i,
+      /\bict\b/i,
+      /\bgadgets?\b/i,
+      /প্রযুক্তি/i,
+      /তথ্যপ্রযুক্তি/i,
+      /বিজ্ঞান/i,
+    ],
+    urlPatterns: [
+      /(?:^|[/.=-])(tech|technology|science|ict|prozukti|gadget|gadgets|cyber|ai|telecom|digital)(?:$|[/.=-])/i,
+    ],
+    textKeywords: [
+      'technology',
+      'artificial intelligence',
+      'chatgpt',
+      'openai',
+      'smartphone',
+      'iphone',
+      'android',
+      'samsung',
+      'google',
+      'apple',
+      'microsoft',
+      'meta',
+      'tesla',
+      'spacex',
+      'nasa',
+      'cyber',
+      'cybersecurity',
+      'hacker',
+      'software',
+      'laptop',
+      'gadget',
+      '5g',
+      'robot',
+      'robotics',
+      'semiconductor',
+      'satellite',
+      'প্রযুক্তি',
+      'তথ্যপ্রযুক্তি',
+      'কৃত্রিম বুদ্ধিমত্তা',
+      'স্মার্টফোন',
+      'আইফোন',
+      'অ্যান্ড্রয়েড',
+      'সাইবার',
+      'হ্যাক',
+      'সফটওয়্যার',
+      'গ্যাজেট',
+      'রোবট',
+      'নাসা',
+      'গুগল',
+      'অ্যাপল',
+      'স্যাটেলাইট',
+      'ইন্টারনেট',
+    ],
+  },
+  {
+    category: 'Economy & Business',
+    sectionPatterns: [
+      /\beconom(?:y|ic)\b/i,
+      /\bbusiness\b/i,
+      /\bfinance\b/i,
+      /\bmarket\b/i,
+      /\btrade\b/i,
+      /অর্থনীতি/i,
+      /বাণিজ্য/i,
+      /ব্যবসা/i,
+    ],
+    urlPatterns: [
+      /(?:^|[/.=-])(economy|economics|business|finance|market|trade|bank|banking|sharemarket|stock|orthoniti|banijjo|commerce)(?:$|[/.=-])/i,
+    ],
+    textKeywords: [
+      'economy',
+      'economic',
+      'business',
+      'bank',
+      'bangladesh bank',
+      'central bank',
+      'gdp',
+      'inflation',
+      'stock market',
+      'share market',
+      'dse',
+      'remittance',
+      'export',
+      'import',
+      'garment',
+      'rmg',
+      'budget',
+      'tax',
+      'vat',
+      'revenue',
+      'loan',
+      'investment',
+      'forex',
+      'reserve',
+      'imf',
+      'world bank',
+      'trade',
+      'dollar',
+      'taka',
+      'gold price',
+      'অর্থনীতি',
+      'বাণিজ্য',
+      'ব্যবসা',
+      'ব্যাংক',
+      'বাংলাদেশ ব্যাংক',
+      'শেয়ারবাজার',
+      'রেমিট্যান্স',
+      'রপ্তানি',
+      'আমদানি',
+      'বাজেট',
+      'মূল্যস্ফীতি',
+      'গার্মেন্টস',
+      'বিনিয়োগ',
+      'রিজার্ভ',
+      'ডলার',
+      'রাজস্ব',
+      'ঋণ',
+      'ভ্যাট',
+    ],
+  },
+  {
+    category: 'Politics',
+    sectionPatterns: [/\bpolitics?\b/i, /\belection\b/i, /রাজনীতি/i, /নির্বাচন/i],
+    urlPatterns: [
+      /(?:^|[/.=-])(politics|political|rajniti|election|parliament|govt)(?:$|[/.=-])/i,
+    ],
+    textKeywords: [
+      'politics',
+      'political',
+      'election',
+      'parliament',
+      'prime minister',
+      'chief adviser',
+      'cabinet',
+      'bnp',
+      'awami league',
+      'jamaat',
+      'ncp',
+      'opposition',
+      'rally',
+      'protest',
+      'constitution',
+      'reform',
+      'voting',
+      'ballot',
+      'mp',
+      'minister',
+      'রাজনীতি',
+      'রাজনৈতিক',
+      'নির্বাচন',
+      'সংসদ',
+      'বিএনপি',
+      'আওয়ামী লীগ',
+      'জামায়াত',
+      'প্রধান উপদেষ্টা',
+      'উপদেষ্টা',
+      'প্রধানমন্ত্রী',
+      'মন্ত্রী',
+      'সমাবেশ',
+      'ভোট',
+      'বিরোধী দল',
+      'সংবিধান',
+      'সংস্কার',
+    ],
+  },
+  {
+    category: 'International',
+    sectionPatterns: [
+      /\binternational\b/i,
+      /\bworld\b/i,
+      /\bglobal\b/i,
+      /\bforeign\b/i,
+      /আন্তর্জাতিক/i,
+      /বিশ্ব/i,
+      /বিদেশ/i,
+    ],
+    urlPatterns: [
+      /(?:^|[/.=-])(international|world|global|foreign|antarjatik|bissho|asia|europe|usa|america|middle-east|india|china)(?:$|[/.=-])/i,
+    ],
+    textKeywords: [
+      'international',
+      'world',
+      'united nations',
+      'usa',
+      'united states',
+      'america',
+      'trump',
+      'biden',
+      'white house',
+      'russia',
+      'ukraine',
+      'putin',
+      'china',
+      'beijing',
+      'india',
+      'delhi',
+      'modi',
+      'pakistan',
+      'israel',
+      'gaza',
+      'palestine',
+      'iran',
+      'middle east',
+      'europe',
+      'london',
+      'uk',
+      'nato',
+      'আন্তর্জাতিক',
+      'বিশ্ব',
+      'যুক্তরাষ্ট্র',
+      'আমেরিকা',
+      'ট্রাম্প',
+      'হোয়াইট হাউস',
+      'ভারত',
+      'দিল্লি',
+      'মোদি',
+      'চীন',
+      'রাশিয়া',
+      'ইউক্রেন',
+      'পুতিন',
+      'ইসরায়েল',
+      'গাজা',
+      'ফিলিস্তিন',
+      'ইরান',
+      'জাতিসংঘ',
+      'পাকিস্তান',
+      'মধ্যপ্রাচ্য',
+      'ইউরোপ',
+      'লন্ডন',
+    ],
+  },
+  {
+    category: 'National',
+    sectionPatterns: [
+      /\bnational\b/i,
+      /\bbangladesh\b/i,
+      /\bcountry\b/i,
+      /\bcrime\b/i,
+      /\beducation\b/i,
+      /জাতীয়/i,
+      /বাংলাদেশ/i,
+      /সারাদেশ/i,
+    ],
+    urlPatterns: [
+      /(?:^|[/.=-])(national|bangladesh|country|dhaka|jatio|desh|saradesh|district|crime|education|health|environment)(?:$|[/.=-])/i,
+    ],
+    textKeywords: [
+      'national',
+      'bangladesh',
+      'dhaka',
+      'chattogram',
+      'chittagong',
+      'sylhet',
+      'rajshahi',
+      'khulna',
+      'barishal',
+      'rangpur',
+      'mymensingh',
+      'police',
+      'rab',
+      'dmp',
+      'high court',
+      'supreme court',
+      'accident',
+      'flood',
+      'weather',
+      'bmd',
+      'education',
+      'university',
+      'ssc',
+      'hsc',
+      'hospital',
+      'dengue',
+      'জাতীয়',
+      'বাংলাদেশ',
+      'ঢাকা',
+      'চট্টগ্রাম',
+      'সিলেট',
+      'রাজশাহী',
+      'খুলনা',
+      'বরিশাল',
+      'রংপুর',
+      'ময়মনসিংহ',
+      'পুলিশ',
+      'র‍্যাব',
+      'আদালত',
+      'হাইকোর্ট',
+      'দুর্ঘটনা',
+      'আবহাওয়া',
+      'বন্যা',
+      'শিক্ষা',
+      'বিশ্ববিদ্যালয়',
+      'হাসপাতাল',
+      'ডেঙ্গু',
+      'সারাদেশ',
+    ],
+  },
+];
+
+export interface CategoryDetectionInput {
+  url?: string;
+  title?: string;
+  section?: string;
+  description?: string;
+}
+
+export interface CategoryDetectionResult {
+  category: NewsSubmissionCategory;
+  detected: boolean;
+  confidence: number;
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function matchesKeyword(haystack: string, keyword: string): boolean {
+  // Use word boundaries for ASCII words so e.g. "ai" doesn't match inside "fair",
+  // and plain includes for non-ASCII (Bangla) phrases.
+  if (/^[\x00-\x7F]+$/.test(keyword)) {
+    const regex = new RegExp(`\\b${escapeRegExp(keyword)}\\b`, 'i');
+    return regex.test(haystack);
+  }
+  return haystack.includes(keyword);
+}
+
+/**
+ * Classifies a news article into one of the supported submission categories
+ * using article section metadata, URL path/subdomain segments, headline, and description
+ * (supports both English and Bangla).
+ */
+export function detectNewsCategory(input: CategoryDetectionInput): CategoryDetectionResult {
+  const section = (input.section || '').trim();
+  const title = (input.title || '').trim();
+  const description = (input.description || '').trim();
+  const parsedUrl = input.url ? parseUrlSafely(input.url) : null;
+  const urlTarget = parsedUrl ? `${parsedUrl.hostname} ${parsedUrl.pathname}` : (input.url || '').trim();
+
+  const scores = new Map<NewsSubmissionCategory, number>();
+  for (const cat of NEWS_SUBMISSION_CATEGORIES) {
+    scores.set(cat, 0);
+  }
+
+  for (const rule of CATEGORY_RULES) {
+    let score = 0;
+
+    if (section) {
+      for (const pattern of rule.sectionPatterns) {
+        if (pattern.test(section)) {
+          score += 12;
+          break;
+        }
+      }
+    }
+
+    if (urlTarget) {
+      for (const pattern of rule.urlPatterns) {
+        if (pattern.test(urlTarget)) {
+          score += 8;
+          break;
+        }
+      }
+    }
+
+    if (title) {
+      const lowerTitle = title.toLowerCase();
+      let titleHits = 0;
+      for (const kw of rule.textKeywords) {
+        if (matchesKeyword(lowerTitle, kw)) {
+          titleHits += 1;
+        }
+      }
+      score += Math.min(titleHits, 4) * 5;
+    }
+
+    if (description) {
+      const lowerDesc = description.toLowerCase();
+      let descHits = 0;
+      for (const kw of rule.textKeywords) {
+        if (matchesKeyword(lowerDesc, kw)) {
+          descHits += 1;
+        }
+      }
+      score += Math.min(descHits, 4) * 2;
+    }
+
+    scores.set(rule.category, score);
+  }
+
+  let bestCategory: NewsSubmissionCategory = 'National';
+  let bestScore = 0;
+
+  for (const rule of CATEGORY_RULES) {
+    const score = scores.get(rule.category) || 0;
+    if (score > bestScore) {
+      bestScore = score;
+      bestCategory = rule.category;
+    }
+  }
+
+  return {
+    category: bestCategory,
+    detected: bestScore > 0,
+    confidence: bestScore,
+  };
+}

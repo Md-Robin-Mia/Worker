@@ -33,10 +33,9 @@ export default function NotificationsPage() {
 
   return (
     <div className="mx-auto max-w-[1600px] space-y-5 pb-16">
-      {/* Toast Feedback */}
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 bg-[#0F172A] text-white px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 text-xs font-semibold animate-in fade-in slide-in-from-bottom-2 duration-200">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 rounded-xl bg-[#14213D] px-4 py-2.5 text-xs font-semibold text-white shadow-xl">
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
           <span>{toastMessage}</span>
         </div>
       )}
@@ -47,60 +46,55 @@ export default function NotificationsPage() {
         eyebrow="Inbox & alerts"
         icon={Bell}
       >
-        {unreadCount > 0 ? (
-          <span className="rounded-full border border-white/20 bg-white/15 px-3 py-2 text-xs font-bold text-white">
-            {unreadCount} unread
-          </span>
-        ) : (
-          <span className="rounded-full border border-emerald-200/30 bg-emerald-300/15 px-3 py-2 text-xs font-bold text-emerald-100">
-            All read
-          </span>
-        )}
+        <span className="rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-semibold tabular-nums text-white">
+          {unreadCount > 0 ? `${unreadCount} unread` : 'All read'}
+        </span>
         <button
+          type="button"
           onClick={() => refreshNotifications()}
           disabled={loading}
-          title="Refresh notifications"
-          className="rounded-xl border border-white/20 bg-white/10 p-2.5 text-white transition-colors hover:bg-white/20 disabled:opacity-50"
+          aria-label="Refresh notifications"
+          className="cursor-pointer rounded-xl border border-white/20 bg-white/10 p-2.5 text-white transition hover:bg-white/20 disabled:opacity-50"
         >
           <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
         </button>
 
         {unreadCount === 0 ? (
           <button
+            type="button"
             disabled
-            className="flex cursor-default items-center gap-1.5 rounded-xl bg-white px-3.5 py-2.5 text-xs font-bold text-emerald-700"
+            className="flex cursor-default items-center gap-1.5 rounded-xl bg-white/90 px-3.5 py-2.5 text-xs font-bold text-emerald-700"
           >
             <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
             <span>All Caught Up</span>
           </button>
         ) : (
           <button
+            type="button"
             onClick={handleMarkAll}
             disabled={isMarkingAll}
-            className="flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2.5 text-xs font-bold text-[#134E4A] shadow-sm transition-all hover:bg-indigo-50 active:scale-95 disabled:opacity-60"
+            className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-white px-3.5 py-2.5 text-xs font-bold text-[#14213D] shadow-sm transition hover:bg-blue-50 disabled:opacity-60"
           >
-            <Check className={`h-3.5 w-3.5 text-[#0D9488] ${isMarkingAll ? 'animate-spin' : ''}`} />
+            <Check className={`h-3.5 w-3.5 text-[#4E6BFF] ${isMarkingAll ? 'animate-spin' : ''}`} />
             <span>{isMarkingAll ? 'Marking...' : 'Mark All Read'}</span>
           </button>
         )}
       </PageHero>
 
-      {/* Notifications List */}
-      <div className="overflow-hidden rounded-[26px] border border-white bg-white shadow-[0_16px_45px_-30px_rgba(30,41,59,0.35)] ring-1 ring-slate-200/70 divide-y divide-slate-100">
+      <div className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_2px_10px_-4px_rgba(20,33,61,0.06)]">
         {loading && notifications.length === 0 ? (
-          <div className="space-y-3 bg-gradient-to-br from-indigo-50/70 via-white to-blue-50/60 p-12 text-center">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#134E4A] to-[#14B8A6] text-white shadow-lg shadow-indigo-500/20">
-              <RefreshCw className="h-5 w-5 animate-spin" />
-            </div>
-            <p className="text-xs font-semibold text-indigo-800">Loading notifications...</p>
+          <div className="space-y-3 p-5">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="h-16 animate-pulse rounded-xl bg-slate-100" />
+            ))}
           </div>
         ) : notifications.length === 0 ? (
-          <div className="bg-gradient-to-br from-indigo-50/70 via-white to-blue-50/60 p-12 text-center">
-            <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-[#134E4A] to-[#14B8A6] text-white shadow-lg shadow-indigo-500/20">
-              <Inbox className="w-6 h-6" />
+          <div className="p-12 text-center">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-indigo-100 bg-indigo-50 text-[#4E6BFF]">
+              <Inbox className="h-6 w-6" />
             </div>
-            <h3 className="text-sm font-bold text-[#134E4A]">No Notifications</h3>
-            <p className="text-xs text-slate-500 max-w-xs mx-auto mt-1">
+            <h2 className="text-sm font-bold text-slate-900">No Notifications</h2>
+            <p className="mx-auto mt-1 max-w-xs text-xs text-slate-500">
               You are completely up to date. Work submissions and daily target alerts will appear here.
             </p>
           </div>
@@ -113,37 +107,33 @@ export default function NotificationsPage() {
                 onClick={() => {
                   if (isUnread) markAsRead(n._id);
                 }}
-                className={`p-4 flex items-start gap-4 transition-all cursor-pointer ${
-                  isUnread
-                    ? 'bg-gradient-to-r from-indigo-50 via-blue-50/70 to-white hover:from-indigo-100/80 hover:via-blue-50 border-l-4 border-l-[#0D9488]'
-                    : 'hover:bg-slate-50/60 border-l-4 border-l-transparent'
+                className={`flex cursor-pointer items-start gap-4 p-4 transition-colors sm:px-5 ${
+                  isUnread ? 'bg-indigo-50/45 hover:bg-indigo-50/75' : 'hover:bg-slate-50/70'
                 }`}
               >
                 <div
-                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
                     isUnread
-                      ? 'bg-[#0D9488] text-white shadow-sm'
+                      ? 'bg-[#4E6BFF] text-white'
                       : 'bg-slate-100 text-slate-400'
                   }`}
                 >
-                  <Bell className="w-4 h-4" />
+                  <Bell className="h-4 w-4" />
                 </div>
 
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between mb-1">
-                    <div className="flex items-center gap-2">
-                      <h4
-                        className={`text-xs font-bold ${
+                <div className="min-w-0 flex-1">
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <h3
+                        className={`truncate text-xs font-bold ${
                           isUnread ? 'text-slate-900' : 'text-slate-700'
                         }`}
                       >
                         {n.title}
-                      </h4>
-                      {isUnread && (
-                        <span className="w-2 h-2 rounded-full bg-[#0D9488] shrink-0" />
-                      )}
+                      </h3>
+                      {isUnread && <span className="h-2 w-2 shrink-0 rounded-full bg-[#4E6BFF]" />}
                     </div>
-                    <span className="ml-2 flex shrink-0 items-center gap-1 rounded-full bg-white/80 px-2 py-1 text-[11px] text-slate-500">
+                    <span className="flex shrink-0 items-center gap-1 text-[11px] tabular-nums text-slate-400">
                       <Clock className="h-3 w-3" />
                       <span>
                         {new Date(n.createdAt).toLocaleTimeString([], {
@@ -153,18 +143,20 @@ export default function NotificationsPage() {
                       </span>
                     </span>
                   </div>
-                  <p className={`text-xs ${isUnread ? 'text-slate-700 font-medium' : 'text-slate-500'}`}>
+                  <p className={`text-xs ${isUnread ? 'font-medium text-slate-700' : 'text-slate-500'}`}>
                     {n.message}
                   </p>
                 </div>
 
                 {isUnread && (
                   <button
+                    type="button"
                     onClick={(e) => handleSingleRead(n._id, e)}
+                    aria-label="Mark as read"
                     title="Mark as read"
-                    className="shrink-0 rounded-xl bg-white p-2 text-[#0D9488] shadow-sm transition-colors hover:bg-indigo-100"
+                    className="shrink-0 cursor-pointer rounded-xl border border-slate-200 bg-white p-2 text-[#4E6BFF] transition hover:border-[#4E6BFF]/40 hover:bg-indigo-50"
                   >
-                    <Check className="w-4 h-4" />
+                    <Check className="h-4 w-4" />
                   </button>
                 )}
               </div>
@@ -175,4 +167,3 @@ export default function NotificationsPage() {
     </div>
   );
 }
-

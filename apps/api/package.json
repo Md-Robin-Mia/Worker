@@ -11,7 +11,7 @@
     "test": "tsx --test src/tests/**/*.test.ts"
   },
   "dependencies": {
-    "@newswork/shared": "workspace:*",
+    "@newswork/shared": "*",
     "bcryptjs": "^3.0.2",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",

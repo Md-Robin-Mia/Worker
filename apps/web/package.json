@@ -3,13 +3,13 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "next dev -p 3000",
-    "build": "pnpm --filter @newswork/shared build && next build",
-    "start": "next start -p 3000",
-    "lint": "next lint"
+    "dev": "next dev -p 3000 -H 0.0.0.0",
+    "build": "next build",
+    "start": "next start -p 3000 -H 0.0.0.0",
+    "lint": "tsc --noEmit"
   },
   "dependencies": {
-    "@newswork/shared": "workspace:*",
+    "@newswork/shared": "*",
     "clsx": "^2.1.1",
     "date-fns": "^4.1.0",
     "lucide-react": "^0.479.0",

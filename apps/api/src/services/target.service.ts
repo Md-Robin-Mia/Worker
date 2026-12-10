@@ -3,7 +3,12 @@ import { DailyTargetModel } from '../models/DailyTarget';
 import { NewsSubmissionModel } from '../models/NewsSubmission';
 import { VideoSubmissionModel } from '../models/VideoSubmission';
 import { UserModel } from '../models/User';
-import { SubmissionStatus, UserRole, APP_TIMEZONE } from '@newswork/shared';
+import {
+  SubmissionStatus,
+  UserRole,
+  APP_TIMEZONE,
+  getDefaultTargetForWorkerName,
+} from '@newswork/shared';
 import mongoose from 'mongoose';
 
 /**
@@ -28,6 +33,77 @@ export function getDhakaDayRangeUtc(dateString: string): { startUtc: Date; endUt
   return { startUtc, endUtc };
 }
 
+/**
+ * Automatically assigns preset daily targets at/after 12:00 AM Asia/Dhaka
+ * for designated workers if no target has been assigned yet for the date.
+ */
+const ensuredDefaultTargetDates = new Set<string>();
+
+export async function ensureDefaultDailyTargetsForDate(
+  dateString: string = getDhakaDateString()
+): Promise<void> {
+  const todayDhaka = getDhakaDateString();
+  if (dateString !== todayDhaka) return;
+  if (ensuredDefaultTargetDates.has(dateString)) return;
+
+  try {
+    const workers = await UserModel.find({ role: UserRole.WORKER, active: true }).select('name');
+    const matchedWorkers = workers
+      .map((worker) => ({
+        worker,
+        preset: getDefaultTargetForWorkerName(worker.name),
+      }))
+      .filter(
+        (entry): entry is { worker: (typeof workers)[number]; preset: { newsTarget: number; videoTarget: number } } =>
+          entry.preset !== null
+      );
+
+    if (matchedWorkers.length === 0) {
+      ensuredDefaultTargetDates.add(dateString);
+      return;
+    }
+
+    const existingTargets = await DailyTargetModel.find({
+      workerId: { $in: matchedWorkers.map((entry) => entry.worker._id) },
+      date: dateString,
+    }).select('workerId');
+
+    const existingWorkerIds = new Set(existingTargets.map((t) => t.workerId.toString()));
+    const missingWorkers = matchedWorkers.filter(
+      (entry) => !existingWorkerIds.has(entry.worker._id.toString())
+    );
+
+    if (missingWorkers.length > 0) {
+      const assigner = await UserModel.findOne({
+        role: { $in: [UserRole.SUPER_ADMIN, UserRole.MANAGER] },
+        active: true,
+      }).select('_id');
+
+      await Promise.all(
+        missingWorkers.map(({ worker, preset }) =>
+          DailyTargetModel.updateOne(
+            { workerId: worker._id, date: dateString },
+            {
+              $setOnInsert: {
+                workerId: worker._id,
+                date: dateString,
+                newsTarget: preset.newsTarget,
+                videoTarget: preset.videoTarget,
+                assignedBy: assigner?._id || worker._id,
+              },
+            },
+            { upsert: true }
+          )
+        )
+      );
+    }
+
+    ensuredDefaultTargetDates.add(dateString);
+  } catch (err) {
+    console.warn('[Targets] Failed to ensure default daily targets:', err);
+  }
+}
+
 export function getDailyTargetStatus(
   newsCount: number,
   newsTarget: number,
@@ -43,6 +119,7 @@ export function getDailyTargetStatus(
 
 export async function getWorkerTargetProgress(workerId: string, dateString?: string) {
   const targetDate = dateString || getDhakaDateString();
+  await ensureDefaultDailyTargetsForDate(targetDate);
   const { startUtc, endUtc } = getDhakaDayRangeUtc(targetDate);
   const workerObjId = new mongoose.Types.ObjectId(workerId);
 
@@ -89,6 +166,7 @@ export async function getDailyWorkersProgress(
   dateString: string = getDhakaDateString(),
   includeLifetimeTotals = true
 ) {
+  await ensureDefaultDailyTargetsForDate(dateString);
   const { startUtc, endUtc } = getDhakaDayRangeUtc(dateString);
   const activeStatuses = [SubmissionStatus.AUTO_APPROVED, SubmissionStatus.FLAGGED];
 
