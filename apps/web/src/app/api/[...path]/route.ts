@@ -330,11 +330,16 @@ function extractHtmlSignals(html: string): {
   title: string;
   section: string;
   description: string;
+  siteName: string;
+  canonicalUrl: string;
 } {
   let ogTitle = '';
   let twitterTitle = '';
   let section = '';
   let description = '';
+  let siteName = '';
+  let ogUrl = '';
+  let canonicalUrl = '';
 
   for (const match of html.matchAll(/<meta\b[^>]*>/gi)) {
     const tag = match[0];
@@ -348,7 +353,11 @@ function extractHtmlSignals(html: string): {
 
     if (!ogTitle && key === 'og:title') ogTitle = content;
     else if (!twitterTitle && key === 'twitter:title') twitterTitle = content;
-    else if (
+    else if (!siteName && (key === 'og:site_name' || key === 'application-name')) {
+      siteName = content;
+    } else if (!ogUrl && key === 'og:url') {
+      ogUrl = content;
+    } else if (
       !section &&
       (key === 'article:section' ||
         key === 'section' ||
@@ -362,6 +371,18 @@ function extractHtmlSignals(html: string): {
       (key === 'og:description' || key === 'twitter:description' || key === 'description')
     ) {
       description = content;
+    }
+  }
+
+  for (const match of html.matchAll(/<link\b[^>]*>/gi)) {
+    const tag = match[0];
+    const rel = readMetaAttribute(tag, 'rel').toLowerCase();
+    if (rel === 'canonical') {
+      const href = readMetaAttribute(tag, 'href');
+      if (href) {
+        canonicalUrl = href;
+        break;
+      }
     }
   }
 
@@ -382,7 +403,13 @@ function extractHtmlSignals(html: string): {
     fallbackTitle = (h1?.[1] || titleTag?.[1] || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
   }
 
-  return { title: fallbackTitle, section, description };
+  return {
+    title: fallbackTitle,
+    section,
+    description,
+    siteName,
+    canonicalUrl: canonicalUrl || ogUrl,
+  };
 }
 
 async function fetchPageSignals(rawUrl: string): Promise<{
@@ -390,6 +417,8 @@ async function fetchPageSignals(rawUrl: string): Promise<{
   title: string;
   section: string;
   description: string;
+  siteName: string;
+  canonicalUrl: string;
 } | null> {
   try {
     const parsed = new URL(rawUrl);
@@ -406,10 +435,26 @@ async function fetchPageSignals(rawUrl: string): Promise<{
       signal: AbortSignal.timeout(4500),
     });
 
-    if (!res.ok) return { finalUrl: res.url || parsed.href, title: '', section: '', description: '' };
+    if (!res.ok) {
+      return {
+        finalUrl: res.url || parsed.href,
+        title: '',
+        section: '',
+        description: '',
+        siteName: '',
+        canonicalUrl: '',
+      };
+    }
     const ct = res.headers.get('content-type') || '';
     if (ct && !/text\/html|application\/xhtml\+xml/i.test(ct)) {
-      return { finalUrl: res.url || parsed.href, title: '', section: '', description: '' };
+      return {
+        finalUrl: res.url || parsed.href,
+        title: '',
+        section: '',
+        description: '',
+        siteName: '',
+        canonicalUrl: '',
+      };
     }
 
     const html = await res.text();
@@ -532,6 +577,8 @@ async function handleProxy(req: NextRequest) {
         const finalUrl = signals?.finalUrl || metadataUrlParam;
         const section = signals?.section || '';
         const description = signals?.description || '';
+        const siteName = signals?.siteName || '';
+        const canonicalUrl = signals?.canonicalUrl || '';
         const detected = detectNewsCategory({
           url: finalUrl,
           title: resolvedTitle,
@@ -543,6 +590,8 @@ async function handleProxy(req: NextRequest) {
           ...payload.data,
           title: resolvedTitle,
           finalUrl,
+          canonicalUrl,
+          siteName,
           section,
           description,
           category: detected.detected ? detected.category : payload.data.category || '',

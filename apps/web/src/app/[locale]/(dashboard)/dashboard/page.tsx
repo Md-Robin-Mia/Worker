@@ -1626,18 +1626,20 @@ export default function DashboardPage() {
                 </div>
 
                 {loading ? (
-                  <div className="grid grid-cols-2 gap-2" aria-label="Loading leaderboard">
+                  <div className="grid grid-cols-2 place-items-center gap-3" aria-label="Loading leaderboard">
                     {[0, 1, 2].map((item) => (
                       <div
                         key={item}
-                        className={`h-28 animate-pulse rounded-xl bg-slate-100 ${
-                          item === 0 ? "col-span-2 mx-auto w-full max-w-[190px]" : ""
+                        className={`aspect-square animate-pulse rounded-full bg-slate-100 ${
+                          item === 0
+                            ? "col-span-2 w-[152px] sm:w-[168px]"
+                            : "w-full max-w-[144px] sm:max-w-[156px]"
                         }`}
                       />
                     ))}
                   </div>
                 ) : topPerformers.length > 0 ? (
-                  <ol className="grid grid-cols-2 items-stretch gap-2.5">
+                  <ol className="grid grid-cols-2 place-items-center gap-3 py-1">
                     {topPerformers.slice(0, 3).map((performer: any) => {
                       const isLeader = performer.rank === 1;
                       const isSecondPlaceOnly =
@@ -1653,23 +1655,23 @@ export default function DashboardPage() {
                       return (
                         <li
                           key={performer.workerId}
-                          className={`relative flex min-h-28 flex-col items-center justify-center rounded-xl border p-3 text-center ${
+                          className={`relative flex aspect-square flex-col items-center justify-center rounded-full border px-3.5 py-2.5 text-center transition duration-200 hover:-translate-y-0.5 ${
                             isLeader
-                              ? "col-span-2 mx-auto w-full max-w-[200px] border-[#1E3158] bg-gradient-to-br from-[#14213D] to-[#26418A] text-white"
+                              ? "col-span-2 w-[154px] sm:w-[170px] border-[#1E3158] bg-gradient-to-br from-[#14213D] to-[#26418A] text-white shadow-[0_14px_30px_-14px_rgba(20,33,61,0.75)] ring-2 ring-amber-300/25"
                               : isSecondPlaceOnly
-                                ? "col-span-2 mx-auto w-full max-w-[200px] border-slate-200 bg-slate-50/70 text-slate-800"
-                                : "mx-auto w-full border-slate-200 bg-slate-50/70 text-slate-800"
+                                ? "col-span-2 w-[144px] sm:w-[156px] border-slate-200 bg-slate-50/80 text-slate-800 shadow-sm hover:shadow-md"
+                                : "w-full max-w-[144px] sm:max-w-[156px] border-slate-200 bg-slate-50/80 text-slate-800 shadow-sm hover:shadow-md"
                           }`}
                         >
                           <span
-                            className={`absolute left-2.5 top-2 text-[10px] font-extrabold tabular-nums ${
+                            className={`text-[10px] font-extrabold leading-none tabular-nums ${
                               isLeader ? "text-amber-300" : "text-slate-400"
                             }`}
                           >
                             #{performer.rank}
                           </span>
                           <span
-                            className={`mt-2 flex h-9 w-9 items-center justify-center overflow-hidden rounded-full text-[10px] font-extrabold ${
+                            className={`mt-1.5 flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full text-[10px] font-extrabold sm:h-9 sm:w-9 ${
                               isLeader
                                 ? "bg-white/15 text-white ring-1 ring-white/25"
                                 : "border border-indigo-100 bg-indigo-50 text-[#4E6BFF]"
@@ -1687,22 +1689,22 @@ export default function DashboardPage() {
                             )}
                           </span>
                           <p
-                            className={`mt-1.5 w-full truncate text-xs font-extrabold ${
+                            className={`mt-1.5 w-full max-w-[104px] truncate text-[11px] font-extrabold leading-tight sm:max-w-[118px] sm:text-xs ${
                               isLeader ? "text-white" : "text-slate-900"
                             }`}
                           >
                             {performer.name}
                           </p>
                           <p
-                            className={`mt-0.5 text-[11px] font-bold tabular-nums ${
+                            className={`mt-0.5 text-[11px] font-bold leading-tight tabular-nums ${
                               isLeader ? "text-blue-200" : "text-[#4E6BFF]"
                             }`}
                           >
                             {performer.totalWorks} works
                           </p>
                           <p
-                            className={`text-[10px] tabular-nums ${
-                              isLeader ? "text-white/70" : "text-slate-500"
+                            className={`mt-0.5 whitespace-nowrap text-[9px] leading-tight tabular-nums sm:text-[10px] ${
+                              isLeader ? "text-white/75" : "text-slate-500"
                             }`}
                           >
                             {performer.newsCount} news · {performer.videoCount} videos

@@ -25,12 +25,23 @@ const MULTI_PART_TLDS = new Set([
   'edu.bd',
   'gov.bd',
   'ac.bd',
+  'info.bd',
+  'tv.bd',
   'co.uk',
   'org.uk',
   'co.in',
+  'net.in',
+  'org.in',
+  'co.jp',
   'com.au',
+  'net.au',
+  'org.au',
   'com.sg',
   'com.pk',
+  'com.my',
+  'com.tr',
+  'co.za',
+  'com.br',
 ]);
 
 const SHARED_HOST_BASES = new Set([
@@ -49,6 +60,11 @@ const SHARED_HOST_BASES = new Set([
   'pages.dev',
   'web.app',
   'firebaseapp.com',
+  'facebook.com',
+  'fb.com',
+  'fb.watch',
+  'youtube.com',
+  'youtu.be',
 ]);
 
 const GENERIC_SUBDOMAIN_TOKENS = new Set([
@@ -94,6 +110,56 @@ function parseUrlSafely(rawUrl: string): URL | null {
   }
 }
 
+function unwrapRedirectUrl(rawUrl: string): string {
+  let current = rawUrl.trim();
+  for (let depth = 0; depth < 3; depth += 1) {
+    const parsed = parseUrlSafely(current);
+    if (!parsed) break;
+    const host = parsed.hostname.toLowerCase();
+
+    if (
+      (host === 'l.facebook.com' ||
+        host === 'lm.facebook.com' ||
+        host === 'm.facebook.com' ||
+        host === 'www.facebook.com') &&
+      parsed.pathname === '/l.php'
+    ) {
+      const target = parsed.searchParams.get('u');
+      if (target) {
+        current = target;
+        continue;
+      }
+    }
+
+    if (
+      (host === 'www.google.com' || host === 'google.com') &&
+      parsed.pathname === '/url'
+    ) {
+      const target = parsed.searchParams.get('q') || parsed.searchParams.get('url');
+      if (target) {
+        current = target;
+        continue;
+      }
+    }
+
+    if (host.endsWith('.cdn.ampproject.org')) {
+      const ampMatch = parsed.pathname.match(/^\/[cv]\/s\/([^/]+)(.*)$/i);
+      if (ampMatch) {
+        current = `https://${ampMatch[1]}${ampMatch[2] || ''}`;
+        continue;
+      }
+      const ampHttpMatch = parsed.pathname.match(/^\/[cv]\/([^/]+)(.*)$/i);
+      if (ampHttpMatch) {
+        current = `https://${ampHttpMatch[1]}${ampHttpMatch[2] || ''}`;
+        continue;
+      }
+    }
+
+    break;
+  }
+  return current;
+}
+
 function stripTechnicalSubdomains(hostname: string): string {
   let host = hostname.toLowerCase().trim().replace(/\.+$/, '');
   while (TECHNICAL_PREFIXES.test(host)) {
@@ -124,25 +190,28 @@ function normalizeSlug(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
+function stripLeadingPortalWords(name: string): string {
+  return name.replace(/^(?:the|daily|dainik)\s+/i, '').trim();
+}
+
 function normalizePath(pathname: string): string {
   const trimmed = pathname.toLowerCase().replace(/\/+$/, '');
   return trimmed === '' ? '/' : trimmed;
 }
 
-/**
- * Matches a news article URL against registered newspaper portals.
- * Prioritizes exact host/path matches, then subdomain first-label matches
- * (so subdomains like `sub.portal.com` or `portal.blogspot.com` select by
- * their first part), then parent/base domain matches.
- */
-export function matchNewspaperByUrl<T extends NewspaperCandidate>(
-  rawUrl: string,
-  newspapers: T[],
-): T | null {
-  const parsedUrl = parseUrlSafely(rawUrl);
-  if (!parsedUrl || !Array.isArray(newspapers) || newspapers.length === 0) {
-    return null;
-  }
+export interface MatchNewspaperOptions {
+  canonicalUrl?: string;
+  siteName?: string;
+  title?: string;
+}
+
+function scoreNewspaperAgainstUrl(
+  np: NewspaperCandidate,
+  parsedUrl: URL,
+): number {
+  if (!np.websiteUrl) return 0;
+  const parsedNp = parseUrlSafely(np.websiteUrl);
+  if (!parsedNp) return 0;
 
   const urlHost = stripTechnicalSubdomains(parsedUrl.hostname);
   const urlBase = getRegistrableDomain(urlHost);
@@ -150,67 +219,159 @@ export function matchNewspaperByUrl<T extends NewspaperCandidate>(
   const urlFirstLabel = urlHost.split('.')[0] || '';
   const urlPath = normalizePath(parsedUrl.pathname);
 
+  const npHost = stripTechnicalSubdomains(parsedNp.hostname);
+  const npBase = getRegistrableDomain(npHost);
+  const npFirstSub = getFirstSubdomainLabel(npHost);
+  const npFirstLabel = npHost.split('.')[0] || '';
+  const npPath = normalizePath(parsedNp.pathname);
+  const npNameSlug = normalizeSlug(np.name || '');
+  const npCoreNameSlug = normalizeSlug(stripLeadingPortalWords(np.name || ''));
+  const isSharedHost = SHARED_HOST_BASES.has(urlBase);
+
+  if (npHost === urlHost) {
+    if (npPath !== '/' && (urlPath === npPath || urlPath.startsWith(`${npPath}/`))) {
+      return 1000 + npPath.length;
+    }
+    if (isSharedHost && npPath !== '/') {
+      return 0;
+    }
+    if (npPath === '/') {
+      return 920;
+    }
+    return 880;
+  }
+
+  if (urlBase === npBase) {
+    if (urlFirstSub && npFirstSub && urlFirstSub === npFirstSub) {
+      return 860;
+    }
+    if (urlHost.endsWith(`.${npHost}`)) {
+      if (isSharedHost) return 0;
+      let score = 700;
+      if (urlFirstSub) {
+        if (
+          (npPath !== '/' && (npPath === `/${urlFirstSub}` || npPath.startsWith(`/${urlFirstSub}/`))) ||
+          (npNameSlug && npNameSlug.includes(normalizeSlug(urlFirstSub)))
+        ) {
+          score += 140;
+        }
+      }
+      return score;
+    }
+    if (npHost.endsWith(`.${urlHost}`)) {
+      return isSharedHost ? 0 : 620;
+    }
+    if (!isSharedHost && (!urlFirstSub || !npFirstSub)) {
+      return 520;
+    }
+    if (!isSharedHost) {
+      return 420;
+    }
+    return 0;
+  }
+
+  const npFirstSlug = normalizeSlug(npFirstLabel);
+  if (urlFirstSub && urlFirstLabel.length >= 3 && !GENERIC_SUBDOMAIN_TOKENS.has(urlFirstLabel)) {
+    const firstSlug = normalizeSlug(urlFirstLabel);
+    if (
+      firstSlug &&
+      (firstSlug === npFirstSlug ||
+        firstSlug === npNameSlug ||
+        (npCoreNameSlug.length >= 4 && firstSlug === npCoreNameSlug))
+    ) {
+      return 380;
+    }
+  }
+
+  const urlPrimarySlug = normalizeSlug(urlFirstSub ? urlBase.split('.')[0] || '' : urlFirstLabel);
+  if (
+    urlPrimarySlug.length >= 4 &&
+    npFirstSlug.length >= 4 &&
+    !GENERIC_SUBDOMAIN_TOKENS.has(npFirstLabel) &&
+    urlPrimarySlug === npFirstSlug
+  ) {
+    return 340;
+  }
+
+  const hostSlug = normalizeSlug(urlHost);
+  if (npNameSlug.length >= 4 && hostSlug.includes(npNameSlug)) {
+    return 260;
+  }
+  if (npCoreNameSlug.length >= 4 && hostSlug.includes(npCoreNameSlug)) {
+    return 240;
+  }
+
+  return 0;
+}
+
+function scoreNewspaperAgainstSignals(
+  np: NewspaperCandidate,
+  options?: MatchNewspaperOptions,
+): number {
+  const npNameSlug = normalizeSlug(np.name || '');
+  const npCoreNameSlug = normalizeSlug(stripLeadingPortalWords(np.name || ''));
+  if (npNameSlug.length < 4 && npCoreNameSlug.length < 4) return 0;
+
+  const siteSlug = normalizeSlug(options?.siteName || '');
+  if (siteSlug.length >= 4) {
+    if (siteSlug === npNameSlug || (npCoreNameSlug.length >= 4 && siteSlug === npCoreNameSlug)) {
+      return 220;
+    }
+    if (
+      (npNameSlug.length >= 5 && siteSlug.includes(npNameSlug)) ||
+      (npCoreNameSlug.length >= 5 && siteSlug.includes(npCoreNameSlug))
+    ) {
+      return 200;
+    }
+  }
+
+  const title = (options?.title || '').trim();
+  if (title) {
+    const segments = title.split(/\s*[|–—-]\s*/).map((part) => part.trim()).filter(Boolean);
+    const trailing = segments.length > 1 ? segments[segments.length - 1] : '';
+    const trailingSlug = normalizeSlug(trailing);
+    if (
+      trailingSlug.length >= 4 &&
+      (trailingSlug === npNameSlug || (npCoreNameSlug.length >= 4 && trailingSlug === npCoreNameSlug))
+    ) {
+      return 180;
+    }
+  }
+
+  return 0;
+}
+
+/**
+ * Matches a news article URL against registered newspaper portals.
+ * Prioritizes exact host/path matches, then subdomain first-label matches
+ * (so subdomains like `sub.portal.com` or `portal.blogspot.com` select by
+ * their first part), then parent/base domain, slug, and metadata site-name matches.
+ */
+export function matchNewspaperByUrl<T extends NewspaperCandidate>(
+  rawUrl: string,
+  newspapers: T[],
+  options?: MatchNewspaperOptions,
+): T | null {
+  if (!Array.isArray(newspapers) || newspapers.length === 0) {
+    return null;
+  }
+
+  const candidateUrls = [rawUrl, options?.canonicalUrl]
+    .filter((value): value is string => Boolean(value && value.trim()))
+    .map((value) => parseUrlSafely(unwrapRedirectUrl(value)))
+    .filter((parsed): parsed is URL => parsed !== null);
+
   let bestMatch: T | null = null;
   let bestScore = 0;
 
   for (const np of newspapers) {
-    if (!np.websiteUrl) continue;
-    const parsedNp = parseUrlSafely(np.websiteUrl);
-    if (!parsedNp) continue;
-
-    const npHost = stripTechnicalSubdomains(parsedNp.hostname);
-    const npBase = getRegistrableDomain(npHost);
-    const npFirstSub = getFirstSubdomainLabel(npHost);
-    const npFirstLabel = npHost.split('.')[0] || '';
-    const npPath = normalizePath(parsedNp.pathname);
-    const npNameSlug = normalizeSlug(np.name || '');
-
     let score = 0;
-
-    if (npHost === urlHost) {
-      if (npPath !== '/' && (urlPath === npPath || urlPath.startsWith(`${npPath}/`))) {
-        score = 1000 + npPath.length;
-      } else if (npPath === '/') {
-        score = 920;
-      } else {
-        score = 880;
-      }
-    } else if (urlBase === npBase) {
-      const isSharedHost = SHARED_HOST_BASES.has(urlBase);
-
-      if (urlFirstSub && npFirstSub && urlFirstSub === npFirstSub) {
-        score = 860;
-      } else if (urlHost.endsWith(`.${npHost}`)) {
-        // News URL has a subdomain (e.g. `epaper.prothomalo.com`) and portal is `prothomalo.com`
-        score = isSharedHost ? 0 : 700;
-        if (score > 0 && urlFirstSub) {
-          if (
-            (npPath !== '/' && (npPath === `/${urlFirstSub}` || npPath.startsWith(`/${urlFirstSub}/`))) ||
-            (npNameSlug && npNameSlug.includes(normalizeSlug(urlFirstSub)))
-          ) {
-            score += 140;
-          }
-        }
-      } else if (npHost.endsWith(`.${urlHost}`)) {
-        // Portal has a subdomain (e.g. `bangla.prothomalo.com`) and news URL is root `prothomalo.com`
-        score = isSharedHost ? 0 : 620;
-      } else if (!isSharedHost && (!urlFirstSub || !npFirstSub)) {
-        score = 520;
-      } else if (!isSharedHost) {
-        // Both have different subdomains on a non-shared domain (e.g. `en.site.com` vs `bn.site.com`)
-        score = 420;
-      }
-    } else if (urlFirstSub && urlFirstLabel.length >= 3 && !GENERIC_SUBDOMAIN_TOKENS.has(urlFirstLabel)) {
-      // If news URL has a subdomain and the first label matches the portal's primary label or name
-      const firstSlug = normalizeSlug(urlFirstLabel);
-      if (firstSlug && (firstSlug === normalizeSlug(npFirstLabel) || firstSlug === npNameSlug)) {
-        score = 380;
-      }
-    } else if (npNameSlug.length >= 5) {
-      const hostSlug = normalizeSlug(urlHost);
-      if (hostSlug.includes(npNameSlug)) {
-        score = 260;
-      }
+    for (const parsedUrl of candidateUrls) {
+      const urlScore = scoreNewspaperAgainstUrl(np, parsedUrl);
+      if (urlScore > score) score = urlScore;
+    }
+    if (score === 0 && options) {
+      score = scoreNewspaperAgainstSignals(np, options);
     }
 
     if (score > bestScore) {

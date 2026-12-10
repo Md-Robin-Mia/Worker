@@ -26,12 +26,18 @@ import {
 } from 'lucide-react';
 import PageHero from '@/components/layout/PageHero';
 
-function isHttpUrl(value: string): boolean {
+function normalizeCandidateUrl(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
   try {
-    const url = new URL(value);
-    return (url.protocol === 'http:' || url.protocol === 'https:') && Boolean(url.hostname);
+    const url = new URL(withProto);
+    if ((url.protocol !== 'http:' && url.protocol !== 'https:') || !url.hostname || !url.hostname.includes('.')) {
+      return null;
+    }
+    return url.href;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -144,9 +150,9 @@ export default function AllNewsPage() {
 
   // Re-run portal matching if newspapers finish loading while a URL is already entered
   useEffect(() => {
-    const trimmed = newsUrl.trim();
-    if (!trimmed || !isHttpUrl(trimmed) || portalManualRef.current || newspapers.length === 0) return;
-    const matched = matchNewspaperByUrl(trimmed, newspapers);
+    const normalized = normalizeCandidateUrl(newsUrl);
+    if (!normalized || portalManualRef.current || newspapers.length === 0) return;
+    const matched = matchNewspaperByUrl(normalized, newspapers);
     if (matched) {
       setNewspaperId(matched._id);
       setIsPortalAutoSelected(true);
@@ -177,10 +183,21 @@ export default function AllNewsPage() {
 
   const applyAutoSelections = (
     targetUrl: string,
-    extra?: { title?: string; section?: string; description?: string; category?: string },
+    extra?: {
+      title?: string;
+      section?: string;
+      description?: string;
+      category?: string;
+      siteName?: string;
+      canonicalUrl?: string;
+    },
   ) => {
     if (!portalManualRef.current) {
-      const matched = matchNewspaperByUrl(targetUrl, newspapers);
+      const matched = matchNewspaperByUrl(targetUrl, newspapers, {
+        canonicalUrl: extra?.canonicalUrl,
+        siteName: extra?.siteName,
+        title: extra?.title,
+      });
       if (matched) {
         setNewspaperId(matched._id);
         setIsPortalAutoSelected(true);
@@ -205,17 +222,18 @@ export default function AllNewsPage() {
   };
 
   const fetchMetadata = async (targetUrl: string, requestId: number) => {
-    if (!isHttpUrl(targetUrl)) return;
+    const normalizedUrl = normalizeCandidateUrl(targetUrl);
+    if (!normalizedUrl) return;
     setIsExtracting(true);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 12000);
     try {
-      const res = await apiRequest(`/submissions/metadata?url=${encodeURIComponent(targetUrl)}`, {
+      const res = await apiRequest(`/submissions/metadata?url=${encodeURIComponent(normalizedUrl)}`, {
         signal: controller.signal,
       });
       if (requestId !== metadataRequestId.current) return;
 
-      const resolvedUrl = res.data?.finalUrl || targetUrl;
+      const resolvedUrl = res.data?.finalUrl || normalizedUrl;
       const fetchedTitle = res.data?.title?.trim() || '';
 
       applyAutoSelections(resolvedUrl, {
@@ -223,6 +241,8 @@ export default function AllNewsPage() {
         section: res.data?.section,
         description: res.data?.description,
         category: res.data?.category,
+        siteName: res.data?.siteName,
+        canonicalUrl: res.data?.canonicalUrl,
       });
 
       if (res.success && fetchedTitle) {
@@ -263,8 +283,8 @@ export default function AllNewsPage() {
       setIsAutoFilled(false);
     }
 
-    const targetUrl = value.trim();
-    if (!isHttpUrl(targetUrl)) {
+    const normalizedUrl = normalizeCandidateUrl(value);
+    if (!normalizedUrl) {
       setIsPortalAutoSelected(false);
       setIsCategoryAutoSelected(false);
       setIsExtracting(false);
@@ -274,11 +294,11 @@ export default function AllNewsPage() {
     // Immediately auto-select Newspaper Portal & URL-based Category without waiting for remote fetch
     setIsPortalAutoSelected(false);
     setIsCategoryAutoSelected(false);
-    applyAutoSelections(targetUrl);
+    applyAutoSelections(normalizedUrl);
 
     setIsExtracting(true);
     metadataTimer.current = setTimeout(() => {
-      void fetchMetadata(targetUrl, requestId);
+      void fetchMetadata(normalizedUrl, requestId);
     }, 600);
   };
 
@@ -500,6 +520,12 @@ export default function AllNewsPage() {
                   required
                   value={newsUrl}
                   onChange={(e) => handleNewsUrlChange(e.target.value)}
+                  onBlur={() => {
+                    const normalized = normalizeCandidateUrl(newsUrl);
+                    if (normalized && !/^https?:\/\//i.test(newsUrl.trim())) {
+                      setNewsUrl(normalized);
+                    }
+                  }}
                   placeholder="Paste article URL e.g. https://www.prothomalo.com/bangladesh/..."
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-900 outline-none transition focus:border-[#4E6BFF] focus:bg-white focus:ring-2 focus:ring-[#4E6BFF]/20"
                 />
