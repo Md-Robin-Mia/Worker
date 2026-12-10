@@ -1532,11 +1532,11 @@ export default function DashboardPage() {
 
           {/* WORKER QUICK SUBMISSION & MINI LEADERBOARD */}
           {isWorker && (
-            <div className="order-3 flex flex-col gap-5 xl:order-none xl:col-span-4 xl:row-start-1">
-              <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_10px_-4px_rgba(20,33,61,0.06)] md:p-6">
-                <div className="mb-3 flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-indigo-100 bg-indigo-50 text-[#4E6BFF]">
-                    <Target className="h-5 w-5" />
+            <div className="order-3 flex flex-col gap-4 xl:order-none xl:col-span-4 xl:row-start-1">
+              <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_2px_10px_-4px_rgba(20,33,61,0.06)] md:p-5">
+                <div className="mb-2.5 flex items-center gap-2.5">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-indigo-100 bg-indigo-50 text-[#4E6BFF]">
+                    <Target className="h-4 w-4" />
                   </div>
                   <div>
                     <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#4E6BFF]">
@@ -1547,16 +1547,16 @@ export default function DashboardPage() {
                     </h3>
                   </div>
                 </div>
-                <p className="mb-4 text-xs leading-relaxed text-slate-500">
+                <p className="mb-3 text-xs leading-relaxed text-slate-500">
                   Submit news articles and video links to meet your daily production target.
                 </p>
 
-                <div className="mb-4 grid grid-cols-2 gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3">
+                <div className="mb-3 grid grid-cols-2 gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5">
                   <div>
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                       Today&apos;s News
                     </p>
-                    <p className="mt-1 text-base font-extrabold tabular-nums text-slate-900">
+                    <p className="mt-0.5 text-base font-extrabold tabular-nums text-slate-900">
                       {displayStats.todayNewsCount || 0}
                       <span className="text-xs font-medium text-slate-400">
                         {" "}
@@ -1568,7 +1568,7 @@ export default function DashboardPage() {
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                       Today&apos;s Videos
                     </p>
-                    <p className="mt-1 text-base font-extrabold tabular-nums text-slate-900">
+                    <p className="mt-0.5 text-base font-extrabold tabular-nums text-slate-900">
                       {displayStats.todayVideoCount || 0}
                       <span className="text-xs font-medium text-slate-400">
                         {" "}
@@ -1578,10 +1578,10 @@ export default function DashboardPage() {
                   </div>
                 </div>
 
-                <div className="space-y-2.5">
+                <div className="space-y-2">
                   <Link
                     href="/submissions/news?submit=1"
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#4E6BFF] px-4 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#3B55E6]"
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#4E6BFF] px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#3B55E6]"
                   >
                     <Plus className="h-4 w-4" />
                     <span>Submit News Article</span>
@@ -1589,7 +1589,7 @@ export default function DashboardPage() {
 
                   <Link
                     href="/submissions/videos?submit=1"
-                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs font-bold text-slate-800 transition hover:border-[#4E6BFF]/40 hover:bg-indigo-50/60 hover:text-[#4E6BFF]"
+                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-800 transition hover:border-[#4E6BFF]/40 hover:bg-indigo-50/60 hover:text-[#4E6BFF]"
                   >
                     <Plus className="h-4 w-4" />
                     <span>Submit Facebook Video</span>
@@ -1599,19 +1599,19 @@ export default function DashboardPage() {
 
               <section
                 aria-labelledby="worker-leaderboard-heading"
-                className="relative overflow-hidden rounded-[24px] border border-slate-200/80 bg-white p-5 shadow-[0_14px_38px_-24px_rgba(20,33,61,0.22)]"
+                className="relative overflow-hidden rounded-[22px] border border-slate-200/80 bg-white p-4 shadow-[0_14px_38px_-24px_rgba(20,33,61,0.22)]"
               >
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 top-12 h-64 bg-[radial-gradient(circle_at_50%_24%,rgba(78,107,255,0.11),transparent_62%)]"
+                  className="pointer-events-none absolute inset-x-0 top-8 h-48 bg-[radial-gradient(circle_at_50%_24%,rgba(78,107,255,0.11),transparent_62%)]"
                 />
-                <div className="relative mb-3 flex items-center justify-between gap-2">
+                <div className="relative mb-2 flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-200/80 bg-gradient-to-br from-amber-50 to-amber-100/70 text-amber-600 shadow-sm">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-amber-200/80 bg-gradient-to-br from-amber-50 to-amber-100/70 text-amber-600 shadow-sm">
                       <Trophy className="h-4 w-4" />
                     </span>
                     <div className="min-w-0">
-                      <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
+                      <p className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-slate-400">
                         Team rankings
                       </p>
                       <h3
@@ -1632,20 +1632,20 @@ export default function DashboardPage() {
                 </div>
 
                 {loading ? (
-                  <div className="relative grid grid-cols-2 place-items-center gap-4 pt-4 pb-2" aria-label="Loading leaderboard">
+                  <div className="relative grid grid-cols-2 place-items-center gap-x-3 gap-y-2 pt-2.5 pb-0.5" aria-label="Loading leaderboard">
                     {[0, 1, 2].map((item) => (
                       <div
                         key={item}
                         className={`aspect-square animate-pulse rounded-full bg-slate-100 ${
                           item === 0
-                            ? "col-span-2 w-[158px] sm:w-[174px]"
-                            : "w-full max-w-[144px] sm:max-w-[158px]"
+                            ? "col-span-2 w-[134px] sm:w-[144px]"
+                            : "-mt-2 w-[122px] sm:w-[132px]"
                         }`}
                       />
                     ))}
                   </div>
                 ) : topPerformers.length > 0 ? (
-                  <ol className="relative grid grid-cols-2 place-items-center gap-x-3 gap-y-5 pt-4 pb-2">
+                  <ol className="relative grid grid-cols-2 place-items-center gap-x-2.5 gap-y-2 pt-2.5 pb-0.5">
                     {topPerformers.slice(0, 3).map((performer: any) => {
                       const isLeader = performer.rank === 1;
                       const isSecond = performer.rank === 2;
@@ -1662,14 +1662,14 @@ export default function DashboardPage() {
                       return (
                         <li
                           key={performer.workerId}
-                          className={`group relative flex aspect-square flex-col items-center justify-center rounded-full border px-3.5 py-3 text-center transition-all duration-300 hover:-translate-y-1 ${
+                          className={`group relative flex aspect-square flex-col items-center justify-center rounded-full border px-2.5 py-2 text-center transition-all duration-300 hover:-translate-y-1 ${
                             isLeader
-                              ? "col-span-2 w-[160px] sm:w-[178px] border-amber-300/60 bg-gradient-to-br from-[#0F172A] via-[#1B2B5E] to-[#3B55E6] text-white shadow-[0_20px_42px_-16px_rgba(30,58,138,0.72),inset_0_1px_1px_rgba(255,255,255,0.35)] ring-4 ring-amber-400/20"
+                              ? "col-span-2 w-[136px] sm:w-[144px] border-amber-300/60 bg-gradient-to-br from-[#0F172A] via-[#1B2B5E] to-[#3B55E6] text-white shadow-[0_16px_34px_-14px_rgba(30,58,138,0.72),inset_0_1px_1px_rgba(255,255,255,0.35)] ring-4 ring-amber-400/20"
                               : isSecondPlaceOnly
-                                ? "col-span-2 w-[146px] sm:w-[160px] border-indigo-200/90 bg-gradient-to-br from-white via-[#F4F7FF] to-[#E0E7FF] text-slate-900 shadow-[0_14px_30px_-16px_rgba(78,107,255,0.35),inset_0_1px_1px_rgba(255,255,255,0.9)] ring-4 ring-[#4E6BFF]/10"
+                                ? "col-span-2 -mt-2 w-[124px] sm:w-[132px] border-indigo-200/90 bg-gradient-to-br from-white via-[#F4F7FF] to-[#E0E7FF] text-slate-900 shadow-[0_12px_26px_-14px_rgba(78,107,255,0.35),inset_0_1px_1px_rgba(255,255,255,0.9)] ring-4 ring-[#4E6BFF]/10"
                                 : isSecond
-                                  ? "w-full max-w-[146px] sm:max-w-[160px] border-indigo-200/90 bg-gradient-to-br from-white via-[#F4F7FF] to-[#E0E7FF] text-slate-900 shadow-[0_14px_30px_-16px_rgba(78,107,255,0.35),inset_0_1px_1px_rgba(255,255,255,0.9)] ring-4 ring-[#4E6BFF]/10"
-                                  : "w-full max-w-[146px] sm:max-w-[160px] border-violet-200/90 bg-gradient-to-br from-white via-[#F8F5FF] to-[#EDE9FE] text-slate-900 shadow-[0_14px_30px_-16px_rgba(124,58,237,0.3),inset_0_1px_1px_rgba(255,255,255,0.9)] ring-4 ring-violet-500/10"
+                                  ? "-mt-3 w-[124px] sm:w-[132px] border-indigo-200/90 bg-gradient-to-br from-white via-[#F4F7FF] to-[#E0E7FF] text-slate-900 shadow-[0_12px_26px_-14px_rgba(78,107,255,0.35),inset_0_1px_1px_rgba(255,255,255,0.9)] ring-4 ring-[#4E6BFF]/10"
+                                  : "-mt-3 w-[124px] sm:w-[132px] border-violet-200/90 bg-gradient-to-br from-white via-[#F8F5FF] to-[#EDE9FE] text-slate-900 shadow-[0_12px_26px_-14px_rgba(124,58,237,0.3),inset_0_1px_1px_rgba(255,255,255,0.9)] ring-4 ring-violet-500/10"
                           }`}
                         >
                           <div
@@ -1677,14 +1677,14 @@ export default function DashboardPage() {
                             className="pointer-events-none absolute inset-0 overflow-hidden rounded-full"
                           >
                             <div
-                              className={`absolute -top-6 left-1/2 h-16 w-24 -translate-x-1/2 rounded-full blur-xl ${
+                              className={`absolute -top-5 left-1/2 h-14 w-20 -translate-x-1/2 rounded-full blur-xl ${
                                 isLeader ? "bg-amber-300/20" : isSecond ? "bg-[#4E6BFF]/15" : "bg-violet-400/15"
                               }`}
                             />
                           </div>
 
                           <span
-                            className={`absolute -top-2.5 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold tracking-wide tabular-nums shadow-md ${
+                            className={`absolute -top-2.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9.5px] font-extrabold tracking-wide tabular-nums shadow-md ${
                               isLeader
                                 ? "bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-300 text-slate-950 ring-2 ring-white"
                                 : isSecond
@@ -1701,12 +1701,12 @@ export default function DashboardPage() {
                           </span>
 
                           <span
-                            className={`relative mt-1.5 flex shrink-0 items-center justify-center overflow-hidden rounded-full text-[11px] font-extrabold shadow-sm ${
+                            className={`relative mt-0.5 flex shrink-0 items-center justify-center overflow-hidden rounded-full text-[10px] font-extrabold shadow-sm ${
                               isLeader
-                                ? "h-10 w-10 sm:h-11 sm:w-11 bg-white/15 text-white ring-2 ring-amber-300/75"
+                                ? "h-8 w-8 sm:h-9 sm:w-9 bg-white/15 text-white ring-2 ring-amber-300/75"
                                 : isSecond
-                                  ? "h-9 w-9 sm:h-10 sm:w-10 bg-white text-[#4E6BFF] ring-2 ring-[#4E6BFF]/30"
-                                  : "h-9 w-9 sm:h-10 sm:w-10 bg-white text-violet-600 ring-2 ring-violet-400/35"
+                                  ? "h-7 w-7 sm:h-8 sm:w-8 bg-white text-[#4E6BFF] ring-2 ring-[#4E6BFF]/30"
+                                  : "h-7 w-7 sm:h-8 sm:w-8 bg-white text-violet-600 ring-2 ring-violet-400/35"
                             }`}
                           >
                             {performer.avatarUrl ? (
@@ -1722,7 +1722,7 @@ export default function DashboardPage() {
                           </span>
 
                           <p
-                            className={`relative mt-1.5 w-full max-w-[108px] truncate text-[11px] font-extrabold leading-tight sm:max-w-[122px] sm:text-xs ${
+                            className={`relative mt-1 w-full max-w-[94px] truncate text-[10.5px] font-extrabold leading-tight sm:max-w-[104px] sm:text-[11px] ${
                               isLeader ? "text-white" : "text-slate-900"
                             }`}
                           >
@@ -1730,7 +1730,7 @@ export default function DashboardPage() {
                           </p>
 
                           <p
-                            className={`relative mt-0.5 flex items-baseline justify-center gap-1 leading-none tabular-nums ${
+                            className={`relative mt-0.5 flex items-baseline justify-center gap-0.5 leading-none tabular-nums ${
                               isLeader
                                 ? "text-amber-200"
                                 : isSecond
@@ -1738,16 +1738,16 @@ export default function DashboardPage() {
                                   : "text-violet-700"
                             }`}
                           >
-                            <span className="text-sm font-black sm:text-base">
+                            <span className="text-xs font-black sm:text-sm">
                               {performer.totalWorks}
                             </span>
-                            <span className="text-[10px] font-bold opacity-85">
+                            <span className="text-[9px] font-bold opacity-85">
                               works
                             </span>
                           </p>
 
                           <p
-                            className={`relative mt-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[9px] font-semibold leading-tight tabular-nums sm:text-[9.5px] ${
+                            className={`relative mt-0.5 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[8px] font-semibold leading-tight tabular-nums sm:text-[8.5px] ${
                               isLeader
                                 ? "bg-white/10 text-blue-100/90 backdrop-blur-sm"
                                 : isSecond
@@ -1762,7 +1762,7 @@ export default function DashboardPage() {
                     })}
                   </ol>
                 ) : (
-                  <p className="relative rounded-xl bg-slate-50 px-3 py-4 text-center text-xs leading-5 text-slate-500">
+                  <p className="relative rounded-xl bg-slate-50 px-3 py-3 text-center text-xs leading-5 text-slate-500">
                     Team rankings will appear after submissions are recorded.
                   </p>
                 )}
