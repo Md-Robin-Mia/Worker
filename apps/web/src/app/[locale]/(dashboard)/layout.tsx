@@ -67,7 +67,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           >
             <Menu className="h-5 w-5" />
           </button>
-          <div className="w-[150px]">
+          <div className="min-w-0 shrink-0">
             <BrandLogo />
           </div>
         </header>

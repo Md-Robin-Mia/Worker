@@ -53,7 +53,7 @@ export default function LoginPage() {
         {/* Top Header */}
         <div className="relative overflow-hidden bg-gradient-to-r from-[#134E4A] via-[#4B55B9] to-[#14B8A6] px-8 py-8 text-center text-white">
           <div className="pointer-events-none absolute -right-12 -top-12 h-32 w-32 rounded-full bg-white/20 blur-2xl" />
-          <div className="relative mx-auto w-[225px] max-w-full">
+          <div className="relative flex justify-center">
             <BrandLogo inverse />
           </div>
           <p className="relative mt-2 text-xs font-medium text-blue-100/85">
