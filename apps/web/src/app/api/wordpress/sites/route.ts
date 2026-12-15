@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server';
 import {
+  applyCachedSiteCategories,
   fallbackCreateSites,
   fallbackListSites,
   proxyWordPressUpstream,
@@ -11,7 +12,24 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
   const proxied = await proxyWordPressUpstream(req, '/sites');
-  if (proxied) return proxied;
+  if (proxied) {
+    const contentType = proxied.headers.get('content-type') || '';
+    if (proxied.ok && contentType.includes('application/json')) {
+      try {
+        const payload = await proxied.clone().json();
+        if (payload?.success && Array.isArray(payload.data)) {
+          const enriched = await applyCachedSiteCategories(payload.data);
+          return Response.json(
+            { ...payload, data: enriched },
+            { status: proxied.status },
+          );
+        }
+      } catch {
+        // Fall back to original upstream response
+      }
+    }
+    return proxied;
+  }
 
   const user = await verifySessionUser(req);
   if (!user) {

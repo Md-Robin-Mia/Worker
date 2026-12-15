@@ -2,6 +2,8 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  mergeUniqueWordPressCategories,
+  normalizeWordPressCategoryKey,
   parseBulkWordPressSitesText,
   type IWordPressSite,
 } from '@newswork/shared';
@@ -13,6 +15,7 @@ import {
   ListPlus,
   Loader2,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
   X,
@@ -29,6 +32,8 @@ interface WordPressSitesManagerProps {
   sites: IWordPressSite[];
   newspapers: NewspaperOption[];
   isAdminOrManager: boolean;
+  isSyncingCategories: boolean;
+  onSyncAllCategories: () => Promise<void>;
   onRefresh: () => Promise<void>;
   onFeedback: (feedback: { type: 'success' | 'error'; message: string } | null) => void;
 }
@@ -41,10 +46,13 @@ export function WordPressSitesManager({
   sites,
   newspapers,
   isAdminOrManager,
+  isSyncingCategories,
+  onSyncAllCategories,
   onRefresh,
   onFeedback,
 }: WordPressSitesManagerProps) {
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'connected' | 'error'>('all');
   const [testingSiteId, setTestingSiteId] = useState<string | null>(null);
   const [deletingSiteId, setDeletingSiteId] = useState<string | null>(null);
   const [togglingSiteId, setTogglingSiteId] = useState<string | null>(null);
@@ -80,14 +88,18 @@ export function WordPressSitesManager({
 
   const filteredSites = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return sites;
-    return sites.filter(
-      (s) =>
+    return sites.filter((s) => {
+      if (statusFilter === 'active' && !s.active) return false;
+      if (statusFilter === 'connected' && s.lastStatus !== 'connected') return false;
+      if (statusFilter === 'error' && s.lastStatus !== 'error') return false;
+      if (!q) return true;
+      return (
         s.name.toLowerCase().includes(q) ||
         s.siteUrl.toLowerCase().includes(q) ||
-        (s.username && s.username.toLowerCase().includes(q)),
-    );
-  }, [sites, search]);
+        (s.username && s.username.toLowerCase().includes(q))
+      );
+    });
+  }, [sites, search, statusFilter]);
 
   const bulkPreview = useMemo(() => parseBulkWordPressSitesText(bulkText), [bulkText]);
 
@@ -224,14 +236,45 @@ export function WordPressSitesManager({
     onFeedback(null);
     setTestingSiteId(site._id);
     try {
-      const res = await apiRequest(`/wordpress/sites/${site._id}/test`, {
+      const existingBefore = mergeUniqueWordPressCategories(
+        [],
+        sites.filter((s) => s._id !== site._id).map((s) => s.categories),
+      );
+      const existingKeys = new Set(existingBefore.map(normalizeWordPressCategoryKey));
+
+      const res = await apiRequest<{
+        connected?: boolean;
+        categories?: string[];
+        categoryCount?: number;
+      }>(`/wordpress/sites/${site._id}/test`, {
         method: 'POST',
       });
+
+      let detailMessage = res.message || (res.success ? 'Connected' : 'Failed');
+      const discovered = Array.isArray(res.data?.categories) ? res.data.categories : [];
+      if (res.success && discovered.length > 0) {
+        let addedCount = 0;
+        let duplicateCount = 0;
+        for (const cat of discovered) {
+          const key = normalizeWordPressCategoryKey(cat);
+          if (!key || existingKeys.has(key)) {
+            duplicateCount += 1;
+          } else {
+            existingKeys.add(key);
+            addedCount += 1;
+          }
+        }
+        detailMessage = `${detailMessage} — ${addedCount} new added, ${duplicateCount} duplicate skipped`;
+      }
+
       onFeedback({
         type: res.success ? 'success' : 'error',
-        message: `${site.name}: ${res.message || (res.success ? 'Connected' : 'Failed')}`,
+        message: `${site.name}: ${detailMessage}`,
       });
       await onRefresh();
+      if (res.success && discovered.length === 0 && (res.data?.categoryCount || 0) > 0) {
+        await onSyncAllCategories();
+      }
     } catch (err: any) {
       onFeedback({
         type: 'error',
@@ -280,20 +323,61 @@ export function WordPressSitesManager({
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="relative min-w-[220px] flex-1 max-w-sm">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            type="search"
-            aria-label="Search connected WordPress sites"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by site name or domain..."
-            className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs text-slate-900 outline-none focus:border-[#4E6BFF]"
-          />
+        <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[260px]">
+          <div className="relative min-w-[200px] flex-1 max-w-xs">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
+              aria-label="Search connected WordPress sites"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search by site name or domain..."
+              className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs text-slate-900 outline-none focus:border-[#4E6BFF]"
+            />
+          </div>
+
+          <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1 text-[11px] font-semibold">
+            {(
+              [
+                { id: 'all', label: `All (${sites.length})` },
+                { id: 'active', label: `Active (${sites.filter((s) => s.active).length})` },
+                { id: 'connected', label: `Connected (${sites.filter((s) => s.lastStatus === 'connected').length})` },
+                { id: 'error', label: `Attention (${sites.filter((s) => s.lastStatus === 'error').length})` },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setStatusFilter(tab.id)}
+                className={`cursor-pointer rounded-lg px-2.5 py-1.5 transition-colors whitespace-nowrap ${
+                  statusFilter === tab.id
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {isAdminOrManager && (
           <div className="flex flex-wrap items-center gap-2.5">
+            {sites.length > 0 && (
+              <button
+                type="button"
+                disabled={isSyncingCategories}
+                onClick={() => void onSyncAllCategories()}
+                className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-800 transition hover:bg-slate-50 disabled:opacity-60 whitespace-nowrap shrink-0"
+              >
+                <RefreshCw
+                  className={`h-4 w-4 shrink-0 text-[#4E6BFF] ${isSyncingCategories ? 'animate-spin' : ''}`}
+                />
+                <span>
+                  {isSyncingCategories ? 'Syncing Categories...' : 'Sync All Categories'}
+                </span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setBulkModalOpen(true)}
@@ -408,11 +492,22 @@ export function WordPressSitesManager({
                             ? 'Error'
                             : 'Untested'}
                       </span>
-                      {site.lastError && (
-                        <p className="mt-0.5 max-w-[220px] truncate text-[11px] text-rose-600">
+                      {site.lastError ? (
+                        <p className="mt-0.5 max-w-[240px] truncate text-[11px] text-rose-600">
                           {site.lastError}
                         </p>
-                      )}
+                      ) : Array.isArray(site.categories) && site.categories.length > 0 ? (
+                        <p className="mt-0.5 max-w-[250px] truncate text-[11px] text-slate-500 tabular-nums">
+                          {site.categories.length} categories
+                          <span aria-hidden="true"> · </span>
+                          <span>
+                            {site.categories.slice(0, 3).join(', ')}
+                            {site.categories.length > 3
+                              ? ` +${site.categories.length - 3}`
+                              : ''}
+                          </span>
+                        </p>
+                      ) : null}
                     </td>
 
                     <td className="px-4 py-3">

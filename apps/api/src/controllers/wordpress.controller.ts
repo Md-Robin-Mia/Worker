@@ -6,6 +6,7 @@ import {
   UpdateWordPressSiteSchema,
   UserRole,
   maskSecretHint,
+  mergeUniqueWordPressCategories,
   normalizeWordPressSiteUrl,
   parseBulkWordPressSitesText,
   type IWordPressSite,
@@ -19,7 +20,9 @@ import { logActivity } from '../services/activity.service';
 import {
   decryptWordPressSecret,
   encryptWordPressSecret,
+  fetchWordPressSiteCategories,
   publishWordPressBroadcast,
+  runWithConcurrency,
   testWordPressConnection,
 } from '../services/wordpress.service';
 
@@ -40,6 +43,7 @@ function serializeSite(
     linkedNewspaperId: linkedId,
     linkedNewspaperName: linkedId ? newspaperMap.get(linkedId) || null : null,
     active: Boolean(site.active),
+    categories: Array.isArray(site.categories) ? site.categories : [],
     lastCheckedAt: site.lastCheckedAt ? new Date(site.lastCheckedAt).toISOString() : null,
     lastStatus: site.lastStatus || 'untested',
     lastError: site.lastError || null,
@@ -147,6 +151,8 @@ export async function createWordPressSites(req: AuthRequest, res: Response): Pro
       newspapers.map((n) => [n._id.toString(), n.name]),
     );
 
+    const createdEntries: Array<{ doc: any; appPassword: string }> = [];
+
     for (const item of candidateSites) {
       let normalizedUrl: string;
       try {
@@ -167,20 +173,22 @@ export async function createWordPressSites(req: AuthRequest, res: Response): Pro
           ? new mongoose.Types.ObjectId(item.linkedNewspaperId)
           : null;
 
+      const trimmedPassword = item.appPassword.trim();
       const doc = await WordPressSiteModel.create({
         name: item.name.trim(),
         siteUrl: normalizedUrl,
         username: item.username.trim(),
-        encryptedAppPassword: encryptWordPressSecret(item.appPassword.trim()),
+        encryptedAppPassword: encryptWordPressSecret(trimmedPassword),
         passwordHint: maskSecretHint(item.appPassword),
         defaultStatus: item.defaultStatus || 'publish',
         linkedNewspaperId: linkedId,
         active: item.active ?? true,
+        categories: [],
         lastStatus: 'untested',
         createdBy: req.user._id,
       });
 
-      created.push(serializeSite(doc, newspaperMap, true));
+      createdEntries.push({ doc, appPassword: trimmedPassword });
 
       await logActivity({
         userId: req.user._id,
@@ -192,6 +200,41 @@ export async function createWordPressSites(req: AuthRequest, res: Response): Pro
         metadata: { name: doc.name, siteUrl: doc.siteUrl },
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],
+      });
+    }
+
+    // Best-effort auto-sync of connection & WordPress categories on newly added sites
+    if (createdEntries.length > 0) {
+      await runWithConcurrency(createdEntries, 5, async ({ doc, appPassword }) => {
+        try {
+          const check = await testWordPressConnection({
+            siteUrl: doc.siteUrl,
+            username: doc.username,
+            appPassword,
+          });
+          if (check.connected) {
+            if (check.resolvedSiteUrl && check.resolvedSiteUrl !== doc.siteUrl) {
+              const conflict = await WordPressSiteModel.findOne({
+                siteUrl: check.resolvedSiteUrl,
+                _id: { $ne: doc._id },
+              });
+              if (!conflict) {
+                doc.siteUrl = check.resolvedSiteUrl;
+              }
+            }
+            doc.categories = check.categories;
+            doc.lastStatus = 'connected';
+            doc.lastError = null;
+          } else {
+            doc.lastStatus = 'error';
+            doc.lastError = check.error || 'Connection test failed';
+          }
+          doc.lastCheckedAt = new Date();
+          await doc.save();
+        } catch {
+          // Non-fatal: site remains saved even if unreachable during add
+        }
+        created.push(serializeSite(doc, newspaperMap, true));
       });
     }
 
@@ -348,14 +391,17 @@ export async function testWordPressSiteConnection(req: AuthRequest, res: Respons
       appPassword,
     });
 
-    if (result.connected && result.resolvedSiteUrl && result.resolvedSiteUrl !== site.siteUrl) {
-      const conflict = await WordPressSiteModel.findOne({
-        siteUrl: result.resolvedSiteUrl,
-        _id: { $ne: site._id },
-      });
-      if (!conflict) {
-        site.siteUrl = result.resolvedSiteUrl;
+    if (result.connected) {
+      if (result.resolvedSiteUrl && result.resolvedSiteUrl !== site.siteUrl) {
+        const conflict = await WordPressSiteModel.findOne({
+          siteUrl: result.resolvedSiteUrl,
+          _id: { $ne: site._id },
+        });
+        if (!conflict) {
+          site.siteUrl = result.resolvedSiteUrl;
+        }
       }
+      site.categories = result.categories;
     }
 
     site.lastCheckedAt = new Date();
@@ -372,9 +418,104 @@ export async function testWordPressSiteConnection(req: AuthRequest, res: Respons
         connected: result.connected,
         wpUser: result.wpUser,
         categoryCount: result.categoryCount,
+        categories: site.categories,
         siteUrl: site.siteUrl,
         lastStatus: site.lastStatus,
         lastCheckedAt: site.lastCheckedAt.toISOString(),
+      },
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+export async function syncAllWordPressCategories(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    if (!req.user) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
+      return;
+    }
+
+    const [sites, newspapers] = await Promise.all([
+      WordPressSiteModel.find().select('+encryptedAppPassword').sort({ createdAt: -1 }),
+      NewspaperModel.find().select('_id name'),
+    ]);
+
+    const newspaperMap = new Map<string, string>(
+      newspapers.map((n) => [n._id.toString(), n.name]),
+    );
+    const includeAdminFields =
+      req.user.role === UserRole.SUPER_ADMIN || req.user.role === UserRole.MANAGER;
+
+    if (sites.length === 0) {
+      res.json({
+        success: true,
+        message: 'No WordPress websites found to sync.',
+        data: {
+          sites: [],
+          categories: [],
+          syncedSiteCount: 0,
+          failedSiteCount: 0,
+        },
+      });
+      return;
+    }
+
+    let syncedSiteCount = 0;
+    let failedSiteCount = 0;
+
+    await runWithConcurrency(sites, 5, async (site) => {
+      let appPassword: string | undefined;
+      try {
+        appPassword = decryptWordPressSecret(site.encryptedAppPassword);
+      } catch {
+        appPassword = undefined;
+      }
+
+      const fetched = await fetchWordPressSiteCategories({
+        siteUrl: site.siteUrl,
+        username: site.username,
+        appPassword,
+      });
+
+      if (fetched.success) {
+        syncedSiteCount += 1;
+        if (fetched.resolvedSiteUrl && fetched.resolvedSiteUrl !== site.siteUrl) {
+          const conflict = await WordPressSiteModel.findOne({
+            siteUrl: fetched.resolvedSiteUrl,
+            _id: { $ne: site._id },
+          });
+          if (!conflict) {
+            site.siteUrl = fetched.resolvedSiteUrl;
+          }
+        }
+        site.categories = fetched.categories;
+        site.lastCheckedAt = new Date();
+        await site.save();
+      } else {
+        failedSiteCount += 1;
+      }
+    });
+
+    const serializedSites = sites.map((site) =>
+      serializeSite(site, newspaperMap, includeAdminFields),
+    );
+    const mergedCategories = mergeUniqueWordPressCategories(
+      [],
+      serializedSites.map((s) => s.categories),
+    );
+
+    res.json({
+      success: syncedSiteCount > 0,
+      message:
+        syncedSiteCount > 0
+          ? `Synced ${mergedCategories.length} unique categories from ${syncedSiteCount} WordPress site(s)${failedSiteCount > 0 ? ` (${failedSiteCount} unreachable)` : ''}.`
+          : 'Could not sync categories from WordPress sites. Check site URLs and REST API access.',
+      data: {
+        sites: serializedSites,
+        categories: mergedCategories,
+        syncedSiteCount,
+        failedSiteCount,
       },
     });
   } catch (error: any) {

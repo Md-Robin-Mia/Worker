@@ -253,6 +253,7 @@ export interface IWordPressSite {
   linkedNewspaperId?: string | null;
   linkedNewspaperName?: string | null;
   active: boolean;
+  categories?: string[];
   lastCheckedAt?: string | null;
   lastStatus?: 'connected' | 'error' | 'untested';
   lastError?: string | null;

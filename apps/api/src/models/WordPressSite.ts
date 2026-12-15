@@ -9,6 +9,7 @@ export interface IWordPressSiteDocument extends Document {
   defaultStatus: 'publish' | 'draft';
   linkedNewspaperId?: mongoose.Types.ObjectId | null;
   active: boolean;
+  categories: string[];
   lastCheckedAt?: Date | null;
   lastStatus: 'connected' | 'error' | 'untested';
   lastError?: string | null;
@@ -27,6 +28,7 @@ const WordPressSiteSchema = new Schema<IWordPressSiteDocument>(
     defaultStatus: { type: String, enum: ['publish', 'draft'], default: 'publish' },
     linkedNewspaperId: { type: Schema.Types.ObjectId, ref: 'Newspaper', default: null },
     active: { type: Boolean, default: true, index: true },
+    categories: { type: [String], default: [] },
     lastCheckedAt: { type: Date, default: null },
     lastStatus: { type: String, enum: ['connected', 'error', 'untested'], default: 'untested' },
     lastError: { type: String, default: null },

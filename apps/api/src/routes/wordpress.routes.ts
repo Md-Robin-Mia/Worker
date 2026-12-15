@@ -8,6 +8,7 @@ import {
   getWordPressHistory,
   listWordPressSites,
   publishWordPressPost,
+  syncAllWordPressCategories,
   testWordPressSiteConnection,
   updateWordPressSite,
 } from '../controllers/wordpress.controller';
@@ -18,6 +19,7 @@ router.use(authenticate);
 
 router.get('/sites', listWordPressSites);
 router.post('/sites', requireRole(UserRole.SUPER_ADMIN, UserRole.MANAGER), createWordPressSites);
+router.post('/sites/sync-categories', syncAllWordPressCategories);
 router.put('/sites/:id', requireRole(UserRole.SUPER_ADMIN, UserRole.MANAGER), updateWordPressSite);
 router.delete('/sites/:id', requireRole(UserRole.SUPER_ADMIN, UserRole.MANAGER), deleteWordPressSite);
 router.post('/sites/:id/test', requireRole(UserRole.SUPER_ADMIN, UserRole.MANAGER), testWordPressSiteConnection);

@@ -12,6 +12,10 @@ import {
   parseFeaturedImageDataUrl,
   MAX_FEATURED_IMAGE_BYTES,
   WordPressBroadcastSchema,
+  extractWordPressCategoryNames,
+  mergeUniqueWordPressCategories,
+  NEWS_SUBMISSION_CATEGORIES,
+  sanitizeWordPressArticleHtml,
 } from '@newswork/shared';
 import {
   decryptWordPressSecret,
@@ -36,15 +40,36 @@ test('normalizeWordPressSiteUrl normalizes valid URLs and rejects private/intern
   assert.throws(() => normalizeWordPressSiteUrl('ftp://example.com'), /HTTP or HTTPS/);
 });
 
-test('formatPostContentToWordPressHtml escapes plain text into clean paragraphs and preserves HTML', () => {
+test('formatPostContentToWordPressHtml escapes plain text into clean paragraphs and preserves safe rich HTML', () => {
   const htmlFromPlain = formatPostContentToWordPressHtml('First line\nSecond line\n\nSecond <paragraph>');
   assert.equal(
     htmlFromPlain,
     '<p>First line<br />\nSecond line</p>\n\n<p>Second &lt;paragraph&gt;</p>'
   );
 
-  const existingHtml = '<h2>Headline</h2><p>Body text</p>';
+  const existingHtml = '<h2>Headline</h2><p><strong>Bold</strong> <span style="color: #dc2626">Red</span></p>';
   assert.equal(formatPostContentToWordPressHtml(existingHtml), existingHtml);
+
+  const inlineOnly = '<strong>Breaking:</strong> <span style="color: #2563eb">Dhaka report</span>';
+  assert.equal(formatPostContentToWordPressHtml(inlineOnly), inlineOnly);
+});
+
+test('sanitizeWordPressArticleHtml preserves editorial styling while stripping scripts, handlers, and unsafe URLs', () => {
+  const dirty =
+    '<h2>Subheading</h2>' +
+    '<script>alert(1)</script>' +
+    '<p onclick="alert(2)">Body <font color="#dc2626">Alert</font> <a href="javascript:alert(3)">bad</a> <a href="https://example.com" target="_blank">good</a></p>' +
+    '<span style="color: #059669; background-image: url(https://evil.com); font-weight: bold">Styled</span>';
+
+  const clean = sanitizeWordPressArticleHtml(dirty);
+  assert.equal(clean.includes('<script'), false);
+  assert.equal(clean.includes('onclick'), false);
+  assert.equal(clean.includes('javascript:'), false);
+  assert.equal(clean.includes('background-image'), false);
+  assert.ok(clean.includes('<h2>Subheading</h2>'));
+  assert.ok(clean.includes('<span style="color: #dc2626">Alert</span>'));
+  assert.ok(clean.includes('<a href="https://example.com" target="_blank" rel="noopener noreferrer">good</a>'));
+  assert.ok(clean.includes('style="color: #059669; font-weight: bold"'));
 });
 
 test('parseBulkWordPressSitesText parses 17 multi-site entries and reports line errors cleanly', () => {
@@ -186,4 +211,54 @@ test('parseFeaturedImageDataUrl validates allowed image types, rejects SVG/overs
     siteIds: ['site-1'],
   });
   assert.equal(invalidBroadcast.success, false);
+});
+
+test('extractWordPressCategoryNames decodes entities and mergeUniqueWordPressCategories deduplicates across sites', () => {
+  const site1Cats = extractWordPressCategoryNames([
+    { id: 1, name: 'National', slug: 'national' },
+    { id: 2, name: 'Crime &amp; Investigation', slug: 'crime' },
+    { id: 3, name: 'জাতীয়', slug: 'jatio' },
+    { id: 4, name: '  Crime & Investigation ', slug: 'crime-2' },
+  ]);
+  assert.deepEqual(site1Cats, ['National', 'Crime & Investigation', 'জাতীয়']);
+
+  const site2Cats = extractWordPressCategoryNames([
+    { id: 10, name: 'national', slug: 'national' },
+    { id: 11, name: 'crime & investigation', slug: 'crime' },
+    { id: 12, name: 'Education', slug: 'education' },
+    { id: 13, name: 'খেলাধুলা', slug: 'khela' },
+  ]);
+
+  const merged = mergeUniqueWordPressCategories(NEWS_SUBMISSION_CATEGORIES, [site1Cats, site2Cats]);
+
+  // Defaults must not be duplicated when WP site has 'National' / 'national'
+  assert.equal(merged.filter((c) => c.toLowerCase() === 'national').length, 1);
+  // Site 2 duplicates of Site 1 categories must not be added twice
+  assert.equal(merged.filter((c) => c.toLowerCase() === 'crime & investigation').length, 1);
+  assert.ok(merged.includes('জাতীয়'));
+  assert.ok(merged.includes('Education'));
+  assert.ok(merged.includes('খেলাধুলা'));
+
+  // Site-only mode (baseCategories = []) excludes old defaults unless returned by a connected site
+  const siteOnlyMerged = mergeUniqueWordPressCategories([], [
+    ['জাতীয়', 'সারাদেশ', 'Crime &amp; Investigation'],
+    ['জাতীয়', 'আন্তর্জাতিক', 'খেলাধুলা'],
+    ['Saradesh', 'Entertainment'],
+  ]);
+  assert.equal(siteOnlyMerged.includes('National'), false);
+  assert.equal(siteOnlyMerged.includes('Politics'), false);
+  assert.equal(siteOnlyMerged.includes('Economy & Business'), false);
+  assert.equal(siteOnlyMerged.includes('Technology'), false);
+  assert.equal(siteOnlyMerged.includes('জাতীয়'), true);
+  assert.equal(siteOnlyMerged.filter((c) => c === 'জাতীয়').length, 1);
+  assert.equal(siteOnlyMerged.includes('Crime & Investigation'), true);
+  assert.equal(siteOnlyMerged.includes('Entertainment'), true);
+
+  // Bidirectional synonym matching works even when user selects a Bangla category synced from Site 1
+  const wpSiteCategories = [
+    { id: 7, name: 'Sports', slug: 'sports' },
+    { id: 9, name: 'Crime &amp; Investigation', slug: 'crime-investigation' },
+  ];
+  assert.equal(resolveWordPressCategoryMatch('খেলাধুলা', wpSiteCategories), 7);
+  assert.equal(resolveWordPressCategoryMatch('Crime & Investigation', wpSiteCategories), 9);
 });

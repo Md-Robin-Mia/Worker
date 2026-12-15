@@ -218,13 +218,194 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
+function isSafeCssStyleDeclaration(prop: string, val: string): boolean {
+  const cleanProp = prop.trim().toLowerCase();
+  const cleanVal = val.trim();
+  if (!cleanProp || !cleanVal) return false;
+  if (/url\s*\(|expression\s*\(|javascript:|vbscript:|behavior\s*:|-moz-binding/i.test(cleanVal)) {
+    return false;
+  }
+
+  switch (cleanProp) {
+    case 'color':
+    case 'background-color':
+      return /^(?:#[0-9a-f]{3,8}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)|transparent|inherit|[a-z]{3,20})$/i.test(
+        cleanVal,
+      );
+    case 'text-align':
+      return /^(?:left|right|center|justify|start|end)$/i.test(cleanVal);
+    case 'font-weight':
+      return /^(?:normal|bold|bolder|lighter|[1-9]00)$/i.test(cleanVal);
+    case 'font-style':
+      return /^(?:normal|italic|oblique)$/i.test(cleanVal);
+    case 'text-decoration':
+    case 'text-decoration-line':
+      return /^(?:none|underline|line-through|overline)(?:\s+(?:underline|line-through|overline))*$/i.test(
+        cleanVal,
+      );
+    default:
+      return false;
+  }
+}
+
+function sanitizeInlineStyleAttribute(rawStyle: string): string {
+  const safeParts: string[] = [];
+  for (const decl of rawStyle.split(';')) {
+    const colonIdx = decl.indexOf(':');
+    if (colonIdx === -1) continue;
+    const prop = decl.slice(0, colonIdx);
+    const val = decl.slice(colonIdx + 1);
+    if (isSafeCssStyleDeclaration(prop, val)) {
+      safeParts.push(`${prop.trim().toLowerCase()}: ${val.trim()}`);
+    }
+  }
+  return safeParts.join('; ');
+}
+
+function isSafeLinkHref(rawHref: string): boolean {
+  const trimmed = rawHref.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('#') || trimmed.startsWith('/')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return (
+      parsed.protocol === 'http:' ||
+      parsed.protocol === 'https:' ||
+      parsed.protocol === 'mailto:'
+    );
+  } catch {
+    return false;
+  }
+}
+
+const ALLOWED_ARTICLE_TAGS = new Set([
+  'p',
+  'br',
+  'hr',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'strong',
+  'b',
+  'em',
+  'i',
+  'u',
+  's',
+  'strike',
+  'del',
+  'mark',
+  'span',
+  'font',
+  'div',
+  'blockquote',
+  'ul',
+  'ol',
+  'li',
+  'a',
+  'figure',
+  'figcaption',
+  'section',
+  'article',
+  'table',
+  'thead',
+  'tbody',
+  'tr',
+  'th',
+  'td',
+  'pre',
+  'code',
+]);
+
+export function sanitizeWordPressArticleHtml(rawHtml: string): string {
+  if (!rawHtml) return '';
+
+  // Remove dangerous elements along with their body content
+  let cleaned = rawHtml
+    .replace(
+      /<\s*(script|style|iframe|object|embed|svg|math|form|noscript|template)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi,
+      '',
+    )
+    .replace(/<\s*(script|style|iframe|object|embed|svg|math|form|meta|link|base|input|textarea|button)\b[^>]*\/?>/gi, '');
+
+  // Filter all remaining HTML tags against allowlist & safe attributes
+  cleaned = cleaned.replace(/<\/?([a-z][a-z0-9-]*)\b([^>]*)>/gi, (fullMatch, rawTag, rawAttrs) => {
+    const tag = String(rawTag).toLowerCase();
+    if (!ALLOWED_ARTICLE_TAGS.has(tag)) {
+      return '';
+    }
+
+    const mappedTag = tag === 'font' ? 'span' : tag;
+    const isClosing = fullMatch.startsWith('</');
+    if (isClosing) {
+      return `</${mappedTag}>`;
+    }
+
+    const selfClosing = mappedTag === 'br' || mappedTag === 'hr';
+    const attrsOut: string[] = [];
+
+    if (rawAttrs) {
+      const attrRegex = /([a-z0-9:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/gi;
+      let match: RegExpExecArray | null;
+      while ((match = attrRegex.exec(rawAttrs)) !== null) {
+        const attrName = match[1].toLowerCase();
+        const attrVal = match[2] ?? match[3] ?? match[4] ?? '';
+
+        if (attrName.startsWith('on')) continue;
+
+        if (attrName === 'style') {
+          const safeStyle = sanitizeInlineStyleAttribute(attrVal);
+          if (safeStyle) {
+            attrsOut.push(`style="${escapeHtml(safeStyle)}"`);
+          }
+          continue;
+        }
+
+        if (tag === 'font' && attrName === 'color') {
+          if (isSafeCssStyleDeclaration('color', attrVal)) {
+            attrsOut.push(`style="color: ${escapeHtml(attrVal.trim())}"`);
+          }
+          continue;
+        }
+
+        if (tag === 'a' && attrName === 'href') {
+          if (isSafeLinkHref(attrVal)) {
+            attrsOut.push(`href="${escapeHtml(attrVal.trim())}"`);
+          }
+          continue;
+        }
+
+        if (tag === 'a' && attrName === 'target' && attrVal === '_blank') {
+          attrsOut.push('target="_blank" rel="noopener noreferrer"');
+          continue;
+        }
+
+        if (attrName === 'align' && /^(?:left|right|center|justify)$/i.test(attrVal.trim())) {
+          attrsOut.push(`style="text-align: ${attrVal.trim().toLowerCase()}"`);
+        }
+      }
+    }
+
+    const attrStr = attrsOut.length > 0 ? ` ${attrsOut.join(' ')}` : '';
+    return selfClosing ? `<${mappedTag}${attrStr} />` : `<${mappedTag}${attrStr}>`;
+  });
+
+  return cleaned.trim();
+}
+
 export function formatPostContentToWordPressHtml(rawContent: string): string {
   const trimmed = rawContent.trim();
   if (!trimmed) return '';
 
-  // Preserve intentional HTML article markup if the user pasted formatted HTML
-  if (/<(?:p|h[1-6]|div|ul|ol|li|blockquote|figure|section|article|table)\b[^>]*>/i.test(trimmed)) {
-    return trimmed;
+  // Preserve & sanitize intentional HTML article markup from rich editor or pasted HTML
+  if (
+    /<(?:p|h[1-6]|div|ul|ol|li|blockquote|figure|section|article|table|strong|b|em|i|u|s|mark|span|a|hr|br)\b[^>]*>/i.test(
+      trimmed,
+    )
+  ) {
+    return sanitizeWordPressArticleHtml(trimmed);
   }
 
   const blocks = trimmed
@@ -243,10 +424,85 @@ export interface WordPressCategoryLike {
   slug: string;
 }
 
+function decodeBasicHtmlEntities(value: string): string {
+  return value
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#0*39;|&#x0*27;/gi, "'")
+    .replace(/&nbsp;/gi, ' ');
+}
+
+export function normalizeWordPressCategoryKey(value: string): string {
+  return decodeBasicHtmlEntities(value)
+    .trim()
+    .toLowerCase()
+    .replace(/\s*&\s*/g, ' & ')
+    .replace(/\s+/g, ' ');
+}
+
+export function extractWordPressCategoryNames(
+  wpCategories: ReadonlyArray<{ id?: number; name?: string; slug?: string }>,
+): string[] {
+  if (!Array.isArray(wpCategories) || wpCategories.length === 0) {
+    return [];
+  }
+
+  const seen = new Set<string>();
+  const result: string[] = [];
+
+  for (const cat of wpCategories) {
+    const cleanName = decodeBasicHtmlEntities(String(cat?.name || ''))
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!cleanName) continue;
+
+    const dedupeKey = normalizeWordPressCategoryKey(cleanName);
+    if (!dedupeKey || seen.has(dedupeKey)) continue;
+
+    seen.add(dedupeKey);
+    result.push(cleanName);
+  }
+
+  return result;
+}
+
+export function mergeUniqueWordPressCategories(
+  baseCategories: readonly string[],
+  siteCategoryLists: ReadonlyArray<readonly string[] | undefined | null>,
+): string[] {
+  const seen = new Set<string>();
+  const merged: string[] = [];
+
+  const appendUnique = (rawName: string) => {
+    const cleanName = decodeBasicHtmlEntities(String(rawName || ''))
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!cleanName) return;
+    const key = normalizeWordPressCategoryKey(cleanName);
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    merged.push(cleanName);
+  };
+
+  for (const base of baseCategories) {
+    appendUnique(base);
+  }
+  for (const list of siteCategoryLists) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      appendUnique(item);
+    }
+  }
+
+  return merged;
+}
+
 const CATEGORY_SYNONYMS: Record<string, string[]> = {
   national: ['national', 'bangladesh', 'jatio', 'desh', 'saradesh', 'জাতীয়', 'বাংলাদেশ', 'সারাদেশ'],
   politics: ['politics', 'political', 'rajniti', 'election', 'রাজনীতি', 'নির্বাচন'],
-  'economy & business': ['economy', 'business', 'finance', 'trade', 'orthoniti', 'banijjo', 'অর্থনীতি', 'বাণিজ্য', 'ব্যবসা'],
+  'economy & business': ['economy & business', 'economy', 'business', 'finance', 'trade', 'orthoniti', 'banijjo', 'অর্থনীতি', 'বাণিজ্য', 'ব্যবসা'],
   international: ['international', 'world', 'global', 'antarjatik', 'bissho', 'আন্তর্জাতিক', 'বিশ্ব'],
   sports: ['sports', 'sport', 'khela', 'cricket', 'football', 'খেলা', 'খেলাধুলা', 'ক্রিকেট', 'ফুটবল'],
   entertainment: ['entertainment', 'showbiz', 'binodon', 'cinema', 'culture', 'বিনোদন', 'সিনেমা', 'সংস্কৃতি'],
@@ -254,7 +510,26 @@ const CATEGORY_SYNONYMS: Record<string, string[]> = {
 };
 
 function normalizeCategoryToken(value: string): string {
-  return value.trim().toLowerCase().replace(/&/g, ' ').replace(/\s+/g, ' ');
+  return decodeBasicHtmlEntities(value).trim().toLowerCase().replace(/&/g, ' ').replace(/\s+/g, ' ');
+}
+
+function getCategoryCandidateTokens(newsCategory: string): string[] {
+  const key = normalizeCategoryToken(newsCategory);
+  if (CATEGORY_SYNONYMS[key]) {
+    return CATEGORY_SYNONYMS[key];
+  }
+
+  for (const [groupKey, groupTokens] of Object.entries(CATEGORY_SYNONYMS)) {
+    const normalizedGroupKey = normalizeCategoryToken(groupKey);
+    if (
+      key === normalizedGroupKey ||
+      groupTokens.some((token) => normalizeCategoryToken(token) === key)
+    ) {
+      return Array.from(new Set([key, normalizedGroupKey, ...groupTokens.map(normalizeCategoryToken)]));
+    }
+  }
+
+  return [key];
 }
 
 export function resolveWordPressCategoryMatch(
@@ -265,8 +540,7 @@ export function resolveWordPressCategoryMatch(
     return null;
   }
 
-  const key = normalizeCategoryToken(newsCategory);
-  const candidates = CATEGORY_SYNONYMS[key] || [key];
+  const candidates = getCategoryCandidateTokens(newsCategory);
 
   for (const cat of wpCategories) {
     const nameNorm = normalizeCategoryToken(cat.name || '');
@@ -415,7 +689,7 @@ export const UpdateWordPressSiteSchema = z.object({
 export const WordPressBroadcastSchema = z.object({
   title: z.string().min(5, 'Post title must be at least 5 characters').max(300),
   content: z.string().min(10, 'Post content must be at least 10 characters'),
-  category: z.string().min(2, 'Category is required'),
+  category: z.string().trim().min(1, 'Category is required'),
   tags: z.array(z.string().trim().min(1)).max(25).optional(),
   featuredImageUrl: z.string().url('Invalid featured image URL').optional().or(z.literal('')),
   featuredImageData: z

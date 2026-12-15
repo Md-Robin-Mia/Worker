@@ -10,9 +10,11 @@ import {
   assertSafeExternalImageUrl,
   buildWordPressBasicAuthHeader,
   extractWordPressBaseFromEndpointUrl,
+  extractWordPressCategoryNames,
   formatPostContentToWordPressHtml,
   maskSecretHint,
   matchNewspaperByUrl,
+  mergeUniqueWordPressCategories,
   normalizeWordPressSiteUrl,
   parseBulkWordPressSitesText,
   parseFeaturedImageDataUrl,
@@ -53,6 +55,7 @@ export interface StoredWordPressSite {
   defaultStatus: 'publish' | 'draft';
   linkedNewspaperId?: string | null;
   active: boolean;
+  categories?: string[];
   lastCheckedAt?: string | null;
   lastStatus: 'connected' | 'error' | 'untested';
   lastError?: string | null;
@@ -296,6 +299,7 @@ function serializeStoredSite(
       ? newspaperMap.get(site.linkedNewspaperId) || null
       : null,
     active: site.active,
+    categories: Array.isArray(site.categories) ? site.categories : [],
     lastCheckedAt: site.lastCheckedAt || null,
     lastStatus: site.lastStatus,
     lastError: site.lastError || null,
@@ -354,20 +358,24 @@ function formatWpError(status: number, bodyText: string): string {
 
 async function fetchWpWithRedirects(
   url: string,
-  authHeader: string,
+  authHeader?: string,
   init: RequestInit = {},
 ): Promise<{ res: Response; finalUrl: string }> {
   let currentUrl = url;
   for (let hop = 0; hop < 5; hop += 1) {
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      'User-Agent': WP_USER_AGENT,
+      ...((init.headers as Record<string, string>) || {}),
+    };
+    if (authHeader) {
+      headers.Authorization = authHeader;
+    }
+
     const res = await fetch(currentUrl, {
       ...init,
       redirect: 'manual',
-      headers: {
-        Authorization: authHeader,
-        Accept: 'application/json',
-        'User-Agent': WP_USER_AGENT,
-        ...(init.headers || {}),
-      },
+      headers,
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     if (WP_REDIRECT_STATUSES.has(res.status)) {
@@ -404,7 +412,7 @@ function toRestRouteUrl(endpointUrl: string): string | null {
 
 async function fetchWpJsonWithMeta<T>(
   url: string,
-  authHeader: string,
+  authHeader?: string,
   init: RequestInit = {},
 ): Promise<{ data: T; finalUrl: string }> {
   let attempt = await fetchWpWithRedirects(url, authHeader, init);
@@ -424,11 +432,112 @@ async function fetchWpJsonWithMeta<T>(
 
 async function fetchWpJson<T>(
   url: string,
-  authHeader: string,
+  authHeader?: string,
   init: RequestInit = {},
 ): Promise<T> {
   const { data } = await fetchWpJsonWithMeta<T>(url, authHeader, init);
   return data;
+}
+
+async function fetchWpCategoriesFromEndpoint(
+  baseUrl: string,
+  authHeader?: string,
+): Promise<{ categories: string[]; resolvedSiteUrl: string }> {
+  const page1Res = await fetchWpJsonWithMeta<WordPressCategoryLike[]>(
+    `${baseUrl}/wp-json/wp/v2/categories?per_page=100&page=1`,
+    authHeader,
+  );
+  const resolvedSiteUrl =
+    extractWordPressBaseFromEndpointUrl(page1Res.finalUrl) || baseUrl;
+  const rawCats: WordPressCategoryLike[] = Array.isArray(page1Res.data)
+    ? [...page1Res.data]
+    : [];
+
+  if (rawCats.length === 100) {
+    const page2 = await fetchWpJson<WordPressCategoryLike[]>(
+      `${resolvedSiteUrl}/wp-json/wp/v2/categories?per_page=100&page=2`,
+      authHeader,
+    ).catch(() => []);
+    if (Array.isArray(page2) && page2.length > 0) rawCats.push(...page2);
+  }
+
+  return {
+    categories: extractWordPressCategoryNames(rawCats),
+    resolvedSiteUrl,
+  };
+}
+
+async function fetchWpSiteCategories(site: {
+  siteUrl: string;
+  username?: string;
+  appPassword?: string;
+}): Promise<{
+  success: boolean;
+  categories: string[];
+  resolvedSiteUrl?: string;
+  error?: string;
+}> {
+  const safeBaseUrl = normalizeWordPressSiteUrl(site.siteUrl);
+  const candidateHeaders: Array<string | undefined> = [];
+
+  if (site.username && site.appPassword) {
+    const compact = site.appPassword.replace(/\s+/g, '');
+    candidateHeaders.push(buildWordPressBasicAuthHeader(site.username, site.appPassword));
+    if (compact && compact !== site.appPassword.trim()) {
+      candidateHeaders.push(buildWordPressBasicAuthHeader(site.username, compact));
+    }
+  }
+
+  // Fallback to public WP REST categories endpoint
+  candidateHeaders.push(undefined);
+
+  let lastError = 'Unable to fetch categories from WordPress site';
+  for (const authHeader of candidateHeaders) {
+    try {
+      const res = await fetchWpCategoriesFromEndpoint(safeBaseUrl, authHeader);
+      return {
+        success: true,
+        categories: res.categories,
+        resolvedSiteUrl: res.resolvedSiteUrl,
+      };
+    } catch (err: any) {
+      lastError = err?.message || lastError;
+    }
+  }
+
+  return {
+    success: false,
+    categories: [],
+    error: lastError,
+  };
+}
+
+export async function applyCachedSiteCategories(
+  sites: IWordPressSite[],
+): Promise<IWordPressSite[]> {
+  if (!Array.isArray(sites) || sites.length === 0) return sites;
+  const cache = await readEncryptedJsonStore<Record<string, string[]>>(
+    'wp-site-categories.enc.json',
+    {},
+  );
+  if (!cache || Object.keys(cache).length === 0) return sites;
+
+  return sites.map((site) => {
+    if (Array.isArray(site.categories) && site.categories.length > 0) {
+      return site;
+    }
+    let normalizedKey = '';
+    try {
+      normalizedKey = normalizeWordPressSiteUrl(site.siteUrl);
+    } catch {
+      normalizedKey = site.siteUrl;
+    }
+    const cached = cache[site._id] || cache[normalizedKey];
+    if (Array.isArray(cached) && cached.length > 0) {
+      return { ...site, categories: cached };
+    }
+    return site;
+  });
 }
 
 async function uploadFeaturedMedia(
@@ -639,6 +748,8 @@ export async function fallbackCreateSites(req: NextRequest, user: SessionUser, b
   const skipped: Array<{ siteUrl: string; reason: string }> = [];
   const now = new Date().toISOString();
 
+  const newSiteRecords: Array<{ site: StoredWordPressSite; appPassword: string }> = [];
+
   for (const item of candidateSites) {
     let normalizedUrl: string;
     try {
@@ -653,16 +764,18 @@ export async function fallbackCreateSites(req: NextRequest, user: SessionUser, b
       continue;
     }
 
+    const trimmedPassword = item.appPassword.trim();
     const newSite: StoredWordPressSite = {
       _id: crypto.randomUUID(),
       name: item.name.trim(),
       siteUrl: normalizedUrl,
       username: item.username.trim(),
-      encryptedAppPassword: encryptText(item.appPassword.trim()),
+      encryptedAppPassword: encryptText(trimmedPassword),
       passwordHint: maskSecretHint(item.appPassword),
       defaultStatus: item.defaultStatus || 'publish',
       linkedNewspaperId: item.linkedNewspaperId || null,
       active: item.active ?? true,
+      categories: [],
       lastCheckedAt: null,
       lastStatus: 'untested',
       lastError: null,
@@ -672,14 +785,77 @@ export async function fallbackCreateSites(req: NextRequest, user: SessionUser, b
     };
 
     existingSites.unshift(newSite);
-    created.push(serializeStoredSite(newSite, newspaperMap, true));
+    newSiteRecords.push({ site: newSite, appPassword: trimmedPassword });
   }
 
-  if (created.length === 0 && skipped.length > 0) {
+  if (newSiteRecords.length === 0 && skipped.length > 0) {
     return Response.json(
       { success: false, message: skipped[0].reason, data: { created, skipped } },
       { status: 400 },
     );
+  }
+
+  if (newSiteRecords.length > 0) {
+    await runWithConcurrency(newSiteRecords, 5, async ({ site, appPassword }) => {
+      const compactPassword = appPassword.replace(/\s+/g, '');
+      const candidateHeaders = [
+        buildWordPressBasicAuthHeader(site.username, appPassword),
+        ...(compactPassword && compactPassword !== appPassword
+          ? [buildWordPressBasicAuthHeader(site.username, compactPassword)]
+          : []),
+      ];
+
+      for (const authHeader of candidateHeaders) {
+        try {
+          const userRes = await fetchWpJsonWithMeta<{ id?: number; name?: string }>(
+            `${site.siteUrl}/wp-json/wp/v2/users/me`,
+            authHeader,
+          );
+          const resolvedUrl = extractWordPressBaseFromEndpointUrl(userRes.finalUrl);
+          if (
+            resolvedUrl &&
+            resolvedUrl !== site.siteUrl &&
+            !existingSites.some((s) => s.siteUrl === resolvedUrl && s._id !== site._id)
+          ) {
+            site.siteUrl = resolvedUrl;
+          }
+
+          try {
+            const page1 = await fetchWpJson<WordPressCategoryLike[]>(
+              `${site.siteUrl}/wp-json/wp/v2/categories?per_page=100&page=1`,
+              authHeader,
+            );
+            const rawCats: WordPressCategoryLike[] = Array.isArray(page1) ? [...page1] : [];
+            if (rawCats.length === 100) {
+              const page2 = await fetchWpJson<WordPressCategoryLike[]>(
+                `${site.siteUrl}/wp-json/wp/v2/categories?per_page=100&page=2`,
+                authHeader,
+              ).catch(() => []);
+              if (Array.isArray(page2) && page2.length > 0) rawCats.push(...page2);
+            }
+            site.categories = extractWordPressCategoryNames(rawCats);
+          } catch {
+            site.categories = [];
+          }
+
+          site.lastStatus = 'connected';
+          site.lastError = null;
+          site.lastCheckedAt = new Date().toISOString();
+          site.updatedAt = site.lastCheckedAt;
+          break;
+        } catch (err: any) {
+          site.lastStatus = 'error';
+          site.lastError = err?.message || 'Connection test failed';
+          site.lastCheckedAt = new Date().toISOString();
+          site.updatedAt = site.lastCheckedAt;
+          if (!/401|not currently logged in/i.test(site.lastError || '')) {
+            break;
+          }
+        }
+      }
+
+      created.push(serializeStoredSite(site, newspaperMap, true));
+    });
   }
 
   await writeEncryptedJsonStore('wp-sites.enc.json', existingSites);
@@ -810,7 +986,7 @@ export async function fallbackTestSiteConnection(user: SessionUser, id: string) 
 
   let connected = false;
   let wpUser: { id?: number; name?: string } | undefined;
-  let categoryCount = 0;
+  let categories: string[] = Array.isArray(site.categories) ? site.categories : [];
   let errorMsg = '';
 
   for (const authHeader of candidateHeaders) {
@@ -828,11 +1004,20 @@ export async function fallbackTestSiteConnection(user: SessionUser, id: string) 
       }
 
       try {
-        const cats = await fetchWpJson<WordPressCategoryLike[]>(
-          `${site.siteUrl}/wp-json/wp/v2/categories?per_page=100`,
+        const page1 = await fetchWpJson<WordPressCategoryLike[]>(
+          `${site.siteUrl}/wp-json/wp/v2/categories?per_page=100&page=1`,
           authHeader,
         );
-        if (Array.isArray(cats)) categoryCount = cats.length;
+        const rawCats: WordPressCategoryLike[] = Array.isArray(page1) ? [...page1] : [];
+        if (rawCats.length === 100) {
+          const page2 = await fetchWpJson<WordPressCategoryLike[]>(
+            `${site.siteUrl}/wp-json/wp/v2/categories?per_page=100&page=2`,
+            authHeader,
+          ).catch(() => []);
+          if (Array.isArray(page2) && page2.length > 0) rawCats.push(...page2);
+        }
+        categories = extractWordPressCategoryNames(rawCats);
+        site.categories = categories;
       } catch {
         // Categories informational only
       }
@@ -853,18 +1038,203 @@ export async function fallbackTestSiteConnection(user: SessionUser, id: string) 
   sites[index] = site;
   await writeEncryptedJsonStore('wp-sites.enc.json', sites);
 
+  if (connected && categories.length > 0) {
+    const cache = await readEncryptedJsonStore<Record<string, string[]>>(
+      'wp-site-categories.enc.json',
+      {},
+    );
+    cache[site._id] = categories;
+    try {
+      cache[normalizeWordPressSiteUrl(site.siteUrl)] = categories;
+    } catch {
+      // ignore invalid
+    }
+    await writeEncryptedJsonStore('wp-site-categories.enc.json', cache);
+  }
+
   return Response.json({
     success: connected,
     message: connected
-      ? `Connected as ${wpUser?.name || site.username} (${categoryCount} categories found)`
+      ? `Connected as ${wpUser?.name || site.username} (${categories.length} categories found)`
       : errorMsg,
     data: {
       connected,
       wpUser,
-      categoryCount,
+      categoryCount: categories.length,
+      categories: site.categories || [],
       siteUrl: site.siteUrl,
       lastStatus: site.lastStatus,
       lastCheckedAt: site.lastCheckedAt,
+    },
+  });
+}
+
+async function fetchUpstreamSitesList(
+  req: NextRequest,
+): Promise<IWordPressSite[] | null> {
+  const authHeaders = extractAuthHeaders(req);
+  if (Object.keys(authHeaders).length === 0) return null;
+  try {
+    const res = await fetch(`${getBackendOrigin()}/api/wordpress/sites`, {
+      method: 'GET',
+      headers: authHeaders,
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return null;
+    const payload = await res.json().catch(() => null);
+    return payload?.success && Array.isArray(payload.data)
+      ? (payload.data as IWordPressSite[])
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fallbackSyncSiteCategories(
+  req: NextRequest,
+  user: SessionUser,
+) {
+  const upstreamSites = await fetchUpstreamSitesList(req);
+  const localStoredSites = await readEncryptedJsonStore<StoredWordPressSite[]>(
+    'wp-sites.enc.json',
+    [],
+  );
+
+  const includeAdminFields =
+    user.role === UserRole.SUPER_ADMIN || user.role === UserRole.MANAGER;
+
+  if (upstreamSites && upstreamSites.length > 0) {
+    const cache = await readEncryptedJsonStore<Record<string, string[]>>(
+      'wp-site-categories.enc.json',
+      {},
+    );
+    let syncedSiteCount = 0;
+    let failedSiteCount = 0;
+
+    const updatedSites = await runWithConcurrency(upstreamSites, 5, async (site) => {
+      try {
+        const fetched = await fetchWpSiteCategories({ siteUrl: site.siteUrl });
+        if (fetched.success) {
+          syncedSiteCount += 1;
+          cache[site._id] = fetched.categories;
+          try {
+            cache[normalizeWordPressSiteUrl(site.siteUrl)] = fetched.categories;
+          } catch {
+            // ignore
+          }
+          return {
+            ...site,
+            categories: fetched.categories,
+            lastCheckedAt: new Date().toISOString(),
+          };
+        }
+      } catch {
+        // invalid URL or unreachable
+      }
+      failedSiteCount += 1;
+      return site;
+    });
+
+    await writeEncryptedJsonStore('wp-site-categories.enc.json', cache);
+    const mergedCategories = mergeUniqueWordPressCategories(
+      [],
+      updatedSites.map((s) => s.categories),
+    );
+
+    return Response.json({
+      success: syncedSiteCount > 0,
+      message:
+        syncedSiteCount > 0
+          ? `Synced ${mergedCategories.length} unique categories from ${syncedSiteCount} WordPress site(s)${failedSiteCount > 0 ? ` (${failedSiteCount} unreachable)` : ''}.`
+          : 'Could not fetch categories from connected WordPress sites.',
+      data: {
+        sites: updatedSites,
+        categories: mergedCategories,
+        syncedSiteCount,
+        failedSiteCount,
+      },
+    });
+  }
+
+  if (localStoredSites.length === 0) {
+    return Response.json({
+      success: true,
+      message: 'No WordPress websites found to sync.',
+      data: {
+        sites: [],
+        categories: [],
+        syncedSiteCount: 0,
+        failedSiteCount: 0,
+      },
+    });
+  }
+
+  const newspapers = await fetchBackendNewspapers(extractAuthHeaders(req));
+  const newspaperMap = new Map(newspapers.map((n) => [String(n._id), n.name]));
+  const cache = await readEncryptedJsonStore<Record<string, string[]>>(
+    'wp-site-categories.enc.json',
+    {},
+  );
+  let syncedSiteCount = 0;
+  let failedSiteCount = 0;
+
+  await runWithConcurrency(localStoredSites, 5, async (site) => {
+    let appPassword: string | undefined;
+    try {
+      appPassword = decryptText(site.encryptedAppPassword);
+    } catch {
+      appPassword = undefined;
+    }
+
+    try {
+      const fetched = await fetchWpSiteCategories({
+        siteUrl: site.siteUrl,
+        username: site.username,
+        appPassword,
+      });
+      if (fetched.success) {
+        syncedSiteCount += 1;
+        site.categories = fetched.categories;
+        site.lastCheckedAt = new Date().toISOString();
+        site.updatedAt = site.lastCheckedAt;
+        cache[site._id] = fetched.categories;
+        try {
+          cache[normalizeWordPressSiteUrl(site.siteUrl)] = fetched.categories;
+        } catch {
+          // ignore
+        }
+        return;
+      }
+    } catch {
+      // unreachable
+    }
+    failedSiteCount += 1;
+  });
+
+  await Promise.all([
+    writeEncryptedJsonStore('wp-sites.enc.json', localStoredSites),
+    writeEncryptedJsonStore('wp-site-categories.enc.json', cache),
+  ]);
+
+  const serializedSites = localStoredSites.map((s) =>
+    serializeStoredSite(s, newspaperMap, includeAdminFields),
+  );
+  const mergedCategories = mergeUniqueWordPressCategories(
+    [],
+    serializedSites.map((s) => s.categories),
+  );
+
+  return Response.json({
+    success: syncedSiteCount > 0,
+    message:
+      syncedSiteCount > 0
+        ? `Synced ${mergedCategories.length} unique categories from ${syncedSiteCount} WordPress site(s)${failedSiteCount > 0 ? ` (${failedSiteCount} unreachable)` : ''}.`
+        : 'Could not fetch categories from connected WordPress sites.',
+    data: {
+      sites: serializedSites,
+      categories: mergedCategories,
+      syncedSiteCount,
+      failedSiteCount,
     },
   });
 }

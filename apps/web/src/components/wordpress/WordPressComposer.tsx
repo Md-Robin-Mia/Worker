@@ -1,24 +1,30 @@
 'use client';
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   MAX_FEATURED_IMAGE_BYTES,
-  NEWS_SUBMISSION_CATEGORIES,
+  mergeUniqueWordPressCategories,
+  sanitizeWordPressArticleHtml,
   type IWordPressBroadcast,
   type IWordPressSite,
 } from '@newswork/shared';
 import { Link } from '@/i18n/routing';
 import { apiRequest } from '@/lib/api';
+import { RichArticleEditor } from './RichArticleEditor';
 import {
   CheckCircle2,
   ExternalLink,
+  Eye,
   Image as ImageIcon,
   Loader2,
+  RefreshCw,
+  RotateCcw,
   Search,
   Send,
   Settings2,
   Trash2,
   Upload,
+  X,
   XCircle,
 } from 'lucide-react';
 
@@ -35,6 +41,8 @@ interface WordPressComposerProps {
   sites: IWordPressSite[];
   workers: WorkerOption[];
   isAdminOrManager: boolean;
+  isSyncingCategories: boolean;
+  onSyncAllCategories: () => Promise<void>;
   onManageSites: () => void;
   onBroadcastSuccess: (broadcast: IWordPressBroadcast) => void;
   onFeedback: (feedback: { type: 'success' | 'error'; message: string } | null) => void;
@@ -138,6 +146,8 @@ export function WordPressComposer({
   sites,
   workers,
   isAdminOrManager,
+  isSyncingCategories,
+  onSyncAllCategories,
   onManageSites,
   onBroadcastSuccess,
   onFeedback,
@@ -157,8 +167,9 @@ export function WordPressComposer({
   }, [activeSites, hasCustomizedSelection, selectedIds]);
 
   const [siteSearch, setSiteSearch] = useState('');
+  const [siteStatusFilter, setSiteStatusFilter] = useState<'all' | 'connected' | 'attention'>('all');
   const [title, setTitle] = useState('');
-  const [category, setCategory] = useState<string>('National');
+  const [category, setCategory] = useState<string>('');
   const [postStatus, setPostStatus] = useState<'publish' | 'draft'>('publish');
   const [tagsText, setTagsText] = useState('');
   const [featuredImageUrl, setFeaturedImageUrl] = useState('');
@@ -174,20 +185,122 @@ export function WordPressComposer({
   const [autoSubmit, setAutoSubmit] = useState(true);
   const [creditWorkerId, setCreditWorkerId] = useState('');
   const [isPublishing, setIsPublishing] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [latestBroadcast, setLatestBroadcast] = useState<IWordPressBroadcast | null>(null);
+  const draftLoadedRef = useRef(false);
+
+  // Restore saved local draft on initial mount
+  useEffect(() => {
+    if (draftLoadedRef.current || typeof window === 'undefined') return;
+    draftLoadedRef.current = true;
+    try {
+      const saved = window.localStorage.getItem('newswork_wp_composer_draft');
+      if (!saved) return;
+      const parsed = JSON.parse(saved) as {
+        title?: string;
+        content?: string;
+        tagsText?: string;
+        featuredImageUrl?: string;
+      };
+      if (parsed.title) setTitle(parsed.title);
+      if (parsed.content) setContent(parsed.content);
+      if (parsed.tagsText) setTagsText(parsed.tagsText);
+      if (parsed.featuredImageUrl) setFeaturedImageUrl(parsed.featuredImageUrl);
+    } catch {
+      // Ignore malformed draft
+    }
+  }, []);
+
+  // Auto-save local draft while typing
+  useEffect(() => {
+    if (!draftLoadedRef.current || typeof window === 'undefined') return;
+    try {
+      if (!title.trim() && !content.replace(/<[^>]*>/g, '').trim() && !tagsText.trim()) {
+        window.localStorage.removeItem('newswork_wp_composer_draft');
+        return;
+      }
+      window.localStorage.setItem(
+        'newswork_wp_composer_draft',
+        JSON.stringify({
+          title,
+          content,
+          tagsText,
+          featuredImageUrl,
+        }),
+      );
+    } catch {
+      // Ignore storage quota issues
+    }
+  }, [title, content, tagsText, featuredImageUrl]);
+
+  useEffect(() => {
+    if (!previewOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPreviewOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [previewOpen]);
 
   const filteredActiveSites = useMemo(() => {
     const q = siteSearch.trim().toLowerCase();
-    if (!q) return activeSites;
-    return activeSites.filter(
-      (s) => s.name.toLowerCase().includes(q) || s.siteUrl.toLowerCase().includes(q),
-    );
-  }, [activeSites, siteSearch]);
+    return activeSites.filter((s) => {
+      if (siteStatusFilter === 'connected' && s.lastStatus !== 'connected') return false;
+      if (siteStatusFilter === 'attention' && s.lastStatus === 'connected') return false;
+      if (!q) return true;
+      return s.name.toLowerCase().includes(q) || s.siteUrl.toLowerCase().includes(q);
+    });
+  }, [activeSites, siteSearch, siteStatusFilter]);
 
-  const wordCount = useMemo(() => {
-    const stripped = content.replace(/<[^>]*>/g, ' ').trim();
-    return stripped ? stripped.split(/\s+/).length : 0;
+  const availableCategories = useMemo(
+    () =>
+      mergeUniqueWordPressCategories(
+        [],
+        sites.map((s) => s.categories),
+      ),
+    [sites],
+  );
+
+  useEffect(() => {
+    if (availableCategories.length === 0) {
+      if (category !== '') {
+        setCategory('');
+      }
+      return;
+    }
+    if (!availableCategories.includes(category)) {
+      setCategory(availableCategories[0]);
+    }
+  }, [availableCategories, category]);
+
+  const { wordCount, charCount } = useMemo(() => {
+    const stripped = content.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+    return {
+      wordCount: stripped ? stripped.split(/\s+/).length : 0,
+      charCount: stripped.length,
+    };
   }, [content]);
+
+  const parsedTags = useMemo(
+    () =>
+      tagsText
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean),
+    [tagsText],
+  );
+
+  const handleResetComposer = () => {
+    setTitle('');
+    setContent('');
+    setTagsText('');
+    setFeaturedImageUrl('');
+    handleClearUploadedImage();
+    onFeedback(null);
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem('newswork_wp_composer_draft');
+    }
+  };
 
   const toggleSite = (siteId: string) => {
     const current = new Set(effectiveSelectedIds);
@@ -256,20 +369,31 @@ export function WordPressComposer({
       return;
     }
 
+    if (!category.trim()) {
+      onFeedback({
+        type: 'error',
+        message: 'Sync categories from your WordPress websites first, then pick a category.',
+      });
+      return;
+    }
+
+    if (charCount < 10) {
+      onFeedback({
+        type: 'error',
+        message: 'Article body must contain at least 10 characters.',
+      });
+      return;
+    }
+
     setIsPublishing(true);
     try {
-      const tags = tagsText
-        .split(',')
-        .map((t) => t.trim())
-        .filter(Boolean);
-
       const res = await apiRequest<IWordPressBroadcast>('/wordpress/publish', {
         method: 'POST',
         body: JSON.stringify({
           title,
           content,
           category,
-          tags,
+          tags: parsedTags,
           featuredImageUrl: featuredImageData ? '' : featuredImageUrl.trim(),
           featuredImageData: featuredImageData || '',
           featuredImageName: featuredImageName || '',
@@ -285,6 +409,9 @@ export function WordPressComposer({
       }
 
       if (res.success && res.data) {
+        if (typeof window !== 'undefined') {
+          window.localStorage.removeItem('newswork_wp_composer_draft');
+        }
         onBroadcastSuccess(res.data);
         onFeedback({
           type: 'success',
@@ -325,40 +452,65 @@ export function WordPressComposer({
                 Write once and broadcast to all checked WordPress websites simultaneously.
               </p>
             </div>
-            <div className="flex w-fit shrink-0 items-center gap-1 rounded-lg bg-slate-100 p-1">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => setPostStatus('publish')}
-                className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                  postStatus === 'publish'
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                onClick={() => setPreviewOpen(true)}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 whitespace-nowrap shrink-0"
               >
-                Publish Live
+                <Eye className="h-3.5 w-3.5 text-[#4E6BFF]" />
+                <span>Preview</span>
               </button>
               <button
                 type="button"
-                onClick={() => setPostStatus('draft')}
-                className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                  postStatus === 'draft'
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                onClick={handleResetComposer}
+                aria-label="Clear composer form"
+                title="Reset form"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 whitespace-nowrap shrink-0"
               >
-                Save as Draft
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Reset</span>
               </button>
+              <div className="flex w-fit shrink-0 items-center gap-1 rounded-lg bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => setPostStatus('publish')}
+                  className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    postStatus === 'publish'
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Publish Live
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPostStatus('draft')}
+                  className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    postStatus === 'draft'
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Save as Draft
+                </button>
+              </div>
             </div>
           </div>
 
           <div className="mt-5 space-y-4">
             <div>
-              <label
-                htmlFor="wp-post-title"
-                className="mb-1.5 block text-xs font-semibold text-slate-700"
-              >
-                News Headline / Post Title *
-              </label>
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <label
+                  htmlFor="wp-post-title"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  News Headline / Post Title *
+                </label>
+                <span className="text-[11px] font-medium text-slate-500 tabular-nums">
+                  {title.trim().length} / 300 chars
+                </span>
+              </div>
               <input
                 id="wp-post-title"
                 type="text"
@@ -368,29 +520,58 @@ export function WordPressComposer({
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Enter the news article headline..."
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition focus:border-[#4E6BFF] focus:ring-2 focus:ring-[#4E6BFF]/20"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 outline-none transition focus:border-[#4E6BFF] focus:ring-2 focus:ring-[#4E6BFF]/20"
               />
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label
-                  htmlFor="wp-post-category"
-                  className="mb-1.5 block text-xs font-semibold text-slate-700"
-                >
-                  Category *
-                </label>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="wp-post-category"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    Category *
+                  </label>
+                  <div className="flex items-center gap-2.5">
+                    <span className="text-[11px] font-medium text-slate-500 tabular-nums">
+                      {availableCategories.length} categories
+                    </span>
+                    {sites.length > 0 && (
+                      <button
+                        type="button"
+                        disabled={isSyncingCategories}
+                        onClick={() => void onSyncAllCategories()}
+                        className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-[#4E6BFF] hover:underline disabled:opacity-60 whitespace-nowrap shrink-0"
+                      >
+                        <RefreshCw
+                          className={`h-3 w-3 shrink-0 ${isSyncingCategories ? 'animate-spin' : ''}`}
+                        />
+                        <span>{isSyncingCategories ? 'Syncing...' : 'Sync from Sites'}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
                 <select
                   id="wp-post-category"
+                  required
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition focus:border-[#4E6BFF] focus:ring-2 focus:ring-[#4E6BFF]/20"
                 >
-                  {NEWS_SUBMISSION_CATEGORIES.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
+                  {availableCategories.length === 0 ? (
+                    <option value="">
+                      {isSyncingCategories
+                        ? 'Syncing categories from connected sites...'
+                        : 'No categories synced yet — click Sync from Sites'}
                     </option>
-                  ))}
+                  ) : (
+                    availableCategories.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
 
@@ -554,29 +735,14 @@ export function WordPressComposer({
               )}
             </div>
 
-            <div>
-              <div className="mb-1.5 flex items-center justify-between gap-2">
-                <label
-                  htmlFor="wp-post-content"
-                  className="block text-xs font-semibold text-slate-700"
-                >
-                  Article Content (Plain text or HTML) *
-                </label>
-                <span className="text-xs font-medium text-slate-500 tabular-nums">
-                  {wordCount} words
-                </span>
-              </div>
-              <textarea
-                id="wp-post-content"
-                required
-                minLength={10}
-                rows={10}
-                value={content}
-                onChange={(e) => setContent(e.target.value)}
-                placeholder="Write or paste the news article body here..."
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm leading-6 text-slate-900 outline-none transition focus:border-[#4E6BFF] focus:ring-2 focus:ring-[#4E6BFF]/20"
-              />
-            </div>
+            <RichArticleEditor
+              id="wp-post-content"
+              value={content}
+              onChange={setContent}
+              wordCount={wordCount}
+              charCount={charCount}
+              placeholder="Write your news report — use H2/H3 headlines, bold, colors, quotes, and lists..."
+            />
 
             <div className="flex flex-col gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
               <label
@@ -626,7 +792,7 @@ export function WordPressComposer({
             <div className="pt-1">
               <button
                 type="submit"
-                disabled={isPublishing || effectiveSelectedIds.length === 0}
+                disabled={isPublishing || effectiveSelectedIds.length === 0 || !category.trim()}
                 className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#4E6BFF] px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#3D59E8] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap"
               >
                 {isPublishing ? (
@@ -695,39 +861,76 @@ export function WordPressComposer({
           ) : (
             <div className="mt-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="relative flex-1 min-w-[160px]">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="search"
-                    aria-label="Filter target WordPress websites"
-                    value={siteSearch}
-                    onChange={(e) => setSiteSearch(e.target.value)}
-                    placeholder="Filter websites..."
-                    className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-800 outline-none focus:border-[#4E6BFF]"
-                  />
+                <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-0.5 text-[11px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setSiteStatusFilter('all')}
+                    className={`cursor-pointer rounded-md px-2.5 py-1 transition-colors whitespace-nowrap ${
+                      siteStatusFilter === 'all'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    All ({activeSites.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSiteStatusFilter('connected')}
+                    className={`cursor-pointer rounded-md px-2.5 py-1 transition-colors whitespace-nowrap ${
+                      siteStatusFilter === 'connected'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Connected ({activeSites.filter((s) => s.lastStatus === 'connected').length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSiteStatusFilter('attention')}
+                    className={`cursor-pointer rounded-md px-2.5 py-1 transition-colors whitespace-nowrap ${
+                      siteStatusFilter === 'attention'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Needs Check ({activeSites.filter((s) => s.lastStatus !== 'connected').length})
+                  </button>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={selectAllActive}
-                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+                    className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
                   >
                     Select All
                   </button>
                   <button
                     type="button"
                     onClick={clearSelection}
-                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 whitespace-nowrap shrink-0"
+                    className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 whitespace-nowrap shrink-0"
                   >
                     Clear
                   </button>
                 </div>
               </div>
 
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="search"
+                  aria-label="Filter target WordPress websites"
+                  value={siteSearch}
+                  onChange={(e) => setSiteSearch(e.target.value)}
+                  placeholder="Filter websites by name or domain..."
+                  className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-800 outline-none focus:border-[#4E6BFF]"
+                />
+              </div>
+
               <div className="max-h-[470px] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
                 {filteredActiveSites.map((site) => {
                   const checked = effectiveSelectedIds.includes(site._id);
                   const checkboxId = `target-wp-site-${site._id}`;
+                  const catCount = Array.isArray(site.categories) ? site.categories.length : 0;
                   return (
                     <label
                       key={site._id}
@@ -748,7 +951,7 @@ export function WordPressComposer({
                           <p className="truncate text-xs font-bold text-slate-900">
                             {site.name}
                           </p>
-                          <p className="truncate text-[11px] text-slate-500">
+                          <p className="truncate text-[11px] text-slate-500 tabular-nums">
                             {formatHost(site.siteUrl)}
                             <span aria-hidden="true"> · </span>
                             <span
@@ -762,6 +965,12 @@ export function WordPressComposer({
                             >
                               {formatHealthText(site.lastStatus)}
                             </span>
+                            {catCount > 0 && (
+                              <>
+                                <span aria-hidden="true"> · </span>
+                                <span>{catCount} categories</span>
+                              </>
+                            )}
                           </p>
                         </div>
                       </div>
@@ -773,7 +982,7 @@ export function WordPressComposer({
                 })}
                 {filteredActiveSites.length === 0 && (
                   <p className="px-4 py-6 text-center text-xs text-slate-500">
-                    No websites match &ldquo;{siteSearch}&rdquo;.
+                    No websites match your filter.
                   </p>
                 )}
               </div>
@@ -871,6 +1080,85 @@ export function WordPressComposer({
             </table>
           </div>
         </section>
+      )}
+      {/* Article Preview Modal */}
+      {previewOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="wp-preview-modal-title"
+          onClick={() => setPreviewOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+              <div>
+                <h3 id="wp-preview-modal-title" className="text-base font-bold text-slate-900">
+                  Article Broadcast Preview
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+                  {category || 'No category'}
+                  <span aria-hidden="true"> · </span>
+                  {effectiveSelectedIds.length} target sites
+                  <span aria-hidden="true"> · </span>
+                  {wordCount} words
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close article preview"
+                onClick={() => setPreviewOpen(false)}
+                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto px-6 py-5 space-y-4">
+              <div className="space-y-1.5">
+                <p className="text-xs font-medium text-slate-500">
+                  {category || 'Uncategorized'}
+                  {parsedTags.length > 0 && (
+                    <>
+                      <span aria-hidden="true"> · </span>
+                      <span>Tags: {parsedTags.join(', ')}</span>
+                    </>
+                  )}
+                </p>
+                <h2 className="text-2xl font-extrabold leading-tight text-slate-950 [text-wrap:balance]">
+                  {title.trim() || 'Untitled News Article'}
+                </h2>
+              </div>
+
+              {(featuredImageData || featuredImageUrl.trim()) && (
+                <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                  <img
+                    src={featuredImageData || featuredImageUrl.trim()}
+                    alt={title.trim() || 'Featured image preview'}
+                    referrerPolicy="no-referrer"
+                    className="max-h-80 w-full object-cover"
+                  />
+                </div>
+              )}
+
+              {charCount > 0 ? (
+                <div
+                  className="text-sm leading-7 text-slate-800 [&_h2]:mt-4 [&_h2]:mb-2 [&_h2]:text-xl [&_h2]:font-extrabold [&_h2]:text-slate-950 [&_h3]:mt-3 [&_h3]:mb-1.5 [&_h3]:text-lg [&_h3]:font-bold [&_h4]:mt-2.5 [&_h4]:mb-1 [&_h4]:text-base [&_h4]:font-bold [&_p]:my-2 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_blockquote]:my-3 [&_blockquote]:border-l-2 [&_blockquote]:border-slate-300 [&_blockquote]:pl-3.5 [&_blockquote]:italic [&_blockquote]:text-slate-600 [&_a]:text-[#4E6BFF] [&_a]:underline [&_hr]:my-4 [&_hr]:border-slate-200"
+                  dangerouslySetInnerHTML={{
+                    __html: sanitizeWordPressArticleHtml(content),
+                  }}
+                />
+              ) : (
+                <p className="py-6 text-center text-xs text-slate-400">
+                  Start writing article content to preview formatted output.
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
