@@ -17,8 +17,10 @@ import {
   CheckCircle2,
   Globe,
   History,
+  Link2,
   Send,
   Share2,
+  Tags,
 } from 'lucide-react';
 
 type ActiveTab = 'compose' | 'sites' | 'history';
@@ -235,36 +237,107 @@ export default function WordPressPublisherPage() {
       {!loading && (
         <section
           aria-label="Publishing overview"
-          className="grid grid-cols-2 gap-3 lg:grid-cols-4"
+          className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4"
         >
-          <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3.5">
-            <p className="text-xs font-medium text-slate-500">Connected Portals</p>
-            <p className="mt-1 text-lg font-extrabold text-slate-900 tabular-nums">
+          <div className="group relative flex flex-col justify-between overflow-hidden rounded-[22px] border border-white/35 bg-gradient-to-br from-[#172554]/95 via-[#24418C]/95 to-[#4E6BFF]/95 p-4 text-white shadow-[0_14px_34px_-12px_rgba(36,65,140,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)] backdrop-blur-xl transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_18px_38px_-12px_rgba(36,65,140,0.7),inset_0_1px_1px_rgba(255,255,255,0.6)] sm:p-5">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 via-white/[0.06] to-transparent"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full bg-white/20 blur-2xl transition-colors group-hover:bg-white/25"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -bottom-7 -left-5 h-16 w-16 rounded-full bg-black/15 blur-xl"
+            />
+            <div className="relative flex items-center justify-between gap-2">
+              <p className="text-xs font-bold text-white/95">Connected Portals</p>
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/35 bg-white/20 text-white shadow-inner backdrop-blur-md transition-transform duration-200 group-hover:scale-105">
+                <Globe className="h-4 w-4" />
+              </span>
+            </div>
+            <p className="relative mt-3 text-3xl font-black leading-none tracking-tight text-white tabular-nums">
               {overviewStats.activeCount}{' '}
-              <span className="text-xs font-semibold text-slate-500">
+              <span className="text-xs font-semibold text-white/85">
                 / {sites.length} total
               </span>
             </p>
           </div>
-          <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3.5">
-            <p className="text-xs font-medium text-slate-500">Healthy Connections</p>
-            <p className="mt-1 text-lg font-extrabold text-emerald-700 tabular-nums">
+
+          <div className="group relative flex flex-col justify-between overflow-hidden rounded-[22px] border border-white/35 bg-gradient-to-br from-[#10B981]/95 via-[#059669]/95 to-[#047857]/95 p-4 text-white shadow-[0_14px_34px_-12px_rgba(16,185,129,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)] backdrop-blur-xl transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_18px_38px_-12px_rgba(16,185,129,0.7),inset_0_1px_1px_rgba(255,255,255,0.6)] sm:p-5">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 via-white/[0.06] to-transparent"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full bg-white/20 blur-2xl transition-colors group-hover:bg-white/25"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -bottom-7 -left-5 h-16 w-16 rounded-full bg-black/15 blur-xl"
+            />
+            <div className="relative flex items-center justify-between gap-2">
+              <p className="text-xs font-bold text-white/95">Healthy Connections</p>
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/35 bg-white/20 text-white shadow-inner backdrop-blur-md transition-transform duration-200 group-hover:scale-105">
+                <CheckCircle2 className="h-4 w-4" />
+              </span>
+            </div>
+            <p className="relative mt-3 text-3xl font-black leading-none tracking-tight text-white tabular-nums">
               {overviewStats.connectedCount}{' '}
-              <span className="text-xs font-semibold text-slate-500">verified</span>
+              <span className="text-xs font-semibold text-white/85">verified</span>
             </p>
           </div>
-          <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3.5">
-            <p className="text-xs font-medium text-slate-500">Synced Categories</p>
-            <p className="mt-1 text-lg font-extrabold text-[#4E6BFF] tabular-nums">
+
+          <div className="group relative flex flex-col justify-between overflow-hidden rounded-[22px] border border-white/35 bg-gradient-to-br from-[#8B5CF6]/95 via-[#7C3AED]/95 to-[#5B21B6]/95 p-4 text-white shadow-[0_14px_34px_-12px_rgba(124,58,237,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)] backdrop-blur-xl transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_18px_38px_-12px_rgba(124,58,237,0.7),inset_0_1px_1px_rgba(255,255,255,0.6)] sm:p-5">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 via-white/[0.06] to-transparent"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full bg-white/20 blur-2xl transition-colors group-hover:bg-white/25"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -bottom-7 -left-5 h-16 w-16 rounded-full bg-black/15 blur-xl"
+            />
+            <div className="relative flex items-center justify-between gap-2">
+              <p className="text-xs font-bold text-white/95">Synced Categories</p>
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/35 bg-white/20 text-white shadow-inner backdrop-blur-md transition-transform duration-200 group-hover:scale-105">
+                <Tags className="h-4 w-4" />
+              </span>
+            </div>
+            <p className="relative mt-3 text-3xl font-black leading-none tracking-tight text-white tabular-nums">
               {overviewStats.uniqueCategoryCount}{' '}
-              <span className="text-xs font-semibold text-slate-500">unique</span>
+              <span className="text-xs font-semibold text-white/85">unique</span>
             </p>
           </div>
-          <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3.5">
-            <p className="text-xs font-medium text-slate-500">Auto-Submitted Links</p>
-            <p className="mt-1 text-lg font-extrabold text-slate-900 tabular-nums">
+
+          <div className="group relative flex flex-col justify-between overflow-hidden rounded-[22px] border border-white/35 bg-gradient-to-br from-[#F43F5E]/95 via-[#E11D48]/95 to-[#BE123C]/95 p-4 text-white shadow-[0_14px_34px_-12px_rgba(244,63,94,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)] backdrop-blur-xl transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_18px_38px_-12px_rgba(244,63,94,0.7),inset_0_1px_1px_rgba(255,255,255,0.6)] sm:p-5">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 via-white/[0.06] to-transparent"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full bg-white/20 blur-2xl transition-colors group-hover:bg-white/25"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -bottom-7 -left-5 h-16 w-16 rounded-full bg-black/15 blur-xl"
+            />
+            <div className="relative flex items-center justify-between gap-2">
+              <p className="text-xs font-bold text-white/95">Auto-Submitted Links</p>
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/35 bg-white/20 text-white shadow-inner backdrop-blur-md transition-transform duration-200 group-hover:scale-105">
+                <Link2 className="h-4 w-4" />
+              </span>
+            </div>
+            <p className="relative mt-3 text-3xl font-black leading-none tracking-tight text-white tabular-nums">
               {overviewStats.totalSubmittedLinks}{' '}
-              <span className="text-xs font-semibold text-slate-500">
+              <span className="text-xs font-semibold text-white/85">
                 across {history.length} posts
               </span>
             </p>
