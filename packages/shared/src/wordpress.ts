@@ -89,6 +89,107 @@ export function assertSafeExternalImageUrl(rawUrl: string): string {
   return parsed.href;
 }
 
+export const MAX_FEATURED_IMAGE_BYTES = 3 * 1024 * 1024; // 3 MB binary (~4 MB base64)
+
+const ALLOWED_IMAGE_MIME_EXTENSIONS: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+};
+
+export interface ParsedFeaturedImageData {
+  mimeType: string;
+  ext: string;
+  bytes: Uint8Array;
+}
+
+export function parseFeaturedImageDataUrl(rawDataUrl: string): ParsedFeaturedImageData {
+  const trimmed = rawDataUrl.trim();
+  const match = /^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/i.exec(trimmed);
+  if (!match) {
+    throw new Error('Uploaded image must be a valid JPEG, PNG, WebP, or GIF image');
+  }
+
+  const rawMime = match[1].toLowerCase();
+  const ext = ALLOWED_IMAGE_MIME_EXTENSIONS[rawMime];
+  if (!ext) {
+    throw new Error('Unsupported image format. Please upload JPEG, PNG, WebP, or GIF');
+  }
+  const mimeType = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+
+  const base64Clean = match[2].replace(/\s+/g, '');
+  if (!base64Clean || base64Clean.length % 4 === 1) {
+    throw new Error('Uploaded image data is corrupted');
+  }
+
+  const padding = base64Clean.endsWith('==') ? 2 : base64Clean.endsWith('=') ? 1 : 0;
+  const estimatedBytes = Math.floor((base64Clean.length * 3) / 4) - padding;
+  if (estimatedBytes <= 0) {
+    throw new Error('Uploaded image file is empty');
+  }
+  if (estimatedBytes > MAX_FEATURED_IMAGE_BYTES) {
+    throw new Error('Uploaded image must be 3 MB or smaller');
+  }
+
+  let binary: string;
+  try {
+    binary = atob(base64Clean);
+  } catch {
+    throw new Error('Uploaded image data could not be decoded');
+  }
+
+  if (binary.length === 0 || binary.length > MAX_FEATURED_IMAGE_BYTES) {
+    throw new Error('Uploaded image must be 3 MB or smaller');
+  }
+
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+
+  return { mimeType, ext, bytes };
+}
+
+export function resolveSafeWordPressRedirectUrl(
+  currentUrl: string,
+  locationHeader: string,
+): string | null {
+  try {
+    const current = new URL(currentUrl);
+    const target = new URL(locationHeader, current);
+    if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+      return null;
+    }
+    if (isBlockedInternalHostname(target.hostname)) {
+      return null;
+    }
+    const currentBareHost = current.hostname.toLowerCase().replace(/^www\./, '');
+    const targetBareHost = target.hostname.toLowerCase().replace(/^www\./, '');
+    if (currentBareHost !== targetBareHost) {
+      return null;
+    }
+    return target.href;
+  } catch {
+    return null;
+  }
+}
+
+export function extractWordPressBaseFromEndpointUrl(endpointUrl: string): string | null {
+  try {
+    const parsed = new URL(endpointUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (isBlockedInternalHostname(parsed.hostname)) return null;
+    const cleanPath = parsed.pathname
+      .replace(/\/wp-json(?:\/.*)?$/i, '')
+      .replace(/\/+$/, '');
+    return `${parsed.origin}${cleanPath}`;
+  } catch {
+    return null;
+  }
+}
+
 export function buildWordPressBasicAuthHeader(username: string, appPassword: string): string {
   const cleanUser = username.trim();
   const cleanPass = appPassword.trim();
@@ -317,6 +418,22 @@ export const WordPressBroadcastSchema = z.object({
   category: z.string().min(2, 'Category is required'),
   tags: z.array(z.string().trim().min(1)).max(25).optional(),
   featuredImageUrl: z.string().url('Invalid featured image URL').optional().or(z.literal('')),
+  featuredImageData: z
+    .string()
+    .optional()
+    .or(z.literal(''))
+    .superRefine((val, ctx) => {
+      if (!val || !val.trim()) return;
+      try {
+        parseFeaturedImageDataUrl(val);
+      } catch (err: any) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: err?.message || 'Invalid uploaded featured image',
+        });
+      }
+    }),
+  featuredImageName: z.string().max(160).optional().or(z.literal('')),
   status: z.enum(['publish', 'draft']).default('publish'),
   siteIds: z.array(z.string().min(1)).min(1, 'Select at least one WordPress site'),
   autoSubmit: z.boolean().default(true),

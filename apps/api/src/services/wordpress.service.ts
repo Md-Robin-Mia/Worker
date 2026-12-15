@@ -8,10 +8,13 @@ import {
   UserRole,
   assertSafeExternalImageUrl,
   buildWordPressBasicAuthHeader,
+  extractWordPressBaseFromEndpointUrl,
   formatPostContentToWordPressHtml,
   matchNewspaperByUrl,
   normalizeUrl,
   normalizeWordPressSiteUrl,
+  parseFeaturedImageDataUrl,
+  resolveSafeWordPressRedirectUrl,
   resolveWordPressCategoryMatch,
   type WordPressCategoryLike,
 } from '@newswork/shared';
@@ -82,9 +85,16 @@ export async function runWithConcurrency<T, R>(
   return results;
 }
 
+const WP_REQUEST_USER_AGENT =
+  'Mozilla/5.0 (compatible; NewsWorkManager/1.0; +https://newswork.app)';
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
 function formatWpApiError(status: number, bodyText: string): string {
   try {
     const parsed = JSON.parse(bodyText);
+    if (parsed?.code === 'rest_not_logged_in' || /you are not currently logged in/i.test(String(parsed?.message || ''))) {
+      return 'WP 401: You are not currently logged in. WordPress did not accept or receive the login header — verify your WordPress Username + Application Password, ensure security plugins allow REST API Application Passwords, or add CGIPassAuth On / HTTP_AUTHORIZATION rule in .htaccess.';
+    }
     if (parsed?.message) {
       return `WP ${status}: ${String(parsed.message)}`;
     }
@@ -100,31 +110,96 @@ function formatWpApiError(status: number, bodyText: string): string {
   return `WordPress returned HTTP ${status}`;
 }
 
+async function fetchWordPressWithRedirects(
+  url: string,
+  authHeader: string,
+  init: RequestInit = {},
+): Promise<{ res: Response; finalUrl: string }> {
+  let currentUrl = url;
+
+  for (let hop = 0; hop < 5; hop += 1) {
+    const res = await fetch(currentUrl, {
+      ...init,
+      redirect: 'manual',
+      headers: {
+        Authorization: authHeader,
+        Accept: 'application/json',
+        'User-Agent': WP_REQUEST_USER_AGENT,
+        ...(init.headers || {}),
+      },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+
+    if (REDIRECT_STATUSES.has(res.status)) {
+      const location = res.headers.get('location');
+      if (!location) return { res, finalUrl: currentUrl };
+      const nextUrl = resolveSafeWordPressRedirectUrl(currentUrl, location);
+      if (!nextUrl) {
+        throw new Error('WordPress redirected to an external or disallowed URL');
+      }
+      currentUrl = nextUrl;
+      continue;
+    }
+
+    return { res, finalUrl: currentUrl };
+  }
+
+  throw new Error('Too many redirects from WordPress site');
+}
+
+function toRestRouteFallbackUrl(endpointUrl: string): string | null {
+  try {
+    const parsed = new URL(endpointUrl);
+    const marker = '/wp-json';
+    const idx = parsed.pathname.toLowerCase().indexOf(marker);
+    if (idx === -1) return null;
+    const basePath = parsed.pathname.slice(0, idx);
+    const routePath = parsed.pathname.slice(idx + marker.length) || '/';
+    const next = new URL(`${parsed.origin}${basePath || ''}/`);
+    next.searchParams.set('rest_route', routePath);
+    parsed.searchParams.forEach((val, key) => next.searchParams.set(key, val));
+    return next.href;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchWordPressJsonWithMeta<T>(
+  url: string,
+  authHeader: string,
+  init: RequestInit = {},
+): Promise<{ data: T; finalUrl: string }> {
+  let attempt = await fetchWordPressWithRedirects(url, authHeader, init);
+
+  if (attempt.res.status === 404) {
+    const restRouteUrl = toRestRouteFallbackUrl(attempt.finalUrl);
+    if (restRouteUrl) {
+      attempt = await fetchWordPressWithRedirects(restRouteUrl, authHeader, init);
+    }
+  }
+
+  const text = await attempt.res.text();
+  if (!attempt.res.ok) {
+    throw new Error(formatWpApiError(attempt.res.status, text));
+  }
+
+  try {
+    return {
+      data: JSON.parse(text) as T,
+      finalUrl: attempt.finalUrl,
+    };
+  } catch {
+    throw new Error('WordPress endpoint returned non-JSON response');
+  }
+}
+
 async function fetchWordPressJson<T>(
   url: string,
   authHeader: string,
   init: RequestInit = {},
 ): Promise<T> {
-  const res = await fetch(url, {
-    ...init,
-    headers: {
-      Authorization: authHeader,
-      Accept: 'application/json',
-      ...(init.headers || {}),
-    },
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-
-  const text = await res.text();
-  if (!res.ok) {
-    throw new Error(formatWpApiError(res.status, text));
-  }
-
-  try {
-    return JSON.parse(text) as T;
-  } catch {
-    throw new Error('WordPress endpoint returned non-JSON response');
-  }
+  const { data } = await fetchWordPressJsonWithMeta<T>(url, authHeader, init);
+  return data;
 }
 
 export async function testWordPressConnection(site: {
@@ -135,87 +210,146 @@ export async function testWordPressConnection(site: {
   connected: boolean;
   wpUser?: { id?: number; name?: string; slug?: string };
   categoryCount: number;
+  resolvedSiteUrl?: string;
   error?: string;
 }> {
   const safeBaseUrl = normalizeWordPressSiteUrl(site.siteUrl);
-  const authHeader = buildWordPressBasicAuthHeader(site.username, site.appPassword);
+  const compactPassword = site.appPassword.replace(/\s+/g, '');
+  const candidateAuthHeaders = [
+    buildWordPressBasicAuthHeader(site.username, site.appPassword),
+    ...(compactPassword && compactPassword !== site.appPassword.trim()
+      ? [buildWordPressBasicAuthHeader(site.username, compactPassword)]
+      : []),
+  ];
 
-  try {
-    const user = await fetchWordPressJson<{ id?: number; name?: string; slug?: string }>(
-      `${safeBaseUrl}/wp-json/wp/v2/users/me?context=edit`,
-      authHeader,
-      { method: 'GET' },
-    );
+  let lastError = 'Unable to reach WordPress REST API';
 
-    let categoryCount = 0;
+  for (const authHeader of candidateAuthHeaders) {
     try {
-      const categories = await fetchWordPressJson<WordPressCategoryLike[]>(
-        `${safeBaseUrl}/wp-json/wp/v2/categories?per_page=100`,
+      const userRes = await fetchWordPressJsonWithMeta<{ id?: number; name?: string; slug?: string }>(
+        `${safeBaseUrl}/wp-json/wp/v2/users/me`,
         authHeader,
         { method: 'GET' },
       );
-      if (Array.isArray(categories)) categoryCount = categories.length;
-    } catch {
-      // Categories count is informational
-    }
 
-    return {
-      connected: true,
-      wpUser: user,
-      categoryCount,
-    };
-  } catch (err: any) {
-    return {
-      connected: false,
-      categoryCount: 0,
-      error: err?.message || 'Unable to reach WordPress REST API',
-    };
+      const resolvedSiteUrl =
+        extractWordPressBaseFromEndpointUrl(userRes.finalUrl) || safeBaseUrl;
+
+      let categoryCount = 0;
+      try {
+        const categories = await fetchWordPressJson<WordPressCategoryLike[]>(
+          `${resolvedSiteUrl}/wp-json/wp/v2/categories?per_page=100`,
+          authHeader,
+          { method: 'GET' },
+        );
+        if (Array.isArray(categories)) categoryCount = categories.length;
+      } catch {
+        // Categories count is informational
+      }
+
+      return {
+        connected: true,
+        wpUser: userRes.data,
+        categoryCount,
+        resolvedSiteUrl,
+      };
+    } catch (err: any) {
+      lastError = err?.message || lastError;
+      if (!/401|not currently logged in/i.test(lastError)) {
+        break;
+      }
+    }
   }
+
+  return {
+    connected: false,
+    categoryCount: 0,
+    error: lastError,
+  };
 }
 
 async function uploadFeaturedMediaToWordPress(
   safeBaseUrl: string,
-  authHeader: string,
-  imageUrl: string,
-  title: string,
+  candidateAuthHeaders: string[],
+  mediaInput: {
+    imageUrl?: string;
+    imageData?: string;
+    imageName?: string;
+    title: string;
+  },
 ): Promise<number | null> {
-  const validatedImageUrl = assertSafeExternalImageUrl(imageUrl);
-  const imgRes = await fetch(validatedImageUrl, {
-    headers: { Accept: 'image/*' },
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-  if (!imgRes.ok) {
+  let contentType = 'image/jpeg';
+  let ext = 'jpg';
+  let payloadBytes: Uint8Array | null = null;
+
+  if (mediaInput.imageData?.trim()) {
+    const parsed = parseFeaturedImageDataUrl(mediaInput.imageData.trim());
+    contentType = parsed.mimeType;
+    ext = parsed.ext;
+    payloadBytes = parsed.bytes;
+  } else if (mediaInput.imageUrl?.trim()) {
+    const validatedImageUrl = assertSafeExternalImageUrl(mediaInput.imageUrl.trim());
+    const imgRes = await fetch(validatedImageUrl, {
+      headers: { Accept: 'image/*' },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (!imgRes.ok) {
+      return null;
+    }
+
+    const rawContentType = imgRes.headers.get('content-type') || 'image/jpeg';
+    if (!rawContentType.startsWith('image/')) {
+      return null;
+    }
+    contentType = rawContentType.split(';')[0].trim() || 'image/jpeg';
+    ext = contentType.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'jpg';
+
+    const buffer = await imgRes.arrayBuffer();
+    if (buffer.byteLength === 0 || buffer.byteLength > 10 * 1024 * 1024) {
+      return null;
+    }
+    payloadBytes = new Uint8Array(buffer);
+  }
+
+  if (!payloadBytes) {
     return null;
   }
 
-  const contentType = imgRes.headers.get('content-type') || 'image/jpeg';
-  if (!contentType.startsWith('image/')) {
-    return null;
-  }
-
-  const buffer = await imgRes.arrayBuffer();
-  if (buffer.byteLength === 0 || buffer.byteLength > 10 * 1024 * 1024) {
-    return null;
-  }
-
-  const ext = contentType.split('/')[1]?.split(';')[0]?.replace(/[^a-z0-9]/gi, '') || 'jpg';
+  const nameSource = (mediaInput.imageName || mediaInput.title || 'news-cover')
+    .replace(/\.[a-z0-9]{2,5}$/i, '');
   const safeFilename =
-    `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'news-cover'}.${ext}`;
+    `${nameSource.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'news-cover'}.${ext}`;
 
-  const uploadRes = await fetch(`${safeBaseUrl}/wp-json/wp/v2/media`, {
-    method: 'POST',
-    headers: {
-      Authorization: authHeader,
-      'Content-Type': contentType,
-      'Content-Disposition': `attachment; filename="${safeFilename}"`,
-    },
-    body: Buffer.from(buffer),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
+  for (const authHeader of candidateAuthHeaders) {
+    const mediaEndpoint = `${safeBaseUrl}/wp-json/wp/v2/media`;
+    const mediaInit: RequestInit = {
+      method: 'POST',
+      headers: {
+        'Content-Type': contentType,
+        'Content-Disposition': `attachment; filename="${safeFilename}"`,
+      },
+      body: payloadBytes as unknown as BodyInit,
+    };
 
-  if (!uploadRes.ok) return null;
-  const mediaJson = (await uploadRes.json().catch(() => null)) as { id?: number } | null;
-  return typeof mediaJson?.id === 'number' ? mediaJson.id : null;
+    let attempt = await fetchWordPressWithRedirects(mediaEndpoint, authHeader, mediaInit);
+    if (attempt.res.status === 404) {
+      const restRouteUrl = toRestRouteFallbackUrl(attempt.finalUrl);
+      if (restRouteUrl) {
+        attempt = await fetchWordPressWithRedirects(restRouteUrl, authHeader, mediaInit);
+      }
+    }
+
+    if (attempt.res.ok) {
+      const mediaJson = (await attempt.res.json().catch(() => null)) as { id?: number } | null;
+      return typeof mediaJson?.id === 'number' ? mediaJson.id : null;
+    }
+
+    if (attempt.res.status !== 401) {
+      return null;
+    }
+  }
+
+  return null;
 }
 
 async function resolveWordPressTagIds(
@@ -263,6 +397,8 @@ export async function publishToSingleWordPressSite(
     category: string;
     tags?: string[];
     featuredImageUrl?: string;
+    featuredImageData?: string;
+    featuredImageName?: string;
     status: 'publish' | 'draft';
   },
 ): Promise<{
@@ -275,38 +411,51 @@ export async function publishToSingleWordPressSite(
 }> {
   const safeBaseUrl = normalizeWordPressSiteUrl(site.siteUrl);
   const appPassword = decryptWordPressSecret(site.encryptedAppPassword);
-  const authHeader = buildWordPressBasicAuthHeader(site.username, appPassword);
+  const compactPassword = appPassword.replace(/\s+/g, '');
+  const candidateAuthHeaders = [
+    buildWordPressBasicAuthHeader(site.username, appPassword),
+    ...(compactPassword && compactPassword !== appPassword.trim()
+      ? [buildWordPressBasicAuthHeader(site.username, compactPassword)]
+      : []),
+  ];
+  let activeBaseUrl = safeBaseUrl;
+  let activeAuthHeader = candidateAuthHeaders[0];
   const htmlContent = formatPostContentToWordPressHtml(payload.content);
 
   let categoryId: number | null = null;
   try {
-    const categories = await fetchWordPressJson<WordPressCategoryLike[]>(
-      `${safeBaseUrl}/wp-json/wp/v2/categories?per_page=100`,
-      authHeader,
+    const catRes = await fetchWordPressJsonWithMeta<WordPressCategoryLike[]>(
+      `${activeBaseUrl}/wp-json/wp/v2/categories?per_page=100`,
+      activeAuthHeader,
       { method: 'GET' },
     );
-    categoryId = resolveWordPressCategoryMatch(payload.category, categories);
+    activeBaseUrl = extractWordPressBaseFromEndpointUrl(catRes.finalUrl) || activeBaseUrl;
+    categoryId = resolveWordPressCategoryMatch(payload.category, catRes.data);
   } catch {
     // Fall back to site's default WordPress category
   }
 
   let featuredMediaId: number | null = null;
-  if (payload.featuredImageUrl?.trim()) {
+  if (payload.featuredImageData?.trim() || payload.featuredImageUrl?.trim()) {
     try {
       featuredMediaId = await uploadFeaturedMediaToWordPress(
-        safeBaseUrl,
-        authHeader,
-        payload.featuredImageUrl.trim(),
-        payload.title,
+        activeBaseUrl,
+        candidateAuthHeaders,
+        {
+          imageUrl: payload.featuredImageUrl,
+          imageData: payload.featuredImageData,
+          imageName: payload.featuredImageName,
+          title: payload.title,
+        },
       );
     } catch {
-      // Do not fail publishing if remote image upload is blocked
+      // Do not fail publishing if image upload is rejected
     }
   }
 
   let tagIds: number[] = [];
   if (Array.isArray(payload.tags) && payload.tags.length > 0) {
-    tagIds = await resolveWordPressTagIds(safeBaseUrl, authHeader, payload.tags);
+    tagIds = await resolveWordPressTagIds(activeBaseUrl, activeAuthHeader, payload.tags);
   }
 
   const wpBody: Record<string, unknown> = {
@@ -318,18 +467,44 @@ export async function publishToSingleWordPressSite(
   if (featuredMediaId) wpBody.featured_media = featuredMediaId;
   if (tagIds.length > 0) wpBody.tags = tagIds;
 
-  const createdPost = await fetchWordPressJson<{
+  let createdPost: {
     id?: number;
     link?: string;
     guid?: { rendered?: string };
     status?: string;
     date_gmt?: string;
     date?: string;
-  }>(`${safeBaseUrl}/wp-json/wp/v2/posts`, authHeader, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(wpBody),
-  });
+  } | null = null;
+  let lastPublishErr: Error | null = null;
+
+  for (const authHeader of candidateAuthHeaders) {
+    activeAuthHeader = authHeader;
+    try {
+      createdPost = await fetchWordPressJson<{
+        id?: number;
+        link?: string;
+        guid?: { rendered?: string };
+        status?: string;
+        date_gmt?: string;
+        date?: string;
+      }>(`${activeBaseUrl}/wp-json/wp/v2/posts`, activeAuthHeader, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(wpBody),
+      });
+      lastPublishErr = null;
+      break;
+    } catch (err: any) {
+      lastPublishErr = err instanceof Error ? err : new Error(String(err || 'Publish failed'));
+      if (!/401|not currently logged in/i.test(lastPublishErr.message)) {
+        break;
+      }
+    }
+  }
+
+  if (lastPublishErr || !createdPost) {
+    throw lastPublishErr || new Error('Failed to publish post to WordPress');
+  }
 
   const publishedUrl = createdPost.link || createdPost.guid?.rendered || '';
   if (!publishedUrl) {
@@ -340,7 +515,7 @@ export async function publishToSingleWordPressSite(
     success: true,
     wpPostId: createdPost.id,
     publishedUrl,
-    wpStatus: createdPost.status || wpBody.status as string,
+    wpStatus: createdPost.status || (wpBody.status as string),
     publishedAt: createdPost.date_gmt ? `${createdPost.date_gmt}Z` : createdPost.date,
   };
 }
@@ -491,6 +666,8 @@ export async function publishWordPressBroadcast(params: {
   category: string;
   tags?: string[];
   featuredImageUrl?: string;
+  featuredImageData?: string;
+  featuredImageName?: string;
   status: 'publish' | 'draft';
   autoSubmit: boolean;
   creditUser: {
@@ -526,6 +703,8 @@ export async function publishWordPressBroadcast(params: {
         category: params.category,
         tags: params.tags,
         featuredImageUrl: params.featuredImageUrl,
+        featuredImageData: params.featuredImageData,
+        featuredImageName: params.featuredImageName,
         status: params.status,
       });
 

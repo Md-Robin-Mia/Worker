@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
+  MAX_FEATURED_IMAGE_BYTES,
   NEWS_SUBMISSION_CATEGORIES,
   type IWordPressBroadcast,
   type IWordPressSite,
@@ -16,6 +17,8 @@ import {
   Search,
   Send,
   Settings2,
+  Trash2,
+  Upload,
   XCircle,
 } from 'lucide-react';
 
@@ -51,6 +54,86 @@ function formatHealthText(status?: string): string {
   return 'Not tested';
 }
 
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+const SUPPORTED_IMAGE_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+]);
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('Could not read image file'));
+      }
+    };
+    reader.onerror = () => reject(new Error('Could not read image file'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function estimateBase64Bytes(dataUrl: string): number {
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx === -1) return 0;
+  const b64 = dataUrl.slice(commaIdx + 1).replace(/\s+/g, '');
+  const padding = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0;
+  return Math.max(0, Math.floor((b64.length * 3) / 4) - padding);
+}
+
+async function optimizeOversizedImage(file: File): Promise<{ dataUrl: string; byteLength: number }> {
+  const originalDataUrl = await readFileAsDataUrl(file);
+  const originalBytes = estimateBase64Bytes(originalDataUrl);
+  if (originalBytes > 0 && originalBytes <= MAX_FEATURED_IMAGE_BYTES) {
+    return { dataUrl: originalDataUrl, byteLength: originalBytes };
+  }
+
+  if (file.type === 'image/gif') {
+    throw new Error('GIF files must be 3 MB or smaller');
+  }
+
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new window.Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('Invalid image file'));
+    el.src = originalDataUrl;
+  });
+
+  const maxDim = 1600;
+  const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+  const targetWidth = Math.max(1, Math.round((img.width || 1200) * scale));
+  const targetHeight = Math.max(1, Math.round((img.height || 800) * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = targetWidth;
+  canvas.height = targetHeight;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Image must be 3 MB or smaller');
+  }
+  ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+
+  for (const quality of [0.86, 0.72, 0.58]) {
+    const compressedUrl = canvas.toDataURL('image/jpeg', quality);
+    const compressedBytes = estimateBase64Bytes(compressedUrl);
+    if (compressedBytes > 0 && compressedBytes <= MAX_FEATURED_IMAGE_BYTES) {
+      return { dataUrl: compressedUrl, byteLength: compressedBytes };
+    }
+  }
+
+  throw new Error('Image must be 3 MB or smaller');
+}
+
 export function WordPressComposer({
   sites,
   workers,
@@ -79,7 +162,14 @@ export function WordPressComposer({
   const [postStatus, setPostStatus] = useState<'publish' | 'draft'>('publish');
   const [tagsText, setTagsText] = useState('');
   const [featuredImageUrl, setFeaturedImageUrl] = useState('');
+  const [featuredImageData, setFeaturedImageData] = useState('');
+  const [featuredImageName, setFeaturedImageName] = useState('');
+  const [featuredImageBytes, setFeaturedImageBytes] = useState(0);
+  const [imageUploadError, setImageUploadError] = useState<string | null>(null);
+  const [isProcessingImage, setIsProcessingImage] = useState(false);
+  const [isDraggingImage, setIsDraggingImage] = useState(false);
   const [imagePreviewError, setImagePreviewError] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [content, setContent] = useState('');
   const [autoSubmit, setAutoSubmit] = useState(true);
   const [creditWorkerId, setCreditWorkerId] = useState('');
@@ -120,6 +210,40 @@ export function WordPressComposer({
     setSelectedIds([]);
   };
 
+  const handleSelectedImageFile = async (file: File | null | undefined) => {
+    if (!file) return;
+    setImageUploadError(null);
+
+    if (!SUPPORTED_IMAGE_TYPES.has(file.type.toLowerCase())) {
+      setImageUploadError('Please upload a JPEG, PNG, WebP, or GIF image file.');
+      return;
+    }
+
+    setIsProcessingImage(true);
+    try {
+      const processed = await optimizeOversizedImage(file);
+      setFeaturedImageData(processed.dataUrl);
+      setFeaturedImageName(file.name || 'featured-image.jpg');
+      setFeaturedImageBytes(processed.byteLength);
+      setFeaturedImageUrl('');
+      setImagePreviewError(false);
+    } catch (err: any) {
+      setImageUploadError(err?.message || 'Could not process image file.');
+    } finally {
+      setIsProcessingImage(false);
+    }
+  };
+
+  const handleClearUploadedImage = () => {
+    setFeaturedImageData('');
+    setFeaturedImageName('');
+    setFeaturedImageBytes(0);
+    setImageUploadError(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
   const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
     onFeedback(null);
@@ -146,7 +270,9 @@ export function WordPressComposer({
           content,
           category,
           tags,
-          featuredImageUrl: featuredImageUrl.trim(),
+          featuredImageUrl: featuredImageData ? '' : featuredImageUrl.trim(),
+          featuredImageData: featuredImageData || '',
+          featuredImageName: featuredImageName || '',
           status: postStatus,
           siteIds: effectiveSelectedIds,
           autoSubmit,
@@ -287,40 +413,145 @@ export function WordPressComposer({
             </div>
 
             <div>
-              <label
-                htmlFor="wp-featured-image"
-                className="mb-1.5 block text-xs font-semibold text-slate-700"
-              >
-                Featured Image URL (Optional)
-              </label>
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                <input
-                  id="wp-featured-image"
-                  type="url"
-                  value={featuredImageUrl}
-                  onChange={(e) => {
-                    setFeaturedImageUrl(e.target.value);
-                    setImagePreviewError(false);
-                  }}
-                  placeholder="https://example.com/images/news-cover.jpg"
-                  className="w-full flex-1 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition focus:border-[#4E6BFF] focus:ring-2 focus:ring-[#4E6BFF]/20"
-                />
-                {featuredImageUrl.trim() && (
-                  <div className="flex h-11 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
-                    {!imagePreviewError ? (
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <label
+                  htmlFor="wp-featured-image"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  Featured Image (Optional — Upload or Paste URL)
+                </label>
+                <span className="text-[11px] font-medium text-slate-500">
+                  JPEG, PNG, WebP, GIF · Max 3 MB
+                </span>
+              </div>
+
+              <input
+                ref={fileInputRef}
+                id="wp-featured-image-file"
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                onChange={(e) => {
+                  const selected = e.target.files?.[0];
+                  void handleSelectedImageFile(selected);
+                }}
+                className="sr-only"
+              />
+
+              {featuredImageData ? (
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="h-12 w-16 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-white">
                       <img
-                        src={featuredImageUrl}
-                        alt="Featured image preview"
-                        referrerPolicy="no-referrer"
-                        onError={() => setImagePreviewError(true)}
+                        src={featuredImageData}
+                        alt={featuredImageName || 'Uploaded featured image preview'}
                         className="h-full w-full object-cover"
                       />
-                    ) : (
-                      <ImageIcon className="h-4 w-4 text-slate-400" />
-                    )}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-semibold text-slate-900">
+                        {featuredImageName}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-slate-500 tabular-nums">
+                        {formatFileSize(featuredImageBytes)}
+                        <span aria-hidden="true"> · </span>
+                        <span className="font-medium text-emerald-700">
+                          Ready to upload
+                        </span>
+                      </p>
+                    </div>
                   </div>
-                )}
-              </div>
+
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 whitespace-nowrap"
+                    >
+                      Change
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleClearUploadedImage}
+                      aria-label="Remove uploaded featured image"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-rose-600 transition hover:border-rose-200 hover:bg-rose-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setIsDraggingImage(true);
+                  }}
+                  onDragLeave={() => setIsDraggingImage(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setIsDraggingImage(false);
+                    const droppedFile = e.dataTransfer.files?.[0];
+                    void handleSelectedImageFile(droppedFile);
+                  }}
+                  className={`flex flex-col gap-2.5 rounded-xl border border-dashed p-2.5 transition-colors sm:flex-row sm:items-center ${
+                    isDraggingImage
+                      ? 'border-[#4E6BFF] bg-blue-50/40'
+                      : 'border-slate-300 bg-slate-50/40'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    disabled={isProcessingImage}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 shadow-xs transition hover:bg-slate-50 disabled:opacity-60 whitespace-nowrap shrink-0"
+                  >
+                    {isProcessingImage ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#4E6BFF]" />
+                    ) : (
+                      <Upload className="h-3.5 w-3.5 text-[#4E6BFF]" />
+                    )}
+                    <span>{isProcessingImage ? 'Processing...' : 'Upload Image'}</span>
+                  </button>
+
+                  <span className="hidden text-xs text-slate-400 sm:inline" aria-hidden="true">
+                    or
+                  </span>
+
+                  <input
+                    id="wp-featured-image"
+                    type="url"
+                    value={featuredImageUrl}
+                    onChange={(e) => {
+                      setFeaturedImageUrl(e.target.value);
+                      setImagePreviewError(false);
+                      setImageUploadError(null);
+                    }}
+                    placeholder="Paste image URL or drop image here"
+                    className="w-full flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-[#4E6BFF] focus:ring-2 focus:ring-[#4E6BFF]/20"
+                  />
+
+                  {featuredImageUrl.trim() && (
+                    <div className="flex h-10 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-white">
+                      {!imagePreviewError ? (
+                        <img
+                          src={featuredImageUrl}
+                          alt="Featured image preview"
+                          referrerPolicy="no-referrer"
+                          onError={() => setImagePreviewError(true)}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <ImageIcon className="h-4 w-4 text-slate-400" />
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {imageUploadError && (
+                <p role="alert" className="mt-1.5 text-xs font-medium text-rose-600">
+                  {imageUploadError}
+                </p>
+              )}
             </div>
 
             <div>

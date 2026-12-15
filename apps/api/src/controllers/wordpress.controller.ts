@@ -348,6 +348,16 @@ export async function testWordPressSiteConnection(req: AuthRequest, res: Respons
       appPassword,
     });
 
+    if (result.connected && result.resolvedSiteUrl && result.resolvedSiteUrl !== site.siteUrl) {
+      const conflict = await WordPressSiteModel.findOne({
+        siteUrl: result.resolvedSiteUrl,
+        _id: { $ne: site._id },
+      });
+      if (!conflict) {
+        site.siteUrl = result.resolvedSiteUrl;
+      }
+    }
+
     site.lastCheckedAt = new Date();
     site.lastStatus = result.connected ? 'connected' : 'error';
     site.lastError = result.connected ? null : result.error || 'Connection test failed';
@@ -362,6 +372,7 @@ export async function testWordPressSiteConnection(req: AuthRequest, res: Respons
         connected: result.connected,
         wpUser: result.wpUser,
         categoryCount: result.categoryCount,
+        siteUrl: site.siteUrl,
         lastStatus: site.lastStatus,
         lastCheckedAt: site.lastCheckedAt.toISOString(),
       },
@@ -378,8 +389,19 @@ export async function publishWordPressPost(req: AuthRequest, res: Response): Pro
       return;
     }
 
-    const { title, content, category, tags, featuredImageUrl, status, siteIds, autoSubmit, creditWorkerId } =
-      req.body;
+    const {
+      title,
+      content,
+      category,
+      tags,
+      featuredImageUrl,
+      featuredImageData,
+      featuredImageName,
+      status,
+      siteIds,
+      autoSubmit,
+      creditWorkerId,
+    } = req.body;
 
     const uniqueSiteIds = Array.from(new Set<string>(siteIds)).filter((id) =>
       mongoose.Types.ObjectId.isValid(id),
@@ -433,6 +455,8 @@ export async function publishWordPressPost(req: AuthRequest, res: Response): Pro
       category,
       tags,
       featuredImageUrl,
+      featuredImageData,
+      featuredImageName,
       status: status || 'publish',
       autoSubmit: autoSubmit ?? true,
       creditUser,

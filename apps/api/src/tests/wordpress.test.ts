@@ -7,6 +7,11 @@ import {
   resolveWordPressCategoryMatch,
   maskSecretHint,
   buildWordPressBasicAuthHeader,
+  resolveSafeWordPressRedirectUrl,
+  extractWordPressBaseFromEndpointUrl,
+  parseFeaturedImageDataUrl,
+  MAX_FEATURED_IMAGE_BYTES,
+  WordPressBroadcastSchema,
 } from '@newswork/shared';
 import {
   decryptWordPressSecret,
@@ -107,4 +112,78 @@ test('runWithConcurrency bounds parallel tasks and preserves input ordering', as
 
   assert.ok(maxActive <= 5);
   assert.deepEqual(out, items.map((n) => n * 2));
+});
+
+test('resolveSafeWordPressRedirectUrl allows same-site www/https redirects and blocks cross-domain/private redirects', () => {
+  assert.equal(
+    resolveSafeWordPressRedirectUrl('https://ajkerdhaka.com/wp-json/wp/v2/users/me', 'https://www.ajkerdhaka.com/wp-json/wp/v2/users/me'),
+    'https://www.ajkerdhaka.com/wp-json/wp/v2/users/me',
+  );
+  assert.equal(
+    resolveSafeWordPressRedirectUrl('http://ajkerdhaka.com/wp-json/', 'https://ajkerdhaka.com/wp-json/'),
+    'https://ajkerdhaka.com/wp-json/',
+  );
+  assert.equal(
+    resolveSafeWordPressRedirectUrl('https://ajkerdhaka.com/wp-json/', 'https://evil.com/steal-auth'),
+    null,
+  );
+  assert.equal(
+    resolveSafeWordPressRedirectUrl('https://ajkerdhaka.com/wp-json/', 'http://127.0.0.1/wp-json/'),
+    null,
+  );
+
+  assert.equal(
+    extractWordPressBaseFromEndpointUrl('https://www.ajkerdhaka.com/news/wp-json/wp/v2/users/me'),
+    'https://www.ajkerdhaka.com/news',
+  );
+});
+
+test('parseFeaturedImageDataUrl validates allowed image types, rejects SVG/oversized, and decodes binary', () => {
+  const samplePngBase64 =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const parsed = parseFeaturedImageDataUrl(`data:image/png;base64,${samplePngBase64}`);
+  assert.equal(parsed.mimeType, 'image/png');
+  assert.equal(parsed.ext, 'png');
+  assert.ok(parsed.bytes.byteLength > 0);
+
+  const jpgAlias = parseFeaturedImageDataUrl(`data:image/jpg;base64,${samplePngBase64}`);
+  assert.equal(jpgAlias.mimeType, 'image/jpeg');
+  assert.equal(jpgAlias.ext, 'jpg');
+
+  assert.throws(
+    () => parseFeaturedImageDataUrl('data:image/svg+xml;base64,PHN2Zz48L3N2Zz4='),
+    /Unsupported image format/,
+  );
+  assert.throws(
+    () => parseFeaturedImageDataUrl('https://example.com/image.jpg'),
+    /valid JPEG, PNG, WebP, or GIF/,
+  );
+
+  const oversizedBase64 = 'A'.repeat(Math.ceil(((MAX_FEATURED_IMAGE_BYTES + 1024) * 4) / 3));
+  assert.throws(
+    () => parseFeaturedImageDataUrl(`data:image/jpeg;base64,${oversizedBase64}`),
+    /3 MB or smaller/,
+  );
+
+  const validBroadcast = WordPressBroadcastSchema.safeParse({
+    title: 'Breaking Dhaka News Update',
+    content: '<p>Full news story content goes here cleanly.</p>',
+    category: 'National',
+    featuredImageData: `data:image/png;base64,${samplePngBase64}`,
+    featuredImageName: 'cover.png',
+    status: 'publish',
+    siteIds: ['site-1'],
+    autoSubmit: true,
+  });
+  assert.equal(validBroadcast.success, true);
+
+  const invalidBroadcast = WordPressBroadcastSchema.safeParse({
+    title: 'Breaking Dhaka News Update',
+    content: '<p>Full news story content goes here cleanly.</p>',
+    category: 'National',
+    featuredImageData: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+    status: 'publish',
+    siteIds: ['site-1'],
+  });
+  assert.equal(invalidBroadcast.success, false);
 });
