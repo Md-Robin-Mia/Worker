@@ -241,3 +241,56 @@ export interface IWorkerDashboardStats {
   revokedCount: number;
   recentSubmissions: Array<INewsSubmission | IVideoSubmission>;
 }
+
+export interface IWordPressSite {
+  _id: string;
+  name: string;
+  siteUrl: string;
+  username?: string;
+  passwordHint?: string;
+  hasAppPassword?: boolean;
+  defaultStatus: 'publish' | 'draft';
+  linkedNewspaperId?: string | null;
+  linkedNewspaperName?: string | null;
+  active: boolean;
+  lastCheckedAt?: string | null;
+  lastStatus?: 'connected' | 'error' | 'untested';
+  lastError?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IWordPressSitePublishResult {
+  siteId: string;
+  siteName: string;
+  siteUrl: string;
+  publishSuccess: boolean;
+  wpPostId?: number | null;
+  publishedUrl?: string | null;
+  wpStatus?: string | null;
+  publishError?: string | null;
+  autoSubmitAttempted: boolean;
+  submitSuccess: boolean;
+  submissionId?: string | null;
+  newspaperId?: string | null;
+  submitMessage?: string | null;
+}
+
+export interface IWordPressBroadcast {
+  _id: string;
+  title: string;
+  category: string;
+  status: 'publish' | 'draft';
+  autoSubmit: boolean;
+  authorId: string;
+  authorName?: string;
+  creditWorkerId?: string | null;
+  creditWorkerName?: string | null;
+  totalSites: number;
+  publishedCount: number;
+  submittedCount: number;
+  failedCount: number;
+  results: IWordPressSitePublishResult[];
+  createdAt: string;
+}
+

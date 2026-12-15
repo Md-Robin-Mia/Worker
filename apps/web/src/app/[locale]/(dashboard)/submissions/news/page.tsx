@@ -9,9 +9,11 @@ import {
 } from '@newswork/shared';
 import { apiRequest } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { Link } from '@/i18n/routing';
 import {
   FileText,
   Plus,
+  Share2,
   ExternalLink,
   CheckCircle2,
   AlertCircle,
@@ -406,18 +408,25 @@ export default function AllNewsPage() {
         eyebrow="News workflow"
         icon={FileText}
       >
+        <Link
+          href="/wordpress-publisher"
+          className="flex items-center gap-2 rounded-xl border border-white/30 bg-white/15 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-white/25 whitespace-nowrap shrink-0"
+        >
+          <Share2 className="h-4 w-4 shrink-0" />
+          <span>WordPress Auto-Post</span>
+        </Link>
         {isWorker ? (
           <button
             type="button"
             onClick={handleOpenSubmit}
-            className="flex cursor-pointer items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-[#14213D] shadow-sm transition hover:bg-blue-50 whitespace-nowrap"
+            className="flex cursor-pointer items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-[#14213D] shadow-sm transition hover:bg-blue-50 whitespace-nowrap shrink-0"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-4 w-4 shrink-0" />
             <span>Submit News Article</span>
           </button>
         ) : (
-          <div className="flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-xs font-semibold text-blue-100">
-            <Eye className="h-3.5 w-3.5 text-white" />
+          <div className="flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-xs font-semibold text-blue-100 whitespace-nowrap shrink-0">
+            <Eye className="h-3.5 w-3.5 text-white shrink-0" />
             <span>Review &amp; Monitoring Mode</span>
           </div>
         )}

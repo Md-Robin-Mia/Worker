@@ -8,3 +8,6 @@ export * from './DailyTarget';
 export * from './Notification';
 export * from './ActivityLog';
 export * from './SystemSetting';
+export * from './WordPressSite';
+export * from './WordPressBroadcast';
+

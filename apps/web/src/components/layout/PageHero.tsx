@@ -34,7 +34,7 @@ export default function PageHero({ title, description, eyebrow, icon: Icon, chil
           </p>
         </div>
         {children && (
-          <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-2.5 md:w-auto md:shrink-0">
             {children}
           </div>
         )}

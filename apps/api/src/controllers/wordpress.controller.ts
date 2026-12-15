@@ -1,0 +1,518 @@
+import { Response } from 'express';
+import mongoose from 'mongoose';
+import {
+  ActivityAction,
+  CreateWordPressSiteSchema,
+  UpdateWordPressSiteSchema,
+  UserRole,
+  maskSecretHint,
+  normalizeWordPressSiteUrl,
+  parseBulkWordPressSitesText,
+  type IWordPressSite,
+} from '@newswork/shared';
+import { AuthRequest } from '../middleware/auth';
+import { WordPressSiteModel, type IWordPressSiteDocument } from '../models/WordPressSite';
+import { WordPressBroadcastModel } from '../models/WordPressBroadcast';
+import { NewspaperModel } from '../models/Newspaper';
+import { UserModel } from '../models/User';
+import { logActivity } from '../services/activity.service';
+import {
+  decryptWordPressSecret,
+  encryptWordPressSecret,
+  publishWordPressBroadcast,
+  testWordPressConnection,
+} from '../services/wordpress.service';
+
+function serializeSite(
+  site: any,
+  newspaperMap: Map<string, string>,
+  includeAdminFields: boolean,
+): IWordPressSite {
+  const linkedId = site.linkedNewspaperId ? String(site.linkedNewspaperId) : null;
+  return {
+    _id: String(site._id),
+    name: site.name,
+    siteUrl: site.siteUrl,
+    username: includeAdminFields ? site.username : undefined,
+    passwordHint: includeAdminFields ? site.passwordHint : undefined,
+    hasAppPassword: includeAdminFields ? true : undefined,
+    defaultStatus: site.defaultStatus || 'publish',
+    linkedNewspaperId: linkedId,
+    linkedNewspaperName: linkedId ? newspaperMap.get(linkedId) || null : null,
+    active: Boolean(site.active),
+    lastCheckedAt: site.lastCheckedAt ? new Date(site.lastCheckedAt).toISOString() : null,
+    lastStatus: site.lastStatus || 'untested',
+    lastError: site.lastError || null,
+    createdAt: new Date(site.createdAt).toISOString(),
+    updatedAt: new Date(site.updatedAt).toISOString(),
+  };
+}
+
+export async function listWordPressSites(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    if (!req.user) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
+      return;
+    }
+
+    const activeOnly = req.query.activeOnly === 'true';
+    const query = activeOnly ? { active: true } : {};
+
+    const [sites, newspapers] = await Promise.all([
+      WordPressSiteModel.find(query).sort({ createdAt: -1 }),
+      NewspaperModel.find().select('_id name'),
+    ]);
+
+    const newspaperMap = new Map<string, string>(
+      newspapers.map((n) => [n._id.toString(), n.name]),
+    );
+    const includeAdminFields =
+      req.user.role === UserRole.SUPER_ADMIN || req.user.role === UserRole.MANAGER;
+
+    res.json({
+      success: true,
+      data: sites.map((site) => serializeSite(site, newspaperMap, includeAdminFields)),
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+export async function createWordPressSites(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    if (!req.user) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
+      return;
+    }
+
+    const body = req.body || {};
+    let candidateSites: Array<{
+      name: string;
+      siteUrl: string;
+      username: string;
+      appPassword: string;
+      defaultStatus: 'publish' | 'draft';
+      linkedNewspaperId?: string | null;
+      active: boolean;
+    }> = [];
+
+    if (typeof body.bulkText === 'string') {
+      const parsedBulk = parseBulkWordPressSitesText(body.bulkText);
+      if (parsedBulk.errors.length > 0 && parsedBulk.sites.length === 0) {
+        res.status(400).json({
+          success: false,
+          message: parsedBulk.errors[0].error,
+          errors: parsedBulk.errors,
+        });
+        return;
+      }
+      candidateSites = parsedBulk.sites.map((s) => ({
+        ...s,
+        linkedNewspaperId: null,
+        active: true,
+      }));
+    } else if (Array.isArray(body.sites)) {
+      for (const rawItem of body.sites) {
+        const parsed = CreateWordPressSiteSchema.safeParse(rawItem);
+        if (!parsed.success) {
+          res.status(400).json({
+            success: false,
+            message: parsed.error.errors[0]?.message || 'Invalid WordPress site entry',
+          });
+          return;
+        }
+        candidateSites.push(parsed.data);
+      }
+    } else {
+      const parsed = CreateWordPressSiteSchema.safeParse(body);
+      if (!parsed.success) {
+        res.status(400).json({
+          success: false,
+          message: parsed.error.errors[0]?.message || 'Invalid WordPress site details',
+        });
+        return;
+      }
+      candidateSites = [parsed.data];
+    }
+
+    if (candidateSites.length === 0) {
+      res.status(400).json({ success: false, message: 'Provide at least one WordPress site.' });
+      return;
+    }
+
+    const created: IWordPressSite[] = [];
+    const skipped: Array<{ siteUrl: string; reason: string }> = [];
+    const newspapers = await NewspaperModel.find().select('_id name websiteUrl');
+    const newspaperMap = new Map<string, string>(
+      newspapers.map((n) => [n._id.toString(), n.name]),
+    );
+
+    for (const item of candidateSites) {
+      let normalizedUrl: string;
+      try {
+        normalizedUrl = normalizeWordPressSiteUrl(item.siteUrl);
+      } catch (err: any) {
+        skipped.push({ siteUrl: item.siteUrl, reason: err?.message || 'Invalid URL' });
+        continue;
+      }
+
+      const existing = await WordPressSiteModel.findOne({ siteUrl: normalizedUrl });
+      if (existing) {
+        skipped.push({ siteUrl: normalizedUrl, reason: 'WordPress site is already added' });
+        continue;
+      }
+
+      const linkedId =
+        item.linkedNewspaperId && mongoose.Types.ObjectId.isValid(item.linkedNewspaperId)
+          ? new mongoose.Types.ObjectId(item.linkedNewspaperId)
+          : null;
+
+      const doc = await WordPressSiteModel.create({
+        name: item.name.trim(),
+        siteUrl: normalizedUrl,
+        username: item.username.trim(),
+        encryptedAppPassword: encryptWordPressSecret(item.appPassword.trim()),
+        passwordHint: maskSecretHint(item.appPassword),
+        defaultStatus: item.defaultStatus || 'publish',
+        linkedNewspaperId: linkedId,
+        active: item.active ?? true,
+        lastStatus: 'untested',
+        createdBy: req.user._id,
+      });
+
+      created.push(serializeSite(doc, newspaperMap, true));
+
+      await logActivity({
+        userId: req.user._id,
+        userName: req.user.name,
+        userRole: req.user.role,
+        action: ActivityAction.CREATE_WORDPRESS_SITE,
+        recordId: doc._id.toString(),
+        recordType: 'WordPressSite',
+        metadata: { name: doc.name, siteUrl: doc.siteUrl },
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+    }
+
+    if (created.length === 0 && skipped.length > 0) {
+      res.status(400).json({
+        success: false,
+        message: skipped[0].reason,
+        data: { created, skipped },
+      });
+      return;
+    }
+
+    res.status(201).json({
+      success: true,
+      message:
+        created.length === 1
+          ? `Added WordPress site "${created[0].name}".`
+          : `Added ${created.length} WordPress sites${skipped.length > 0 ? ` (${skipped.length} skipped)` : ''}.`,
+      data: {
+        created,
+        skipped,
+      },
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+export async function updateWordPressSite(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    if (!req.user) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
+      return;
+    }
+
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const parsed = UpdateWordPressSiteSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        message: parsed.error.errors[0]?.message || 'Validation failed',
+      });
+      return;
+    }
+
+    const site = await WordPressSiteModel.findById(id).select('+encryptedAppPassword');
+    if (!site) {
+      res.status(404).json({ success: false, message: 'WordPress site not found' });
+      return;
+    }
+
+    const updates = parsed.data;
+    if (updates.name !== undefined) site.name = updates.name.trim();
+    if (updates.siteUrl !== undefined) {
+      const normalizedUrl = normalizeWordPressSiteUrl(updates.siteUrl);
+      const conflict = await WordPressSiteModel.findOne({
+        siteUrl: normalizedUrl,
+        _id: { $ne: site._id },
+      });
+      if (conflict) {
+        res.status(400).json({ success: false, message: 'Another WordPress site uses this URL' });
+        return;
+      }
+      site.siteUrl = normalizedUrl;
+    }
+    if (updates.username !== undefined) site.username = updates.username.trim();
+    if (updates.appPassword !== undefined) {
+      site.encryptedAppPassword = encryptWordPressSecret(updates.appPassword.trim());
+      site.passwordHint = maskSecretHint(updates.appPassword);
+    }
+    if (updates.defaultStatus !== undefined) site.defaultStatus = updates.defaultStatus;
+    if (updates.active !== undefined) site.active = updates.active;
+    if (updates.linkedNewspaperId !== undefined) {
+      site.linkedNewspaperId =
+        updates.linkedNewspaperId && mongoose.Types.ObjectId.isValid(updates.linkedNewspaperId)
+          ? new mongoose.Types.ObjectId(updates.linkedNewspaperId)
+          : null;
+    }
+
+    await site.save();
+
+    await logActivity({
+      userId: req.user._id,
+      userName: req.user.name,
+      userRole: req.user.role,
+      action: ActivityAction.UPDATE_WORDPRESS_SITE,
+      recordId: site._id.toString(),
+      recordType: 'WordPressSite',
+      metadata: { name: site.name, siteUrl: site.siteUrl },
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+
+    const newspapers = await NewspaperModel.find().select('_id name');
+    const newspaperMap = new Map<string, string>(
+      newspapers.map((n) => [n._id.toString(), n.name]),
+    );
+
+    res.json({
+      success: true,
+      message: 'WordPress site updated successfully',
+      data: serializeSite(site, newspaperMap, true),
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+export async function deleteWordPressSite(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    if (!req.user) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
+      return;
+    }
+
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const deleted = await WordPressSiteModel.findByIdAndDelete(id);
+    if (!deleted) {
+      res.status(404).json({ success: false, message: 'WordPress site not found' });
+      return;
+    }
+
+    await logActivity({
+      userId: req.user._id,
+      userName: req.user.name,
+      userRole: req.user.role,
+      action: ActivityAction.DELETE_WORDPRESS_SITE,
+      recordId: id,
+      recordType: 'WordPressSite',
+      metadata: { name: deleted.name, siteUrl: deleted.siteUrl },
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+
+    res.json({ success: true, message: `Removed "${deleted.name}"` });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+export async function testWordPressSiteConnection(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const site = await WordPressSiteModel.findById(id).select('+encryptedAppPassword');
+    if (!site) {
+      res.status(404).json({ success: false, message: 'WordPress site not found' });
+      return;
+    }
+
+    const appPassword = decryptWordPressSecret(site.encryptedAppPassword);
+    const result = await testWordPressConnection({
+      siteUrl: site.siteUrl,
+      username: site.username,
+      appPassword,
+    });
+
+    site.lastCheckedAt = new Date();
+    site.lastStatus = result.connected ? 'connected' : 'error';
+    site.lastError = result.connected ? null : result.error || 'Connection test failed';
+    await site.save();
+
+    res.json({
+      success: result.connected,
+      message: result.connected
+        ? `Connected as ${result.wpUser?.name || site.username} (${result.categoryCount} categories found)`
+        : result.error || 'Connection failed',
+      data: {
+        connected: result.connected,
+        wpUser: result.wpUser,
+        categoryCount: result.categoryCount,
+        lastStatus: site.lastStatus,
+        lastCheckedAt: site.lastCheckedAt.toISOString(),
+      },
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+export async function publishWordPressPost(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    if (!req.user) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
+      return;
+    }
+
+    const { title, content, category, tags, featuredImageUrl, status, siteIds, autoSubmit, creditWorkerId } =
+      req.body;
+
+    const uniqueSiteIds = Array.from(new Set<string>(siteIds)).filter((id) =>
+      mongoose.Types.ObjectId.isValid(id),
+    );
+    if (uniqueSiteIds.length === 0) {
+      res.status(400).json({ success: false, message: 'Select at least one valid WordPress site.' });
+      return;
+    }
+
+    const sites = (await WordPressSiteModel.find({
+      _id: { $in: uniqueSiteIds },
+      active: true,
+    }).select('+encryptedAppPassword')) as IWordPressSiteDocument[];
+
+    if (sites.length === 0) {
+      res.status(400).json({
+        success: false,
+        message: 'No active WordPress sites were found among your selection.',
+      });
+      return;
+    }
+
+    // Security check: Workers can only submit credit for themselves
+    let creditUser = {
+      _id: req.user._id,
+      name: req.user.name,
+      role: req.user.role,
+      departmentId: req.user.departmentId,
+    };
+
+    if (
+      req.user.role !== UserRole.WORKER &&
+      creditWorkerId &&
+      mongoose.Types.ObjectId.isValid(creditWorkerId)
+    ) {
+      const targetWorker = await UserModel.findById(creditWorkerId);
+      if (targetWorker && targetWorker.active) {
+        creditUser = {
+          _id: targetWorker._id,
+          name: targetWorker.name,
+          role: targetWorker.role,
+          departmentId: targetWorker.departmentId,
+        };
+      }
+    }
+
+    const results = await publishWordPressBroadcast({
+      sites,
+      title,
+      content,
+      category,
+      tags,
+      featuredImageUrl,
+      status: status || 'publish',
+      autoSubmit: autoSubmit ?? true,
+      creditUser,
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+
+    const publishedCount = results.filter((r) => r.publishSuccess).length;
+    const submittedCount = results.filter((r) => r.submitSuccess).length;
+    const failedCount = results.filter((r) => !r.publishSuccess).length;
+
+    const broadcast = await WordPressBroadcastModel.create({
+      title: title.trim(),
+      category,
+      status: status || 'publish',
+      autoSubmit: autoSubmit ?? true,
+      authorId: req.user._id,
+      authorName: req.user.name,
+      creditWorkerId: creditUser._id,
+      creditWorkerName: creditUser.name,
+      totalSites: results.length,
+      publishedCount,
+      submittedCount,
+      failedCount,
+      results,
+    });
+
+    await logActivity({
+      userId: req.user._id,
+      userName: req.user.name,
+      userRole: req.user.role,
+      action: ActivityAction.PUBLISH_WORDPRESS_POST,
+      recordId: broadcast._id.toString(),
+      recordType: 'WordPressBroadcast',
+      metadata: {
+        title,
+        totalSites: results.length,
+        publishedCount,
+        submittedCount,
+        failedCount,
+      },
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+
+    res.status(201).json({
+      success: publishedCount > 0,
+      message:
+        publishedCount > 0
+          ? `Published to ${publishedCount}/${results.length} WordPress sites${autoSubmit ? ` and auto-submitted ${submittedCount} news links` : ''}.`
+          : 'Failed to publish to selected WordPress sites. Check individual site errors below.',
+      data: broadcast,
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+export async function getWordPressHistory(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    if (!req.user) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
+      return;
+    }
+
+    const limitNum = Math.min(50, Math.max(1, parseInt(String(req.query.limit || '20'), 10) || 20));
+    const query =
+      req.user.role === UserRole.WORKER
+        ? { $or: [{ authorId: req.user._id }, { creditWorkerId: req.user._id }] }
+        : {};
+
+    const items = await WordPressBroadcastModel.find(query)
+      .sort({ createdAt: -1 })
+      .limit(limitNum);
+
+    res.json({
+      success: true,
+      data: items,
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+}

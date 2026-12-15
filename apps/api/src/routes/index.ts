@@ -11,6 +11,7 @@ import reportsRoutes from './reports.routes';
 import notificationsRoutes from './notifications.routes';
 import activityLogsRoutes from './activity-logs.routes';
 import settingsRoutes from './settings.routes';
+import wordpressRoutes from './wordpress.routes';
 
 const router = Router();
 
@@ -26,5 +27,6 @@ router.use('/reports', reportsRoutes);
 router.use('/notifications', notificationsRoutes);
 router.use('/activity-logs', activityLogsRoutes);
 router.use('/settings', settingsRoutes);
+router.use('/wordpress', wordpressRoutes);
 
 export default router;
