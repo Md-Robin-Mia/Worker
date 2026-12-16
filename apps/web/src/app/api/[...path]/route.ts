@@ -3,6 +3,8 @@ import {
   detectNewsCategory,
   formatDateInBangladesh,
   getDefaultTargetForWorkerName,
+  calculateTargetCompletion,
+  aggregateTargetCompletion,
 } from '@newswork/shared';
 
 export const runtime = 'nodejs';
@@ -214,6 +216,7 @@ function patchDashboardPayloadInPlace(
   const data = payload.data;
   const todayDhaka = formatDateInBangladesh();
   let targetDeltaTotal = 0;
+  let normalizedCompletion = false;
 
   if (Array.isArray(data.dailyWorkersProgress)) {
     data.dailyWorkersProgress.forEach((w: any) => {
@@ -221,32 +224,48 @@ function patchDashboardPayloadInPlace(
       const currentVideoTarget = Number(w.todayVideoTarget) || 0;
       const isUnset = currentNewsTarget === 0 && currentVideoTarget === 0;
       const isLegacy = isLegacyMishuPreset(w.name, currentNewsTarget, currentVideoTarget);
-      if (!isUnset && !isLegacy) return;
-      if (w.workerId && persistedDefaultTargets.has(`${todayDhaka}:${w.workerId}`)) return;
-
       const preset = getDefaultTargetForWorkerName(w.name);
-      if (!preset) return;
 
-      const previousTotal = currentNewsTarget + currentVideoTarget;
-      w.todayNewsTarget = preset.newsTarget;
-      w.todayVideoTarget = preset.videoTarget;
-      const totalTarget = preset.newsTarget + preset.videoTarget;
-      const totalDone = (Number(w.todayNewsCount) || 0) + (Number(w.todayVideoCount) || 0);
-      w.targetCompletionPercentage =
-        totalTarget > 0 ? Math.min(100, Math.round((totalDone / totalTarget) * 100)) : 100;
-      w.status = totalDone >= totalTarget && totalTarget > 0 ? 'TARGET_MET' : 'IN_PROGRESS';
-      targetDeltaTotal += totalTarget - previousTotal;
+      if (
+        (isUnset || isLegacy) &&
+        preset &&
+        !(w.workerId && persistedDefaultTargets.has(`${todayDhaka}:${w.workerId}`))
+      ) {
+        const previousTotal = currentNewsTarget + currentVideoTarget;
+        w.todayNewsTarget = preset.newsTarget;
+        w.todayVideoTarget = preset.videoTarget;
+        targetDeltaTotal += preset.newsTarget + preset.videoTarget - previousTotal;
+      }
+
+      const completion = calculateTargetCompletion({
+        newsCount: Number(w.todayNewsCount) || 0,
+        newsTarget: Number(w.todayNewsTarget) || 0,
+        videoCount: Number(w.todayVideoCount) || 0,
+        videoTarget: Number(w.todayVideoTarget) || 0,
+      });
+      if (
+        w.targetCompletionPercentage !== completion.completionPercentage ||
+        w.status !== completion.status ||
+        w.targetMet !== completion.targetMet
+      ) {
+        w.targetCompletionPercentage = completion.completionPercentage;
+        w.status = completion.status;
+        w.targetMet = completion.targetMet;
+        normalizedCompletion = true;
+      }
     });
 
-    if (targetDeltaTotal !== 0) {
-      let sumTargets = 0;
-      let sumDone = 0;
-      data.dailyWorkersProgress.forEach((w: any) => {
-        sumTargets += (Number(w.todayNewsTarget) || 0) + (Number(w.todayVideoTarget) || 0);
-        sumDone += (Number(w.todayNewsCount) || 0) + (Number(w.todayVideoCount) || 0);
-      });
-      data.targetCompletionRate =
-        sumTargets > 0 ? Math.min(100, Math.round((sumDone / sumTargets) * 100)) : 0;
+    const agg = aggregateTargetCompletion(
+      data.dailyWorkersProgress.map((w: any) => ({
+        newsCount: Number(w.todayNewsCount) || 0,
+        newsTarget: Number(w.todayNewsTarget) || 0,
+        videoCount: Number(w.todayVideoCount) || 0,
+        videoTarget: Number(w.todayVideoTarget) || 0,
+      })),
+    );
+    if (data.targetCompletionRate !== agg.completionPercentage) {
+      data.targetCompletionRate = agg.completionPercentage;
+      normalizedCompletion = true;
     }
   } else if (workerUser) {
     const currentNewsTarget = Number(data.todayNewsTarget) || 0;
@@ -254,6 +273,8 @@ function patchDashboardPayloadInPlace(
     const isUnset = currentNewsTarget === 0 && currentVideoTarget === 0;
     const isLegacy = isLegacyMishuPreset(workerUser.name, currentNewsTarget, currentVideoTarget);
     const preset = getDefaultTargetForWorkerName(workerUser.name);
+    const newsCount = Number(data.todayNewsCount) || 0;
+    const videoCount = Number(data.todayVideoCount) || 0;
 
     if (
       (isUnset || isLegacy) &&
@@ -261,20 +282,30 @@ function patchDashboardPayloadInPlace(
       !(workerUser.id && persistedDefaultTargets.has(`${todayDhaka}:${workerUser.id}`))
     ) {
       const previousTotal = currentNewsTarget + currentVideoTarget;
-      const newsCount = Number(data.todayNewsCount) || 0;
-      const videoCount = Number(data.todayVideoCount) || 0;
       data.todayNewsTarget = preset.newsTarget;
       data.todayVideoTarget = preset.videoTarget;
-      data.remainingNews = Math.max(0, preset.newsTarget - newsCount);
-      data.remainingVideos = Math.max(0, preset.videoTarget - videoCount);
-      data.newsCompletionPercentage =
-        preset.newsTarget > 0 ? Math.min(100, Math.round((newsCount / preset.newsTarget) * 100)) : 100;
-      data.videoCompletionPercentage =
-        preset.videoTarget > 0 ? Math.min(100, Math.round((videoCount / preset.videoTarget) * 100)) : 100;
-      const totalTarget = preset.newsTarget + preset.videoTarget;
-      data.targetCompletionRate =
-        totalTarget > 0 ? Math.min(100, Math.round(((newsCount + videoCount) / totalTarget) * 100)) : 0;
-      targetDeltaTotal += totalTarget - previousTotal;
+      targetDeltaTotal += preset.newsTarget + preset.videoTarget - previousTotal;
+    }
+
+    const completion = calculateTargetCompletion({
+      newsCount,
+      newsTarget: Number(data.todayNewsTarget) || 0,
+      videoCount,
+      videoTarget: Number(data.todayVideoTarget) || 0,
+    });
+    if (
+      data.remainingNews !== completion.remainingNews ||
+      data.remainingVideos !== completion.remainingVideos ||
+      data.newsCompletionPercentage !== completion.newsCompletionPercentage ||
+      data.videoCompletionPercentage !== completion.videoCompletionPercentage ||
+      data.targetCompletionRate !== completion.completionPercentage
+    ) {
+      data.remainingNews = completion.remainingNews;
+      data.remainingVideos = completion.remainingVideos;
+      data.newsCompletionPercentage = completion.newsCompletionPercentage;
+      data.videoCompletionPercentage = completion.videoCompletionPercentage;
+      data.targetCompletionRate = completion.completionPercentage;
+      normalizedCompletion = true;
     }
   }
 
@@ -288,7 +319,7 @@ function patchDashboardPayloadInPlace(
     });
   }
 
-  return targetDeltaTotal !== 0;
+  return targetDeltaTotal !== 0 || normalizedCompletion;
 }
 
 function patchDailyReportPayloadInPlace(payload: any): boolean {

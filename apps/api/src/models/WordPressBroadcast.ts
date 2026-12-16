@@ -14,6 +14,7 @@ export interface IWordPressBroadcastDocument extends Document {
   publishedCount: number;
   submittedCount: number;
   failedCount: number;
+  idempotencyKey?: string | null;
   results: IWordPressSitePublishResult[];
   createdAt: Date;
   updatedAt: Date;
@@ -52,6 +53,7 @@ const WordPressBroadcastSchema = new Schema<IWordPressBroadcastDocument>(
     publishedCount: { type: Number, required: true, default: 0 },
     submittedCount: { type: Number, required: true, default: 0 },
     failedCount: { type: Number, required: true, default: 0 },
+    idempotencyKey: { type: String, default: null, index: true },
     results: { type: [WordPressSitePublishResultSchema], default: [] },
   },
   { timestamps: true }

@@ -188,6 +188,8 @@ export function WordPressComposer({
   const [previewOpen, setPreviewOpen] = useState(false);
   const [latestBroadcast, setLatestBroadcast] = useState<IWordPressBroadcast | null>(null);
   const draftLoadedRef = useRef(false);
+  const publishingLockRef = useRef(false);
+  const idempotencyKeyRef = useRef<string>('');
 
   // Restore saved local draft on initial mount
   useEffect(() => {
@@ -210,6 +212,14 @@ export function WordPressComposer({
       // Ignore malformed draft
     }
   }, []);
+
+  // Reset idempotencyKey whenever the article payload or target sites change
+  useEffect(() => {
+    idempotencyKeyRef.current =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `wp-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  }, [title, content, category, postStatus, tagsText, featuredImageUrl, featuredImageData, effectiveSelectedIds]);
 
   // Auto-save local draft while typing
   useEffect(() => {
@@ -359,6 +369,9 @@ export function WordPressComposer({
 
   const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (publishingLockRef.current || isPublishing) {
+      return;
+    }
     onFeedback(null);
 
     if (effectiveSelectedIds.length === 0) {
@@ -385,8 +398,15 @@ export function WordPressComposer({
       return;
     }
 
+    publishingLockRef.current = true;
     setIsPublishing(true);
     try {
+      if (!idempotencyKeyRef.current) {
+        idempotencyKeyRef.current =
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : `wp-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      }
       const res = await apiRequest<IWordPressBroadcast>('/wordpress/publish', {
         method: 'POST',
         body: JSON.stringify({
@@ -401,6 +421,7 @@ export function WordPressComposer({
           siteIds: effectiveSelectedIds,
           autoSubmit,
           creditWorkerId: creditWorkerId || null,
+          idempotencyKey: idempotencyKeyRef.current,
         }),
       });
 
@@ -431,6 +452,7 @@ export function WordPressComposer({
         message: err?.message || 'Unexpected error during broadcast',
       });
     } finally {
+      publishingLockRef.current = false;
       setIsPublishing(false);
     }
   };

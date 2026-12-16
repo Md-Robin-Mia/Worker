@@ -10,7 +10,10 @@ export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
   const bodyText = await req.text();
-  const proxied = await proxyWordPressUpstream(req, '/publish', bodyText);
+  const proxied = await proxyWordPressUpstream(req, '/publish', bodyText, {
+    timeoutMs: 120000,
+    fallbackOnlyOn404: true,
+  });
   if (proxied) return proxied;
 
   const user = await verifySessionUser(req);

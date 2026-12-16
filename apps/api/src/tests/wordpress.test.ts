@@ -16,6 +16,11 @@ import {
   mergeUniqueWordPressCategories,
   NEWS_SUBMISSION_CATEGORIES,
   sanitizeWordPressArticleHtml,
+  getCanonicalWordPressSiteKey,
+  deduplicateWordPressSitesByUrl,
+  normalizeWordPressPostTitle,
+  parseWordPressGmtTimestamp,
+  findRecentDuplicateWordPressPost,
 } from '@newswork/shared';
 import {
   decryptWordPressSecret,
@@ -262,3 +267,95 @@ test('extractWordPressCategoryNames decodes entities and mergeUniqueWordPressCat
   assert.equal(resolveWordPressCategoryMatch('খেলাধুলা', wpSiteCategories), 7);
   assert.equal(resolveWordPressCategoryMatch('Crime & Investigation', wpSiteCategories), 9);
 });
+
+test('getCanonicalWordPressSiteKey and deduplicateWordPressSitesByUrl collapse www and protocol duplicates', () => {
+  assert.equal(
+    getCanonicalWordPressSiteKey('http://www.AjkerDhaka.com/news/wp-admin/'),
+    'ajkerdhaka.com/news',
+  );
+  assert.equal(
+    getCanonicalWordPressSiteKey('https://ajkerdhaka.com/news'),
+    'ajkerdhaka.com/news',
+  );
+
+  const unique = deduplicateWordPressSitesByUrl([
+    { _id: '1', siteUrl: 'https://portal1.example.com' },
+    { _id: '2', siteUrl: 'http://www.portal1.example.com/' },
+    { _id: '3', siteUrl: 'https://portal2.example.com' },
+  ]);
+  assert.deepEqual(
+    unique.map((s) => s._id),
+    ['1', '3'],
+  );
+});
+
+test('findRecentDuplicateWordPressPost detects recent matching WordPress posts and ignores old or trashed ones', () => {
+  const nowMs = Date.parse('2026-12-16T10:00:00Z');
+  assert.equal(parseWordPressGmtTimestamp('2026-12-16T09:50:00'), Date.parse('2026-12-16T09:50:00Z'));
+  assert.equal(
+    normalizeWordPressPostTitle('<b>Dhaka &amp; Chattogram   Update</b>'),
+    'dhaka & chattogram update',
+  );
+
+  const match = findRecentDuplicateWordPressPost(
+    [
+      {
+        id: 101,
+        title: { rendered: 'Dhaka &amp; Chattogram Update' },
+        link: 'https://portal1.example.com/dhaka-update/',
+        status: 'publish',
+        date_gmt: '2026-12-16T09:50:00',
+      },
+    ],
+    'Dhaka & Chattogram Update',
+    { nowMs, windowMs: 30 * 60 * 1000 },
+  );
+  assert.deepEqual(match, {
+    id: 101,
+    link: 'https://portal1.example.com/dhaka-update/',
+    status: 'publish',
+  });
+
+  // Stale post older than 30 minutes should allow publishing again
+  const stale = findRecentDuplicateWordPressPost(
+    [
+      {
+        id: 99,
+        title: { rendered: 'Dhaka &amp; Chattogram Update' },
+        link: 'https://portal1.example.com/old-dhaka-update/',
+        status: 'publish',
+        date_gmt: '2026-12-16T08:00:00',
+      },
+    ],
+    'Dhaka & Chattogram Update',
+    { nowMs, windowMs: 30 * 60 * 1000 },
+  );
+  assert.equal(stale, null);
+
+  // Trashed post should not block publishing
+  const trashed = findRecentDuplicateWordPressPost(
+    [
+      {
+        id: 102,
+        title: { rendered: 'Dhaka &amp; Chattogram Update' },
+        link: 'https://portal1.example.com/trashed/',
+        status: 'trash',
+        date_gmt: '2026-12-16T09:55:00',
+      },
+    ],
+    'Dhaka & Chattogram Update',
+    { nowMs, windowMs: 30 * 60 * 1000 },
+  );
+  assert.equal(trashed, null);
+
+  const schemaWithIdem = WordPressBroadcastSchema.safeParse({
+    title: 'Dhaka & Chattogram Update',
+    content: '<p>Full news story content goes here cleanly.</p>',
+    category: 'National',
+    status: 'publish',
+    siteIds: ['site-1'],
+    idempotencyKey: 'a1b2c3d4-e5f6-4789-abcd-1234567890ab',
+  });
+  assert.equal(schemaWithIdem.success, true);
+});
+

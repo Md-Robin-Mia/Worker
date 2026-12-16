@@ -4,7 +4,11 @@ import React, { useState, useEffect } from "react";
 import { apiRequest } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { Link } from "@/i18n/routing";
-import { formatDateInBangladesh } from "@newswork/shared";
+import {
+  formatDateInBangladesh,
+  calculateTargetCompletion,
+  aggregateTargetCompletion,
+} from "@newswork/shared";
 import PageHero from "@/components/layout/PageHero";
 import {
   Users,
@@ -353,6 +357,8 @@ export default function DashboardPage() {
     news: number;
     videos: number;
     target: number;
+    newsTarget?: number;
+    videoTarget?: number;
   }> = displayStats.overviewAnalytics?.[overviewTab] || [];
 
   const currentBucket =
@@ -390,10 +396,67 @@ export default function DashboardPage() {
           : `This Year (${currentBucket.name || new Date().getFullYear()})`;
 
   const overviewProduced = overviewTotals.news + overviewTotals.videos;
-  const overviewAchievement =
-    overviewTotals.target > 0
-      ? Math.min(100, Math.round((overviewProduced / overviewTotals.target) * 100))
-      : 0;
+
+  let overviewAchievement = 0;
+  let targetRemaining = Math.max(overviewTotals.target - overviewProduced, 0);
+  let overviewTargetMet = false;
+
+  if (overviewTab === "daily") {
+    if (isWorker) {
+      const workerDailyProgress = calculateTargetCompletion({
+        newsCount: overviewTotals.news,
+        newsTarget: Number(displayStats.todayNewsTarget) || 0,
+        videoCount: overviewTotals.videos,
+        videoTarget: Number(displayStats.todayVideoTarget) || 0,
+      });
+      overviewAchievement = workerDailyProgress.completionPercentage;
+      targetRemaining =
+        workerDailyProgress.remainingNews + workerDailyProgress.remainingVideos;
+      overviewTargetMet = workerDailyProgress.targetMet;
+    } else if ((displayStats.dailyWorkersProgress || []).length > 0) {
+      const aggDailyProgress = aggregateTargetCompletion(
+        (displayStats.dailyWorkersProgress || []).map((worker: any) => ({
+          newsCount: Number(worker.todayNewsCount) || 0,
+          newsTarget: Number(worker.todayNewsTarget) || 0,
+          videoCount: Number(worker.todayVideoCount) || 0,
+          videoTarget: Number(worker.todayVideoTarget) || 0,
+        })),
+      );
+      overviewAchievement = aggDailyProgress.completionPercentage;
+      targetRemaining = Math.max(
+        aggDailyProgress.totalTarget - aggDailyProgress.cappedCompleted,
+        0,
+      );
+      overviewTargetMet = aggDailyProgress.allTargetsMet;
+    } else if (overviewTotals.target > 0) {
+      overviewAchievement = Math.min(
+        100,
+        Math.round((overviewProduced / overviewTotals.target) * 100),
+      );
+      overviewTargetMet = targetRemaining === 0;
+    }
+  } else if (
+    currentBucket.newsTarget !== undefined &&
+    currentBucket.videoTarget !== undefined
+  ) {
+    const bucketProgress = calculateTargetCompletion({
+      newsCount: overviewTotals.news,
+      newsTarget: Number(currentBucket.newsTarget) || 0,
+      videoCount: overviewTotals.videos,
+      videoTarget: Number(currentBucket.videoTarget) || 0,
+    });
+    overviewAchievement = bucketProgress.completionPercentage;
+    targetRemaining =
+      bucketProgress.remainingNews + bucketProgress.remainingVideos;
+    overviewTargetMet = bucketProgress.targetMet;
+  } else if (overviewTotals.target > 0) {
+    overviewAchievement = Math.min(
+      100,
+      Math.round((overviewProduced / overviewTotals.target) * 100),
+    );
+    overviewTargetMet = targetRemaining === 0;
+  }
+
   const newsSharePct =
     overviewProduced > 0
       ? Math.round((overviewTotals.news / overviewProduced) * 100)
@@ -402,11 +465,10 @@ export default function DashboardPage() {
     overviewProduced > 0
       ? Math.round((overviewTotals.videos / overviewProduced) * 100)
       : 0;
-  const targetRemaining = Math.max(overviewTotals.target - overviewProduced, 0);
   const attainmentLabel =
     overviewTotals.target === 0
       ? "No quota"
-      : overviewAchievement >= 100
+      : overviewTargetMet
         ? "Achieved"
         : overviewAchievement >= 50
           ? "On track"
@@ -452,7 +514,7 @@ export default function DashboardPage() {
           : "No quota assigned",
       badge:
         overviewTotals.target > 0
-          ? targetRemaining === 0
+          ? overviewTargetMet && targetRemaining === 0
             ? "Fulfilled"
             : `${targetRemaining} left`
           : "Quota",
@@ -467,13 +529,13 @@ export default function DashboardPage() {
       value: `${overviewAchievement}%`,
       subtext:
         overviewTotals.target > 0
-          ? `${overviewProduced}/${overviewTotals.target} target met`
+          ? `${overviewProduced}/${overviewTotals.target} target progress`
           : "Awaiting period target",
       badge: attainmentLabel,
       progress: overviewAchievement,
       icon: Trophy,
       cardGradient:
-        overviewTotals.target > 0 && overviewAchievement >= 100
+        overviewTotals.target > 0 && overviewTargetMet
           ? "from-[#10B981] via-[#059669] to-[#047857] shadow-emerald-500/20"
           : "from-[#2D2B75] via-[#242265] to-[#1A184D] shadow-indigo-950/20",
       showRing: true,
@@ -499,34 +561,18 @@ export default function DashboardPage() {
         ]
       : workersProgressList;
 
-  const targetProgressSummary = workerProgressEntries.reduce(
-    (summary: { completed: number; target: number }, worker: any) => {
-      const newsTarget = Math.max(0, Number(worker.todayNewsTarget) || 0);
-      const videoTarget = Math.max(0, Number(worker.todayVideoTarget) || 0);
-      const target = newsTarget + videoTarget;
-      const completed =
-        target > 0
-          ? Math.max(0, Number(worker.todayNewsCount) || 0) +
-            Math.max(0, Number(worker.todayVideoCount) || 0)
-          : 0;
-
-      return {
-        completed: summary.completed + completed,
-        target: summary.target + target,
-      };
-    },
-    { completed: 0, target: 0 },
+  const targetProgressSummary = aggregateTargetCompletion(
+    workerProgressEntries.map((worker: any) => ({
+      newsCount: Number(worker.todayNewsCount) || 0,
+      newsTarget: Number(worker.todayNewsTarget) || 0,
+      videoCount: Number(worker.todayVideoCount) || 0,
+      videoTarget: Number(worker.todayVideoTarget) || 0,
+    })),
   );
 
-  const hasCompletionTargets = targetProgressSummary.target > 0;
+  const hasCompletionTargets = targetProgressSummary.hasTarget;
   const averageTargetCompletion = hasCompletionTargets
-    ? Math.min(
-        100,
-        Math.round(
-          (targetProgressSummary.completed / targetProgressSummary.target) *
-            100,
-        ),
-      )
+    ? targetProgressSummary.completionPercentage
     : null;
 
   const targetCompletionPageSize = 3;
@@ -565,20 +611,20 @@ export default function DashboardPage() {
     let totalTarget = 0;
 
     workerProgressEntries.forEach((w: any, idx: number) => {
-      const target =
-        (Number(w.todayNewsTarget) || 0) +
-        (Number(w.todayVideoTarget) || 0);
-      if (target <= 0) return;
+      const progress = calculateTargetCompletion({
+        newsCount: Number(w.todayNewsCount) || 0,
+        newsTarget: Number(w.todayNewsTarget) || 0,
+        videoCount: Number(w.todayVideoCount) || 0,
+        videoTarget: Number(w.todayVideoTarget) || 0,
+      });
+      if (!progress.hasTarget) return;
 
-      const completed =
-        (Number(w.todayNewsCount) || 0) +
-        (Number(w.todayVideoCount) || 0);
-      totalCompleted += completed;
-      totalTarget += target;
-      if (completed > 0) {
+      totalCompleted += progress.cappedCompleted;
+      totalTarget += progress.totalTarget;
+      if (progress.cappedCompleted > 0) {
         segments.push({
           name: w.name,
-          value: completed,
+          value: progress.cappedCompleted,
           color: WORKER_COLORS[idx % WORKER_COLORS.length],
         });
       }
@@ -876,15 +922,30 @@ export default function DashboardPage() {
                             payload.find((p) => p.dataKey === "target")
                               ?.value || 0,
                           );
+                          const newsTargetVal = Number(
+                            payload[0]?.payload?.newsTarget ?? NaN,
+                          );
+                          const videoTargetVal = Number(
+                            payload[0]?.payload?.videoTarget ?? NaN,
+                          );
                           const pct =
-                            targetVal > 0
-                              ? Math.min(
-                                  100,
-                                  Math.round(
-                                    ((newsVal + videoVal) / targetVal) * 100,
-                                  ),
-                                )
-                              : null;
+                            Number.isFinite(newsTargetVal) &&
+                            Number.isFinite(videoTargetVal) &&
+                            newsTargetVal + videoTargetVal > 0
+                              ? calculateTargetCompletion({
+                                  newsCount: newsVal,
+                                  newsTarget: newsTargetVal,
+                                  videoCount: videoVal,
+                                  videoTarget: videoTargetVal,
+                                }).completionPercentage
+                              : targetVal > 0
+                                ? Math.min(
+                                    100,
+                                    Math.round(
+                                      ((newsVal + videoVal) / targetVal) * 100,
+                                    ),
+                                  )
+                                : null;
 
                           return (
                             <div className="min-w-[175px] rounded-xl border border-slate-700 bg-[#14213D] px-3.5 py-2.5 text-xs text-white shadow-xl">
@@ -1162,28 +1223,17 @@ export default function DashboardPage() {
                           WORKER_CARD_THEMES[
                             workerIndex % WORKER_CARD_THEMES.length
                           ];
-                        const hasDailyTarget =
-                          Number(w.todayNewsTarget || 0) +
-                            Number(w.todayVideoTarget || 0) >
-                          0;
-                        const completion = hasDailyTarget
-                          ? Math.min(
-                              100,
-                              Math.max(
-                                0,
-                                Number(w.targetCompletionPercentage) || 0,
-                              ),
-                            )
-                          : 0;
-                        const isAllMet =
-                          hasDailyTarget &&
-                          (w.status === "TARGET_MET" || completion >= 100);
-                        const totalDone =
-                          Number(w.todayNewsCount || 0) +
-                          Number(w.todayVideoCount || 0);
-                        const totalTarget =
-                          Number(w.todayNewsTarget || 0) +
-                          Number(w.todayVideoTarget || 0);
+                        const rowProgress = calculateTargetCompletion({
+                          newsCount: Number(w.todayNewsCount) || 0,
+                          newsTarget: Number(w.todayNewsTarget) || 0,
+                          videoCount: Number(w.todayVideoCount) || 0,
+                          videoTarget: Number(w.todayVideoTarget) || 0,
+                        });
+                        const hasDailyTarget = rowProgress.hasTarget;
+                        const completion = rowProgress.completionPercentage;
+                        const isAllMet = rowProgress.targetMet;
+                        const totalDone = rowProgress.cappedCompleted;
+                        const totalTarget = rowProgress.totalTarget;
 
                         return (
                           <tr
@@ -1387,19 +1437,14 @@ export default function DashboardPage() {
                         WORKER_CARD_THEMES[
                           workerIndex % WORKER_CARD_THEMES.length
                         ];
-                      const hasDailyTarget =
-                        Number(w.todayNewsTarget || 0) +
-                          Number(w.todayVideoTarget || 0) >
-                        0;
-                      const completion = hasDailyTarget
-                        ? Math.min(
-                            100,
-                            Math.max(
-                              0,
-                              Number(w.targetCompletionPercentage) || 0,
-                            ),
-                          )
-                        : 0;
+                      const cardProgress = calculateTargetCompletion({
+                        newsCount: Number(w.todayNewsCount) || 0,
+                        newsTarget: Number(w.todayNewsTarget) || 0,
+                        videoCount: Number(w.todayVideoCount) || 0,
+                        videoTarget: Number(w.todayVideoTarget) || 0,
+                      });
+                      const hasDailyTarget = cardProgress.hasTarget;
+                      const completion = cardProgress.completionPercentage;
                       return (
                         <div
                           key={w.workerId || workerIndex}
@@ -1844,20 +1889,19 @@ export default function DashboardPage() {
                           idx;
                         const workerColor =
                           WORKER_COLORS[workerIndex % WORKER_COLORS.length];
-                        const totalDone =
-                          (Number(w.todayNewsCount) || 0) +
-                          (Number(w.todayVideoCount) || 0);
-                        const totalTarget =
-                          (Number(w.todayNewsTarget) || 0) +
-                          (Number(w.todayVideoTarget) || 0);
-                        const hasTarget = totalTarget > 0;
+                        const workerProgress = calculateTargetCompletion({
+                          newsCount: Number(w.todayNewsCount) || 0,
+                          newsTarget: Number(w.todayNewsTarget) || 0,
+                          videoCount: Number(w.todayVideoCount) || 0,
+                          videoTarget: Number(w.todayVideoTarget) || 0,
+                        });
+                        const totalDone = workerProgress.hasTarget
+                          ? workerProgress.cappedCompleted
+                          : workerProgress.totalDone;
+                        const totalTarget = workerProgress.totalTarget;
+                        const hasTarget = workerProgress.hasTarget;
                         const completion = hasTarget
-                          ? Math.min(
-                              100,
-                              Math.round(
-                                (Math.max(0, totalDone) / totalTarget) * 100,
-                              ),
-                            )
+                          ? workerProgress.completionPercentage
                           : null;
 
                         const theme =

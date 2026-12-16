@@ -1,7 +1,10 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import type { IAdminDashboardStats } from '@newswork/shared';
+import {
+  calculateTargetCompletion,
+  type IAdminDashboardStats,
+} from '@newswork/shared';
 import { apiRequest } from '@/lib/api';
 import PageHero from '@/components/layout/PageHero';
 import {
@@ -348,7 +351,19 @@ export default function PerformancePage() {
       if (todaySort === 'news') return (b.todayNewsCount ?? 0) - (a.todayNewsCount ?? 0);
       if (todaySort === 'videos') return (b.todayVideoCount ?? 0) - (a.todayVideoCount ?? 0);
       if (todaySort === 'total') return bTotal - aTotal;
-      const pctDiff = (b.targetCompletionPercentage ?? 0) - (a.targetCompletionPercentage ?? 0);
+      const aPct = calculateTargetCompletion({
+        newsCount: a.todayNewsCount ?? 0,
+        newsTarget: a.todayNewsTarget ?? 0,
+        videoCount: a.todayVideoCount ?? 0,
+        videoTarget: a.todayVideoTarget ?? 0,
+      }).completionPercentage;
+      const bPct = calculateTargetCompletion({
+        newsCount: b.todayNewsCount ?? 0,
+        newsTarget: b.todayNewsTarget ?? 0,
+        videoCount: b.todayVideoCount ?? 0,
+        videoTarget: b.todayVideoTarget ?? 0,
+      }).completionPercentage;
+      const pctDiff = bPct - aPct;
       return pctDiff !== 0 ? pctDiff : bTotal - aTotal;
     });
     return list;
@@ -1064,13 +1079,16 @@ export default function PerformancePage() {
                   const nTarget = worker.todayNewsTarget ?? 0;
                   const vCount = worker.todayVideoCount ?? 0;
                   const vTarget = worker.todayVideoTarget ?? 0;
-                  const todayTotal = nCount + vCount;
-                  const pct = Math.min(
-                    100,
-                    Math.max(0, Math.round(worker.targetCompletionPercentage ?? 0))
-                  );
-                  const hasTarget = nTarget + vTarget > 0;
-                  const targetMet = hasTarget && pct >= 100;
+                  const progress = calculateTargetCompletion({
+                    newsCount: nCount,
+                    newsTarget: nTarget,
+                    videoCount: vCount,
+                    videoTarget: vTarget,
+                  });
+                  const todayTotal = progress.totalDone;
+                  const pct = progress.completionPercentage;
+                  const hasTarget = progress.hasTarget;
+                  const targetMet = progress.targetMet;
 
                   return (
                     <div

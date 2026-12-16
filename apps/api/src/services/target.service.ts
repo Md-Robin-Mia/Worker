@@ -8,6 +8,7 @@ import {
   UserRole,
   APP_TIMEZONE,
   getDefaultTargetForWorkerName,
+  calculateTargetCompletion,
 } from '@newswork/shared';
 import mongoose from 'mongoose';
 
@@ -110,10 +111,15 @@ export function getDailyTargetStatus(
   videoCount: number,
   videoTarget: number
 ): { hasTargets: boolean; targetMet: boolean } {
-  const hasTargets = newsTarget + videoTarget > 0;
+  const result = calculateTargetCompletion({
+    newsCount,
+    newsTarget,
+    videoCount,
+    videoTarget,
+  });
   return {
-    hasTargets,
-    targetMet: hasTargets && newsCount >= newsTarget && videoCount >= videoTarget,
+    hasTargets: result.hasTarget,
+    targetMet: result.targetMet,
   };
 }
 
@@ -142,11 +148,12 @@ export async function getWorkerTargetProgress(workerId: string, dateString?: str
 
   const newsTarget = target?.newsTarget || 0;
   const videoTarget = target?.videoTarget || 0;
-
-  const newsCompletionPercentage =
-    newsTarget > 0 ? Math.min(100, Math.round((newsCount / newsTarget) * 100)) : 100;
-  const videoCompletionPercentage =
-    videoTarget > 0 ? Math.min(100, Math.round((videoCount / videoTarget) * 100)) : 100;
+  const completion = calculateTargetCompletion({
+    newsCount,
+    newsTarget,
+    videoCount,
+    videoTarget,
+  });
 
   return {
     date: targetDate,
@@ -154,10 +161,13 @@ export async function getWorkerTargetProgress(workerId: string, dateString?: str
     videoTarget,
     newsCount,
     videoCount,
-    remainingNews: Math.max(0, newsTarget - newsCount),
-    remainingVideos: Math.max(0, videoTarget - videoCount),
-    newsCompletionPercentage,
-    videoCompletionPercentage,
+    remainingNews: completion.remainingNews,
+    remainingVideos: completion.remainingVideos,
+    newsCompletionPercentage: completion.newsCompletionPercentage,
+    videoCompletionPercentage: completion.videoCompletionPercentage,
+    targetCompletionPercentage: completion.completionPercentage,
+    targetMet: completion.targetMet,
+    status: completion.status,
   };
 }
 
@@ -246,10 +256,12 @@ export async function getDailyWorkersProgress(
     const totalNews = totalNewsMap.get(id) || 0;
     const totalVideos = totalVideoMap.get(id) || 0;
 
-    const totalTarget = t.newsTarget + t.videoTarget;
-    const totalTodayWork = todayNews + todayVideos;
-    const targetCompletionPercentage =
-      totalTarget > 0 ? Math.min(100, Math.round((totalTodayWork / totalTarget) * 100)) : 100;
+    const progress = calculateTargetCompletion({
+      newsCount: todayNews,
+      newsTarget: t.newsTarget,
+      videoCount: todayVideos,
+      videoTarget: t.videoTarget,
+    });
 
     return {
       workerId: id,
@@ -263,9 +275,10 @@ export async function getDailyWorkersProgress(
       todayVideoTarget: t.videoTarget,
       totalNews,
       totalVideos,
-      totalTodayWork,
-      targetCompletionPercentage,
-      status: totalTodayWork >= totalTarget && totalTarget > 0 ? 'TARGET_MET' : 'IN_PROGRESS',
+      totalTodayWork: progress.totalDone,
+      targetCompletionPercentage: progress.completionPercentage,
+      targetMet: progress.targetMet,
+      status: progress.status,
     };
   });
 }

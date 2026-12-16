@@ -5,8 +5,11 @@ import {
   CreateWordPressSiteSchema,
   UpdateWordPressSiteSchema,
   UserRole,
+  deduplicateWordPressSitesByUrl,
+  getCanonicalWordPressSiteKey,
   maskSecretHint,
   mergeUniqueWordPressCategories,
+  normalizeWordPressPostTitle,
   normalizeWordPressSiteUrl,
   parseBulkWordPressSitesText,
   type IWordPressSite,
@@ -25,6 +28,8 @@ import {
   runWithConcurrency,
   testWordPressConnection,
 } from '../services/wordpress.service';
+
+const activeBroadcastLocks = new Map<string, Promise<any>>();
 
 function serializeSite(
   site: any,
@@ -155,15 +160,24 @@ export async function createWordPressSites(req: AuthRequest, res: Response): Pro
 
     for (const item of candidateSites) {
       let normalizedUrl: string;
+      let canonicalKey: string;
       try {
         normalizedUrl = normalizeWordPressSiteUrl(item.siteUrl);
+        canonicalKey = getCanonicalWordPressSiteKey(normalizedUrl);
       } catch (err: any) {
         skipped.push({ siteUrl: item.siteUrl, reason: err?.message || 'Invalid URL' });
         continue;
       }
 
-      const existing = await WordPressSiteModel.findOne({ siteUrl: normalizedUrl });
-      if (existing) {
+      const existingSites = await WordPressSiteModel.find().select('siteUrl');
+      const hasDuplicate = existingSites.some((doc) => {
+        try {
+          return getCanonicalWordPressSiteKey(doc.siteUrl) === canonicalKey;
+        } catch {
+          return doc.siteUrl.toLowerCase() === normalizedUrl.toLowerCase();
+        }
+      });
+      if (hasDuplicate) {
         skipped.push({ siteUrl: normalizedUrl, reason: 'WordPress site is already added' });
         continue;
       }
@@ -290,9 +304,14 @@ export async function updateWordPressSite(req: AuthRequest, res: Response): Prom
     if (updates.name !== undefined) site.name = updates.name.trim();
     if (updates.siteUrl !== undefined) {
       const normalizedUrl = normalizeWordPressSiteUrl(updates.siteUrl);
-      const conflict = await WordPressSiteModel.findOne({
-        siteUrl: normalizedUrl,
-        _id: { $ne: site._id },
+      const canonicalKey = getCanonicalWordPressSiteKey(normalizedUrl);
+      const otherSites = await WordPressSiteModel.find({ _id: { $ne: site._id } }).select('siteUrl');
+      const conflict = otherSites.some((other) => {
+        try {
+          return getCanonicalWordPressSiteKey(other.siteUrl) === canonicalKey;
+        } catch {
+          return other.siteUrl.toLowerCase() === normalizedUrl.toLowerCase();
+        }
       });
       if (conflict) {
         res.status(400).json({ success: false, message: 'Another WordPress site uses this URL' });
@@ -542,6 +561,7 @@ export async function publishWordPressPost(req: AuthRequest, res: Response): Pro
       siteIds,
       autoSubmit,
       creditWorkerId,
+      idempotencyKey,
     } = req.body;
 
     const uniqueSiteIds = Array.from(new Set<string>(siteIds)).filter((id) =>
@@ -552,10 +572,75 @@ export async function publishWordPressPost(req: AuthRequest, res: Response): Pro
       return;
     }
 
-    const sites = (await WordPressSiteModel.find({
+    const cleanIdempotencyKey =
+      typeof idempotencyKey === 'string' && idempotencyKey.trim()
+        ? idempotencyKey.trim()
+        : null;
+    const sortedIdsKey = [...uniqueSiteIds].sort().join(',');
+    const fingerprintKey = `${req.user._id.toString()}::${normalizeWordPressPostTitle(title)}::${category.trim().toLowerCase()}::${status || 'publish'}::${sortedIdsKey}`;
+    const lockKeys = [
+      ...(cleanIdempotencyKey ? [`idem:${req.user._id.toString()}:${cleanIdempotencyKey}`] : []),
+      `fp:${fingerprintKey}`,
+    ];
+
+    for (const key of lockKeys) {
+      const existingLock = activeBroadcastLocks.get(key);
+      if (existingLock) {
+        const sharedBroadcast = await existingLock;
+        res.status(200).json({
+          success: sharedBroadcast.publishedCount > 0,
+          message:
+            sharedBroadcast.publishedCount > 0
+              ? `Published to ${sharedBroadcast.publishedCount}/${sharedBroadcast.totalSites} WordPress sites${sharedBroadcast.autoSubmit ? ` and auto-submitted ${sharedBroadcast.submittedCount} news links` : ''}.`
+              : 'Failed to publish to selected WordPress sites. Check individual site errors below.',
+          data: sharedBroadcast,
+        });
+        return;
+      }
+    }
+
+    if (cleanIdempotencyKey) {
+      const existingByKey = await WordPressBroadcastModel.findOne({
+        authorId: req.user._id,
+        idempotencyKey: cleanIdempotencyKey,
+      }).sort({ createdAt: -1 });
+      if (existingByKey) {
+        res.status(200).json({
+          success: existingByKey.publishedCount > 0,
+          message:
+            existingByKey.publishedCount > 0
+              ? `Already published to ${existingByKey.publishedCount}/${existingByKey.totalSites} WordPress sites (duplicate request prevented).`
+              : 'Previous broadcast attempt already recorded.',
+          data: existingByKey,
+        });
+        return;
+      }
+    }
+
+    const recentWindowStart = new Date(Date.now() - 90 * 1000);
+    const recentSameTitle = await WordPressBroadcastModel.findOne({
+      authorId: req.user._id,
+      status: status || 'publish',
+      publishedCount: { $gt: 0 },
+      createdAt: { $gte: recentWindowStart },
+    }).sort({ createdAt: -1 });
+    if (
+      recentSameTitle &&
+      normalizeWordPressPostTitle(recentSameTitle.title) === normalizeWordPressPostTitle(title)
+    ) {
+      res.status(200).json({
+        success: true,
+        message: `Already published "${recentSameTitle.title}" across ${recentSameTitle.publishedCount} WordPress sites (duplicate broadcast prevented).`,
+        data: recentSameTitle,
+      });
+      return;
+    }
+
+    const rawSites = (await WordPressSiteModel.find({
       _id: { $in: uniqueSiteIds },
       active: true,
     }).select('+encryptedAppPassword')) as IWordPressSiteDocument[];
+    const sites = deduplicateWordPressSitesByUrl(rawSites);
 
     if (sites.length === 0) {
       res.status(400).json({
@@ -589,65 +674,82 @@ export async function publishWordPressPost(req: AuthRequest, res: Response): Pro
       }
     }
 
-    const results = await publishWordPressBroadcast({
-      sites,
-      title,
-      content,
-      category,
-      tags,
-      featuredImageUrl,
-      featuredImageData,
-      featuredImageName,
-      status: status || 'publish',
-      autoSubmit: autoSubmit ?? true,
-      creditUser,
-      ipAddress: req.ip,
-      userAgent: req.headers['user-agent'],
-    });
-
-    const publishedCount = results.filter((r) => r.publishSuccess).length;
-    const submittedCount = results.filter((r) => r.submitSuccess).length;
-    const failedCount = results.filter((r) => !r.publishSuccess).length;
-
-    const broadcast = await WordPressBroadcastModel.create({
-      title: title.trim(),
-      category,
-      status: status || 'publish',
-      autoSubmit: autoSubmit ?? true,
-      authorId: req.user._id,
-      authorName: req.user.name,
-      creditWorkerId: creditUser._id,
-      creditWorkerName: creditUser.name,
-      totalSites: results.length,
-      publishedCount,
-      submittedCount,
-      failedCount,
-      results,
-    });
-
-    await logActivity({
-      userId: req.user._id,
-      userName: req.user.name,
-      userRole: req.user.role,
-      action: ActivityAction.PUBLISH_WORDPRESS_POST,
-      recordId: broadcast._id.toString(),
-      recordType: 'WordPressBroadcast',
-      metadata: {
+    const broadcastPromise = (async () => {
+      const results = await publishWordPressBroadcast({
+        sites,
         title,
+        content,
+        category,
+        tags,
+        featuredImageUrl,
+        featuredImageData,
+        featuredImageName,
+        status: status || 'publish',
+        autoSubmit: autoSubmit ?? true,
+        creditUser,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+
+      const publishedCount = results.filter((r) => r.publishSuccess).length;
+      const submittedCount = results.filter((r) => r.submitSuccess).length;
+      const failedCount = results.filter((r) => !r.publishSuccess).length;
+
+      const broadcast = await WordPressBroadcastModel.create({
+        title: title.trim(),
+        category,
+        status: status || 'publish',
+        autoSubmit: autoSubmit ?? true,
+        authorId: req.user!._id,
+        authorName: req.user!.name,
+        creditWorkerId: creditUser._id,
+        creditWorkerName: creditUser.name,
         totalSites: results.length,
         publishedCount,
         submittedCount,
         failedCount,
-      },
-      ipAddress: req.ip,
-      userAgent: req.headers['user-agent'],
+        idempotencyKey: cleanIdempotencyKey,
+        results,
+      });
+
+      await logActivity({
+        userId: req.user!._id,
+        userName: req.user!.name,
+        userRole: req.user!.role,
+        action: ActivityAction.PUBLISH_WORDPRESS_POST,
+        recordId: broadcast._id.toString(),
+        recordType: 'WordPressBroadcast',
+        metadata: {
+          title,
+          totalSites: results.length,
+          publishedCount,
+          submittedCount,
+          failedCount,
+        },
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+
+      return broadcast;
+    })().finally(() => {
+      for (const key of lockKeys) {
+        activeBroadcastLocks.delete(key);
+      }
     });
+
+    for (const key of lockKeys) {
+      activeBroadcastLocks.set(key, broadcastPromise);
+    }
+
+    const broadcast = await broadcastPromise;
+    const publishedCount = broadcast.publishedCount;
+    const submittedCount = broadcast.submittedCount;
 
     res.status(201).json({
       success: publishedCount > 0,
       message:
         publishedCount > 0
-          ? `Published to ${publishedCount}/${results.length} WordPress sites${autoSubmit ? ` and auto-submitted ${submittedCount} news links` : ''}.`
+          ? `Published to ${publishedCount}/${broadcast.totalSites} WordPress sites${autoSubmit ? ` and auto-submitted ${submittedCount} news links` : ''}.`
           : 'Failed to publish to selected WordPress sites. Check individual site errors below.',
       data: broadcast,
     });

@@ -14,7 +14,12 @@ import {
   getDailyWorkersProgress,
   ensureDefaultDailyTargetsForDate,
 } from '../services/target.service';
-import { SubmissionStatus, UserRole } from '@newswork/shared';
+import {
+  SubmissionStatus,
+  UserRole,
+  calculateTargetCompletion,
+  aggregateTargetCompletion,
+} from '@newswork/shared';
 import mongoose from 'mongoose';
 
 interface OverviewBucket {
@@ -22,6 +27,8 @@ interface OverviewBucket {
   news: number;
   videos: number;
   target: number;
+  newsTarget?: number;
+  videoTarget?: number;
 }
 
 interface OverviewAnalytics {
@@ -124,7 +131,14 @@ async function buildOverviewAnalytics(
     ]),
     DailyTargetModel.aggregate([
       { $match: { ...workerMatch, date: { $gte: day28StartStr, $lte: todayDhaka } } },
-      { $group: { _id: '$date', total: { $sum: { $add: ['$newsTarget', '$videoTarget'] } } } },
+      {
+        $group: {
+          _id: '$date',
+          total: { $sum: { $add: ['$newsTarget', '$videoTarget'] } },
+          newsTarget: { $sum: '$newsTarget' },
+          videoTarget: { $sum: '$videoTarget' },
+        },
+      },
     ]),
     NewsSubmissionModel.aggregate([
       { $match: { ...submissionBaseMatch, submittedAt: { $gte: monthStartUtc } } },
@@ -150,6 +164,8 @@ async function buildOverviewAnalytics(
         $group: {
           _id: { $substrBytes: ['$date', 0, 7] },
           total: { $sum: { $add: ['$newsTarget', '$videoTarget'] } },
+          newsTarget: { $sum: '$newsTarget' },
+          videoTarget: { $sum: '$videoTarget' },
         },
       },
     ]),
@@ -177,6 +193,8 @@ async function buildOverviewAnalytics(
         $group: {
           _id: { $substrBytes: ['$date', 0, 4] },
           total: { $sum: { $add: ['$newsTarget', '$videoTarget'] } },
+          newsTarget: { $sum: '$newsTarget' },
+          videoTarget: { $sum: '$videoTarget' },
         },
       },
     ]),
@@ -188,28 +206,57 @@ async function buildOverviewAnalytics(
     return map;
   };
 
+  const toTargetMap = (
+    rows: Array<{ _id: string; total?: number; newsTarget?: number; videoTarget?: number }>
+  ) => {
+    const map = new Map<string, { total: number; newsTarget: number; videoTarget: number }>();
+    rows.forEach((r) =>
+      map.set(r._id, {
+        total: r.total ?? 0,
+        newsTarget: r.newsTarget ?? 0,
+        videoTarget: r.videoTarget ?? 0,
+      })
+    );
+    return map;
+  };
+
   const dNews = toMap(dailyNewsAgg);
   const dVideos = toMap(dailyVideoAgg);
-  const dTargets = toMap(dailyTargetAgg);
+  const dTargets = toTargetMap(dailyTargetAgg);
 
-  const days28: Array<{ key: string; name: string; news: number; videos: number; target: number }> = [];
+  const days28: Array<{
+    key: string;
+    name: string;
+    news: number;
+    videos: number;
+    target: number;
+    newsTarget: number;
+    videoTarget: number;
+  }> = [];
   for (let i = 27; i >= 0; i--) {
     const key = shiftDhakaDate(todayDhaka, -i);
+    const targetEntry = dTargets.get(key);
     days28.push({
       key,
       name: formatShortDay(key),
       news: dNews.get(key) || 0,
       videos: dVideos.get(key) || 0,
-      target: dTargets.get(key) || 0,
+      target: targetEntry?.total || 0,
+      newsTarget: targetEntry?.newsTarget || 0,
+      videoTarget: targetEntry?.videoTarget || 0,
     });
   }
 
-  const daily: OverviewBucket[] = days28.slice(-7).map(({ name, news, videos, target }) => ({
-    name,
-    news,
-    videos,
-    target,
-  }));
+  const daily: OverviewBucket[] = days28
+    .slice(-7)
+    .map(({ name, news, videos, target, newsTarget, videoTarget }) => ({
+      name,
+      news,
+      videos,
+      target,
+      newsTarget,
+      videoTarget,
+    }));
 
   const weekly: OverviewBucket[] = [];
   for (let w = 0; w < 4; w++) {
@@ -221,28 +268,40 @@ async function buildOverviewAnalytics(
       news: slice.reduce((sum, item) => sum + item.news, 0),
       videos: slice.reduce((sum, item) => sum + item.videos, 0),
       target: slice.reduce((sum, item) => sum + item.target, 0),
+      newsTarget: slice.reduce((sum, item) => sum + item.newsTarget, 0),
+      videoTarget: slice.reduce((sum, item) => sum + item.videoTarget, 0),
     });
   }
 
   const mNews = toMap(monthlyNewsAgg);
   const mVideos = toMap(monthlyVideoAgg);
-  const mTargets = toMap(monthlyTargetAgg);
-  const monthly: OverviewBucket[] = monthBuckets.map((b) => ({
-    name: b.name,
-    news: mNews.get(b.key) || 0,
-    videos: mVideos.get(b.key) || 0,
-    target: mTargets.get(b.key) || 0,
-  }));
+  const mTargets = toTargetMap(monthlyTargetAgg);
+  const monthly: OverviewBucket[] = monthBuckets.map((b) => {
+    const targetEntry = mTargets.get(b.key);
+    return {
+      name: b.name,
+      news: mNews.get(b.key) || 0,
+      videos: mVideos.get(b.key) || 0,
+      target: targetEntry?.total || 0,
+      newsTarget: targetEntry?.newsTarget || 0,
+      videoTarget: targetEntry?.videoTarget || 0,
+    };
+  });
 
   const yNews = toMap(yearlyNewsAgg);
   const yVideos = toMap(yearlyVideoAgg);
-  const yTargets = toMap(yearlyTargetAgg);
-  const yearly: OverviewBucket[] = yearBuckets.map((yr) => ({
-    name: yr,
-    news: yNews.get(yr) || 0,
-    videos: yVideos.get(yr) || 0,
-    target: yTargets.get(yr) || 0,
-  }));
+  const yTargets = toTargetMap(yearlyTargetAgg);
+  const yearly: OverviewBucket[] = yearBuckets.map((yr) => {
+    const targetEntry = yTargets.get(yr);
+    return {
+      name: yr,
+      news: yNews.get(yr) || 0,
+      videos: yVideos.get(yr) || 0,
+      target: targetEntry?.total || 0,
+      newsTarget: targetEntry?.newsTarget || 0,
+      videoTarget: targetEntry?.videoTarget || 0,
+    };
+  });
 
   return { daily, weekly, monthly, yearly };
 }
@@ -395,17 +454,15 @@ export async function getAdminDashboardStats(req: AuthRequest, res: Response): P
       total: performer.totalWorks,
     }));
 
-    // Calculate real target completion rate based on real daily targets
-    let totalAssignedTargets = 0;
-    let totalCompletedToday = 0;
-    dailyWorkersProgress.forEach((w) => {
-      totalAssignedTargets += (w.todayNewsTarget || 0) + (w.todayVideoTarget || 0);
-      totalCompletedToday += (w.todayNewsCount || 0) + (w.todayVideoCount || 0);
-    });
-    const targetCompletionRate =
-      totalAssignedTargets > 0
-        ? Math.min(100, Math.round((totalCompletedToday / totalAssignedTargets) * 100))
-        : 0;
+    // Calculate real target completion rate capped per worker and category
+    const { completionPercentage: targetCompletionRate } = aggregateTargetCompletion(
+      dailyWorkersProgress.map((w) => ({
+        newsCount: w.todayNewsCount || 0,
+        newsTarget: w.todayNewsTarget || 0,
+        videoCount: w.todayVideoCount || 0,
+        videoTarget: w.todayVideoTarget || 0,
+      }))
+    );
 
     const publishingTrend = overviewAnalytics.daily.map(({ name, news, videos }) => ({
       date: name,
@@ -564,15 +621,14 @@ export async function getManagerDashboardStats(req: AuthRequest, res: Response):
     const flaggedCount = flaggedNews + flaggedVideos;
     const revokedCount = revokedNews + revokedVideos;
 
-    const totalTodayWork = todayNews + todayVideos;
-    const totalTodayTargets = dailyWorkersProgress.reduce(
-      (sum, w) => sum + w.todayNewsTarget + w.todayVideoTarget,
-      0
+    const { completionPercentage: targetCompletionRate } = aggregateTargetCompletion(
+      dailyWorkersProgress.map((w) => ({
+        newsCount: w.todayNewsCount || 0,
+        newsTarget: w.todayNewsTarget || 0,
+        videoCount: w.todayVideoCount || 0,
+        videoTarget: w.todayVideoTarget || 0,
+      }))
     );
-    const targetCompletionRate =
-      totalTodayTargets > 0
-        ? Math.min(100, Math.round((totalTodayWork / totalTodayTargets) * 100))
-        : 100;
 
     const overviewAnalytics = await buildOverviewAnalytics(workerIds);
 
@@ -646,12 +702,13 @@ export async function getWorkerDashboardStats(req: AuthRequest, res: Response): 
       .sort({ submittedAt: -1 })
       .limit(5);
 
-    const workerTotalTarget = progress.newsTarget + progress.videoTarget;
-    const workerTotalDone = progress.newsCount + progress.videoCount;
-    const targetCompletionRate =
-      workerTotalTarget > 0
-        ? Math.min(100, Math.round((workerTotalDone / workerTotalTarget) * 100))
-        : 0;
+    const workerCompletion = calculateTargetCompletion({
+      newsCount: progress.newsCount,
+      newsTarget: progress.newsTarget,
+      videoCount: progress.videoCount,
+      videoTarget: progress.videoTarget,
+    });
+    const targetCompletionRate = workerCompletion.completionPercentage;
 
     res.json({
       success: true,

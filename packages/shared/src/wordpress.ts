@@ -69,6 +69,35 @@ export function normalizeWordPressSiteUrl(rawUrl: string): string {
   return `${parsed.origin}${cleanPath}`;
 }
 
+export function getCanonicalWordPressSiteKey(rawUrl: string): string {
+  const normalized = normalizeWordPressSiteUrl(rawUrl);
+  const parsed = new URL(normalized);
+  const bareHost = parsed.hostname.toLowerCase().replace(/^www\./, '');
+  const cleanPath = parsed.pathname.replace(/\/+$/, '').toLowerCase();
+  return `${bareHost}${cleanPath}`;
+}
+
+export function deduplicateWordPressSitesByUrl<T extends { siteUrl: string }>(
+  sites: readonly T[],
+): T[] {
+  const seen = new Set<string>();
+  const unique: T[] = [];
+
+  for (const site of sites) {
+    let key: string;
+    try {
+      key = getCanonicalWordPressSiteKey(site.siteUrl);
+    } catch {
+      key = String(site.siteUrl || '').trim().toLowerCase();
+    }
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    unique.push(site);
+  }
+
+  return unique;
+}
+
 export function assertSafeExternalImageUrl(rawUrl: string): string {
   const trimmed = rawUrl.trim();
   if (!trimmed) {
@@ -499,6 +528,87 @@ export function mergeUniqueWordPressCategories(
   return merged;
 }
 
+export function normalizeWordPressPostTitle(rawTitle: string): string {
+  const withoutTags = String(rawTitle || '').replace(/<[^>]*>/g, ' ');
+  return decodeBasicHtmlEntities(withoutTags)
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+export function parseWordPressGmtTimestamp(
+  dateGmt?: string | null,
+  dateFallback?: string | null,
+): number | null {
+  const rawGmt = typeof dateGmt === 'string' ? dateGmt.trim() : '';
+  if (rawGmt) {
+    const hasTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(rawGmt);
+    const ms = Date.parse(hasTz ? rawGmt : `${rawGmt}Z`);
+    if (Number.isFinite(ms)) return ms;
+  }
+
+  const rawDate = typeof dateFallback === 'string' ? dateFallback.trim() : '';
+  if (rawDate) {
+    const ms = Date.parse(rawDate);
+    if (Number.isFinite(ms)) return ms;
+  }
+
+  return null;
+}
+
+export interface WordPressExistingPostLike {
+  id?: number;
+  link?: string;
+  guid?: { rendered?: string };
+  status?: string;
+  title?: { rendered?: string } | string;
+  date_gmt?: string;
+  date?: string;
+}
+
+export function findRecentDuplicateWordPressPost(
+  posts: ReadonlyArray<WordPressExistingPostLike>,
+  targetTitle: string,
+  options?: {
+    nowMs?: number;
+    windowMs?: number;
+  },
+): { id: number; link: string; status: string } | null {
+  if (!Array.isArray(posts) || posts.length === 0) return null;
+
+  const targetKey = normalizeWordPressPostTitle(targetTitle);
+  if (!targetKey) return null;
+
+  const nowMs = options?.nowMs ?? Date.now();
+  const windowMs = options?.windowMs ?? 30 * 60 * 1000;
+
+  for (const post of posts) {
+    const rawPostTitle =
+      typeof post?.title === 'string' ? post.title : post?.title?.rendered || '';
+    const postKey = normalizeWordPressPostTitle(rawPostTitle);
+    if (!postKey || postKey !== targetKey) continue;
+
+    const status = String(post?.status || 'publish').toLowerCase();
+    if (status === 'trash' || status === 'auto-draft') continue;
+
+    const createdMs = parseWordPressGmtTimestamp(post?.date_gmt, post?.date);
+    if (createdMs !== null && nowMs - createdMs > windowMs) {
+      continue;
+    }
+
+    const link = String(post?.link || post?.guid?.rendered || '').trim();
+    if (typeof post?.id === 'number' && link) {
+      return {
+        id: post.id,
+        link,
+        status: post?.status || 'publish',
+      };
+    }
+  }
+
+  return null;
+}
+
 const CATEGORY_SYNONYMS: Record<string, string[]> = {
   national: ['national', 'bangladesh', 'jatio', 'desh', 'saradesh', 'জাতীয়', 'বাংলাদেশ', 'সারাদেশ'],
   politics: ['politics', 'political', 'rajniti', 'election', 'রাজনীতি', 'নির্বাচন'],
@@ -712,4 +822,5 @@ export const WordPressBroadcastSchema = z.object({
   siteIds: z.array(z.string().min(1)).min(1, 'Select at least one WordPress site'),
   autoSubmit: z.boolean().default(true),
   creditWorkerId: z.string().optional().nullable(),
+  idempotencyKey: z.string().trim().min(8).max(128).optional(),
 });
