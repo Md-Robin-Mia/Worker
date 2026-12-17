@@ -269,7 +269,7 @@ export default function DailyReportPage() {
             <button
               type="button"
               onClick={() => setSelectedDate(todayDhaka)}
-              className="inline-flex h-11 shrink-0 items-center rounded-xl border border-white/25 bg-white/15 px-3.5 text-xs font-bold text-white whitespace-nowrap transition hover:bg-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75"
+              className="inline-flex h-11 shrink-0 items-center rounded-xl border border-white/30 bg-white/15 px-3.5 text-xs font-bold text-white whitespace-nowrap backdrop-blur-md transition hover:bg-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75"
             >
               {t('today')}
             </button>
@@ -279,7 +279,7 @@ export default function DailyReportPage() {
             type="button"
             onClick={() => setReloadKey((k) => k + 1)}
             disabled={loading}
-            className="inline-flex h-11 shrink-0 items-center gap-2 rounded-xl border border-white/25 bg-white/15 px-3.5 text-xs font-bold text-white whitespace-nowrap transition hover:bg-white/25 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75"
+            className="inline-flex h-11 shrink-0 items-center gap-2 rounded-xl border border-white/30 bg-white/15 px-3.5 text-xs font-bold text-white whitespace-nowrap backdrop-blur-md transition hover:bg-white/25 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75"
           >
             <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${loading ? 'animate-spin' : ''}`} />
             <span>{t('refresh')}</span>
@@ -289,7 +289,7 @@ export default function DailyReportPage() {
             type="button"
             onClick={handleExportCsv}
             disabled={loading || visibleWorkers.length === 0}
-            className="inline-flex h-11 shrink-0 items-center gap-2 rounded-xl bg-white px-4 text-xs font-bold text-[#14213D] shadow-sm whitespace-nowrap transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75"
+            className="inline-flex h-11 shrink-0 items-center gap-2 rounded-xl border border-white/50 bg-white/95 px-4 text-xs font-bold text-[#2D49D8] shadow-sm whitespace-nowrap backdrop-blur-md transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75"
           >
             <Download className="h-3.5 w-3.5 shrink-0" />
             <span>{t('exportCsv')}</span>
@@ -300,7 +300,7 @@ export default function DailyReportPage() {
       {error && (
         <div
           role="alert"
-          className="flex flex-col gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800 sm:flex-row sm:items-center sm:justify-between"
+          className="flex flex-col gap-3 rounded-2xl border border-rose-200/80 bg-rose-50/90 px-4 py-3 text-xs font-medium text-rose-800 backdrop-blur-md sm:flex-row sm:items-center sm:justify-between"
         >
           <span className="flex items-center gap-2">
             <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
@@ -317,24 +317,28 @@ export default function DailyReportPage() {
         </div>
       )}
 
-      {/* 4-COLUMN VIBRANT KPI STRIP */}
+      {/* 4-COLUMN GLASSY NEWSWORK KPI STRIP */}
       <section aria-label={t('title')} className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         {summaryCards.map((card) => {
           const Icon = card.icon;
           return (
             <div
               key={card.label}
-              className={`relative flex flex-col justify-between overflow-hidden rounded-[22px] border border-white/20 bg-gradient-to-br p-4 text-white shadow-lg sm:p-5 ${card.gradient}`}
+              className={`relative flex flex-col justify-between overflow-hidden rounded-[22px] border border-white/35 bg-gradient-to-br p-4 text-white shadow-[0_14px_32px_-12px_rgba(30,41,59,0.28),inset_0_1px_1px_rgba(255,255,255,0.45)] backdrop-blur-xl sm:p-5 ${card.gradient}`}
             >
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute -right-5 -top-5 h-20 w-20 rounded-full bg-white/15 blur-xl"
+                className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 via-white/[0.04] to-transparent"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -right-5 -top-5 h-24 w-24 rounded-full bg-white/15 blur-xl"
               />
               <div className="relative flex items-center justify-between gap-2">
-                <p className="text-[11px] font-bold leading-tight text-white/90 sm:text-xs">
+                <p className="text-[11px] font-bold leading-tight text-white/95 sm:text-xs">
                   {card.label}
                 </p>
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/15 text-white sm:h-9 sm:w-9">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/30 bg-white/20 text-white backdrop-blur-md sm:h-9 sm:w-9">
                   <Icon className="h-4 w-4" />
                 </span>
               </div>
@@ -342,7 +346,7 @@ export default function DailyReportPage() {
                 <p className="text-2xl font-black leading-none tracking-tight tabular-nums text-white sm:text-3xl">
                   {loading ? '—' : card.value}
                 </p>
-                <p className="mt-2 truncate text-[11px] font-medium tabular-nums text-white/80">
+                <p className="mt-2 truncate text-[11px] font-medium tabular-nums text-white/85">
                   {loading ? '—' : card.subtext}
                 </p>
               </div>
@@ -351,312 +355,342 @@ export default function DailyReportPage() {
         })}
       </section>
 
-      {/* WORKER DAILY REPORT LEDGER */}
-      <section className="overflow-hidden rounded-[24px] border border-slate-200/80 bg-white shadow-[0_2px_12px_-4px_rgba(20,33,61,0.06)]">
-        {/* Toolbar Header */}
-        <div className="flex flex-col gap-4 border-b border-slate-200/80 p-5 lg:px-6">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h2 className="text-base font-extrabold tracking-tight text-slate-900">
-                {t('title')}
-              </h2>
-              <p className="mt-0.5 text-xs font-medium tabular-nums text-slate-500">
-                {formatReadableDate(report?.date || selectedDate)} ·{' '}
-                {t('showingCount', {
-                  shown: numberFormat.format(visibleWorkers.length),
-                  total: numberFormat.format(enrichedWorkers.length),
-                })}
-              </p>
-            </div>
+      {/* FROSTED GLASS WORKER DAILY REPORT LEDGER */}
+      <section className="overflow-hidden rounded-[26px] border border-white/80 bg-white/75 shadow-[0_20px_50px_-24px_rgba(45,73,216,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-indigo-100/80 backdrop-blur-2xl">
+        {/* Vibrant NewsWork Frosted Gradient Toolbar Header */}
+        <div className="relative overflow-hidden border-b border-white/25 bg-gradient-to-r from-[#172554] via-[#2D49D8] to-[#4E6BFF] p-5 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.45)] backdrop-blur-xl lg:px-6">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-14 -top-14 h-44 w-44 rounded-full bg-white/15 blur-2xl"
+          />
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative min-w-[200px] flex-1 sm:w-56 sm:flex-none">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={t('searchPlaceholder')}
-                  aria-label={t('searchPlaceholder')}
-                  className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-8 pr-3 text-xs font-medium text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-[#4E6BFF] focus:bg-white focus:ring-2 focus:ring-[#4E6BFF]/15"
-                />
+          <div className="relative flex flex-col gap-4">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex items-start gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/30 bg-white/20 text-white backdrop-blur-md">
+                  <CalendarDays className="h-4 w-4" />
+                </span>
+                <div>
+                  <h2 className="text-base font-extrabold tracking-tight text-white">
+                    {t('title')}
+                  </h2>
+                  <p className="mt-0.5 text-xs font-medium tabular-nums text-blue-100">
+                    {formatReadableDate(report?.date || selectedDate)} ·{' '}
+                    {t('showingCount', {
+                      shown: numberFormat.format(visibleWorkers.length),
+                      total: numberFormat.format(enrichedWorkers.length),
+                    })}
+                  </p>
+                </div>
               </div>
 
-              {departments.length > 1 && (
-                <select
-                  aria-label={t('allDepartments')}
-                  value={departmentFilter}
-                  onChange={(e) => setDepartmentFilter(e.target.value)}
-                  className="h-10 rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-xs font-semibold text-slate-700 outline-none transition focus:border-[#4E6BFF] focus:bg-white"
-                >
-                  <option value="all">{t('allDepartments')}</option>
-                  {departments.map((dept) => (
-                    <option key={dept} value={dept}>
-                      {dept}
-                    </option>
-                  ))}
-                </select>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative min-w-[200px] flex-1 sm:w-56 sm:flex-none">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/75" />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={t('searchPlaceholder')}
+                    aria-label={t('searchPlaceholder')}
+                    className="h-10 w-full rounded-xl border border-white/30 bg-white/15 pl-8 pr-3 text-xs font-medium text-white placeholder:text-white/75 outline-none backdrop-blur-md transition focus:border-white focus:bg-white/25"
+                  />
+                </div>
 
-              <select
-                aria-label={t('sortCompletion')}
-                value={sortKey}
-                onChange={(e) => setSortKey(e.target.value as DailyReportSortKey)}
-                className="h-10 rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-xs font-semibold text-slate-700 outline-none transition focus:border-[#4E6BFF] focus:bg-white"
+                {departments.length > 1 && (
+                  <select
+                    aria-label={t('allDepartments')}
+                    value={departmentFilter}
+                    onChange={(e) => setDepartmentFilter(e.target.value)}
+                    className="h-10 rounded-xl border border-white/30 bg-white/15 px-3 text-xs font-semibold text-white outline-none backdrop-blur-md transition focus:border-white focus:bg-white/25 [&_option]:text-slate-900"
+                  >
+                    <option value="all">{t('allDepartments')}</option>
+                    {departments.map((dept) => (
+                      <option key={dept} value={dept}>
+                        {dept}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                <select
+                  aria-label={t('sortCompletion')}
+                  value={sortKey}
+                  onChange={(e) => setSortKey(e.target.value as DailyReportSortKey)}
+                  className="h-10 rounded-xl border border-white/30 bg-white/15 px-3 text-xs font-semibold text-white outline-none backdrop-blur-md transition focus:border-white focus:bg-white/25 [&_option]:text-slate-900"
+                >
+                  <option value="completion">{t('sortCompletion')}</option>
+                  <option value="news">{t('sortNews')}</option>
+                  <option value="videos">{t('sortVideos')}</option>
+                  <option value="name">{t('sortName')}</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Frosted Segmented Status Filter Tabs */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div
+                role="tablist"
+                aria-label={t('targetStatus')}
+                className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-white/25 bg-white/15 p-1 backdrop-blur-md"
               >
-                <option value="completion">{t('sortCompletion')}</option>
-                <option value="news">{t('sortNews')}</option>
-                <option value="videos">{t('sortVideos')}</option>
-                <option value="name">{t('sortName')}</option>
-              </select>
+                {statusTabs.map((tab) => {
+                  const isActive = statusFilter === tab.key;
+                  return (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      onClick={() => setStatusFilter(tab.key)}
+                      className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-bold whitespace-nowrap transition-colors ${
+                        isActive
+                          ? 'bg-white text-[#2D49D8] shadow-sm'
+                          : 'text-white/90 hover:text-white'
+                      }`}
+                    >
+                      <span>{tab.label}</span>
+                      <span
+                        className={`tabular-nums text-[11px] ${
+                          isActive ? 'text-[#4E6BFF]' : 'text-blue-100/80'
+                        }`}
+                      >
+                        {numberFormat.format(tab.count)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={handleResetFilters}
+                  className="cursor-pointer rounded-lg border border-white/30 bg-white/15 px-3 py-1.5 text-xs font-bold text-white whitespace-nowrap backdrop-blur-md transition hover:bg-white/25"
+                >
+                  {t('clearFilters')}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Frosted Indigo Canvas */}
+        <div className="bg-gradient-to-b from-[#EEF2FF]/75 via-white/85 to-[#EEF2FF]/50 backdrop-blur-xl">
+          {/* Column Headers (NewsWork Royal Blue Bar) */}
+          <div className="px-3 pt-3 sm:px-5">
+            <div className="hidden grid-cols-[minmax(0,1.45fr)_minmax(11rem,1fr)_minmax(11rem,1fr)_minmax(12rem,1.05fr)] items-center gap-5 rounded-xl bg-gradient-to-r from-[#314EE0] via-[#4664F9] to-[#5B78FF] px-5 py-3 text-[11px] font-bold uppercase tracking-[0.06em] text-white shadow-[0_6px_16px_-6px_rgba(70,100,249,0.45)] sm:grid">
+              <span>{t('worker')}</span>
+              <span>{t('newsTarget')}</span>
+              <span>{t('videoTarget')}</span>
+              <span className="text-right">{t('targetStatus')}</span>
             </div>
           </div>
 
-          {/* Segmented Status Filter Tabs */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div
-              role="tablist"
-              aria-label={t('targetStatus')}
-              className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1"
-            >
-              {statusTabs.map((tab) => {
-                const isActive = statusFilter === tab.key;
-                return (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    onClick={() => setStatusFilter(tab.key)}
-                    className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-bold whitespace-nowrap transition-colors ${
-                      isActive
-                        ? 'bg-white text-slate-900 shadow-sm'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    <span>{tab.label}</span>
-                    <span
-                      className={`tabular-nums text-[11px] ${
-                        isActive ? 'text-[#4E6BFF]' : 'text-slate-400'
-                      }`}
-                    >
-                      {numberFormat.format(tab.count)}
-                    </span>
-                  </button>
-                );
-              })}
+          {/* Glassy Worker Cards */}
+          {loading && enrichedWorkers.length === 0 ? (
+            <div className="space-y-2.5 p-3 sm:p-5">
+              {[0, 1, 2, 3, 4].map((item) => (
+                <div
+                  key={item}
+                  className="h-16 animate-pulse rounded-2xl border border-white/80 bg-indigo-100/50 backdrop-blur-md"
+                />
+              ))}
             </div>
-
-            {hasActiveFilters && (
+          ) : enrichedWorkers.length === 0 ? (
+            <div className="px-6 py-14 text-center">
+              <Users className="mx-auto mb-2.5 h-8 w-8 text-indigo-300" />
+              <p className="text-sm font-semibold text-slate-700">{t('noWorkers')}</p>
+            </div>
+          ) : visibleWorkers.length === 0 ? (
+            <div className="px-6 py-14 text-center">
+              <Search className="mx-auto mb-2.5 h-7 w-7 text-indigo-300" />
+              <p className="text-sm font-semibold text-slate-700">{t('noMatches')}</p>
               <button
                 type="button"
                 onClick={handleResetFilters}
-                className="text-xs font-bold text-[#4E6BFF] whitespace-nowrap transition hover:text-[#2D49D8]"
+                className="mt-3 inline-flex h-9 items-center rounded-xl border border-indigo-200 bg-white/90 px-4 text-xs font-bold text-[#2D49D8] backdrop-blur-md transition hover:bg-indigo-50"
               >
                 {t('clearFilters')}
               </button>
-            )}
-          </div>
-        </div>
+            </div>
+          ) : (
+            <div className="space-y-2.5 p-3 sm:p-5">
+              {visibleWorkers.map((worker) => {
+                const newsBarWidth =
+                  worker.newsTarget > 0 ? Math.min(100, worker.newsCompletionPercentage) : 0;
+                const videoBarWidth =
+                  worker.videoTarget > 0 ? Math.min(100, worker.videoCompletionPercentage) : 0;
 
-        {/* Column Headers (Desktop) */}
-        <div className="hidden grid-cols-[minmax(0,1.45fr)_minmax(11rem,1fr)_minmax(11rem,1fr)_minmax(12rem,1.05fr)] items-center gap-5 border-b border-slate-200/80 bg-slate-50/70 px-6 py-3 text-[11px] font-bold tracking-wide text-slate-500 sm:grid">
-          <span>{t('worker')}</span>
-          <span>{t('newsTarget')}</span>
-          <span>{t('videoTarget')}</span>
-          <span className="text-right">{t('targetStatus')}</span>
-        </div>
-
-        {/* Table Body */}
-        {loading && enrichedWorkers.length === 0 ? (
-          <div className="space-y-3 p-5 sm:px-6">
-            {[0, 1, 2, 3, 4].map((item) => (
-              <div key={item} className="h-16 animate-pulse rounded-xl bg-slate-100" />
-            ))}
-          </div>
-        ) : enrichedWorkers.length === 0 ? (
-          <div className="px-6 py-14 text-center">
-            <Users className="mx-auto mb-2.5 h-8 w-8 text-slate-300" />
-            <p className="text-sm font-semibold text-slate-700">{t('noWorkers')}</p>
-          </div>
-        ) : visibleWorkers.length === 0 ? (
-          <div className="px-6 py-14 text-center">
-            <Search className="mx-auto mb-2.5 h-7 w-7 text-slate-300" />
-            <p className="text-sm font-semibold text-slate-700">{t('noMatches')}</p>
-            <button
-              type="button"
-              onClick={handleResetFilters}
-              className="mt-3 inline-flex h-9 items-center rounded-xl border border-slate-200 bg-white px-4 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
-            >
-              {t('clearFilters')}
-            </button>
-          </div>
-        ) : (
-          <div className="divide-y divide-slate-100">
-            {visibleWorkers.map((worker) => {
-              const newsBarWidth =
-                worker.newsTarget > 0 ? Math.min(100, worker.newsCompletionPercentage) : 0;
-              const videoBarWidth =
-                worker.videoTarget > 0 ? Math.min(100, worker.videoCompletionPercentage) : 0;
-
-              return (
-                <div
-                  key={worker.workerId}
-                  className="grid grid-cols-1 items-center gap-x-5 gap-y-3.5 px-4 py-4 transition-colors hover:bg-slate-50/70 sm:grid-cols-[minmax(0,1.45fr)_minmax(11rem,1fr)_minmax(11rem,1fr)_minmax(12rem,1.05fr)] sm:px-6"
-                >
-                  {/* Worker Identity */}
-                  <div className="flex min-w-0 items-center gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-slate-200/80 bg-indigo-50 text-xs font-extrabold text-[#2D49D8]">
-                      {worker.avatarUrl ? (
-                        <img
-                          src={worker.avatarUrl}
-                          alt={worker.name}
-                          referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        getInitials(worker.name)
-                      )}
+                return (
+                  <div
+                    key={worker.workerId}
+                    className="grid grid-cols-1 items-center gap-x-5 gap-y-3.5 rounded-2xl border border-white/90 bg-white/85 px-4 py-4 shadow-[0_8px_22px_-12px_rgba(45,73,216,0.18),inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur-md transition hover:border-indigo-200/90 hover:bg-white sm:grid-cols-[minmax(0,1.45fr)_minmax(11rem,1fr)_minmax(11rem,1fr)_minmax(12rem,1.05fr)] sm:px-5"
+                  >
+                    {/* Worker Identity */}
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-indigo-200 bg-gradient-to-br from-indigo-50 to-blue-100/80 text-xs font-extrabold text-[#2D49D8] shadow-sm">
+                        {worker.avatarUrl ? (
+                          <img
+                            src={worker.avatarUrl}
+                            alt={worker.name}
+                            referrerPolicy="no-referrer"
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          getInitials(worker.name)
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold text-slate-900">
+                          {worker.name}
+                        </p>
+                        <p className="truncate text-xs text-slate-500">
+                          {worker.departmentName || 'General Desk'}
+                        </p>
+                      </div>
                     </div>
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-slate-900">
-                        {worker.name}
-                      </p>
-                      <p className="truncate text-xs text-slate-500">
-                        {worker.departmentName || 'General Desk'}
-                      </p>
-                    </div>
-                  </div>
 
-                  {/* News Target Progress */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-baseline justify-between gap-2 text-xs tabular-nums">
-                      <span className="font-medium text-slate-500 sm:hidden">
-                        {t('newsTarget')}
-                      </span>
-                      <span className="font-extrabold text-slate-900">
-                        {numberFormat.format(worker.newsCount)}
-                        <span className="font-medium text-slate-400">
-                          {' '}
-                          / {numberFormat.format(worker.newsTarget)}
+                    {/* News Target Progress */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-baseline justify-between gap-2 text-xs tabular-nums">
+                        <span className="font-medium text-slate-500 sm:hidden">
+                          {t('newsTarget')}
                         </span>
-                      </span>
+                        <span className="font-extrabold text-slate-900">
+                          {numberFormat.format(worker.newsCount)}
+                          <span className="font-medium text-slate-400">
+                            {' '}
+                            / {numberFormat.format(worker.newsTarget)}
+                          </span>
+                        </span>
+                        {worker.newsTarget > 0 && (
+                          <span
+                            className={`text-[11px] font-semibold ${
+                              worker.newsTargetMet ? 'text-emerald-700' : 'text-[#2D49D8]'
+                            }`}
+                          >
+                            {worker.newsTargetMet
+                              ? t('categoryDone')
+                              : t('remainingCount', {
+                                  count: numberFormat.format(worker.remainingNews),
+                                })}
+                          </span>
+                        )}
+                      </div>
                       {worker.newsTarget > 0 && (
-                        <span
-                          className={`text-[11px] font-semibold ${
-                            worker.newsTargetMet ? 'text-emerald-700' : 'text-slate-500'
-                          }`}
-                        >
-                          {worker.newsTargetMet
-                            ? t('categoryDone')
-                            : t('remainingCount', {
-                                count: numberFormat.format(worker.remainingNews),
-                              })}
-                        </span>
-                      )}
-                    </div>
-                    {worker.newsTarget > 0 && (
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                        <div
-                          className={`h-full rounded-full transition-all duration-200 ${
-                            worker.newsTargetMet ? 'bg-emerald-500' : 'bg-[#4E6BFF]'
-                          }`}
-                          style={{ width: `${newsBarWidth}%` }}
-                        />
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Video Target Progress */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-baseline justify-between gap-2 text-xs tabular-nums">
-                      <span className="font-medium text-slate-500 sm:hidden">
-                        {t('videoTarget')}
-                      </span>
-                      <span className="font-extrabold text-slate-900">
-                        {numberFormat.format(worker.videoCount)}
-                        <span className="font-medium text-slate-400">
-                          {' '}
-                          / {numberFormat.format(worker.videoTarget)}
-                        </span>
-                      </span>
-                      {worker.videoTarget > 0 && (
-                        <span
-                          className={`text-[11px] font-semibold ${
-                            worker.videoTargetMet ? 'text-emerald-700' : 'text-slate-500'
-                          }`}
-                        >
-                          {worker.videoTargetMet
-                            ? t('categoryDone')
-                            : t('remainingCount', {
-                                count: numberFormat.format(worker.remainingVideos),
-                              })}
-                        </span>
-                      )}
-                    </div>
-                    {worker.videoTarget > 0 && (
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                        <div
-                          className={`h-full rounded-full transition-all duration-200 ${
-                            worker.videoTargetMet ? 'bg-emerald-500' : 'bg-[#E11D48]'
-                          }`}
-                          style={{ width: `${videoBarWidth}%` }}
-                        />
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Overall Dual-Target Fulfillment */}
-                  <div className="flex flex-col gap-1.5 sm:items-end">
-                    {worker.hasTargets ? (
-                      <>
-                        <div className="flex w-full items-center justify-between gap-3 sm:justify-end">
-                          <span
-                            className={`inline-flex items-center gap-1.5 text-xs font-bold whitespace-nowrap ${
-                              worker.targetMet ? 'text-emerald-700' : 'text-amber-700'
-                            }`}
-                          >
-                            {worker.targetMet ? (
-                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                            ) : (
-                              <Clock className="h-3.5 w-3.5 shrink-0" />
-                            )}
-                            {worker.targetMet ? t('targetMet') : t('inProgress')}
-                          </span>
-                          <span
-                            className={`text-xs font-extrabold tabular-nums ${
-                              worker.targetMet ? 'text-emerald-700' : 'text-slate-900'
-                            }`}
-                          >
-                            {worker.completionPercentage}%
-                          </span>
-                        </div>
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 sm:max-w-[160px]">
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-indigo-100/80">
                           <div
                             className={`h-full rounded-full transition-all duration-200 ${
-                              worker.targetMet ? 'bg-emerald-500' : 'bg-amber-500'
+                              worker.newsTargetMet
+                                ? 'bg-gradient-to-r from-emerald-500 to-emerald-400'
+                                : 'bg-gradient-to-r from-[#2D49D8] to-[#4E6BFF]'
                             }`}
-                            style={{ width: `${worker.completionPercentage}%` }}
+                            style={{ width: `${newsBarWidth}%` }}
                           />
                         </div>
-                      </>
-                    ) : (
-                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400">
-                        <Minus className="h-3.5 w-3.5 shrink-0" />
-                        {t('noTarget')}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+                      )}
+                    </div>
 
-        {/* Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/70 px-5 py-3 text-[11px] font-medium text-slate-500 sm:px-6">
-          <span>{t('timeNote')}</span>
-          <span className="tabular-nums text-slate-400">Asia/Dhaka</span>
+                    {/* Video Target Progress */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-baseline justify-between gap-2 text-xs tabular-nums">
+                        <span className="font-medium text-slate-500 sm:hidden">
+                          {t('videoTarget')}
+                        </span>
+                        <span className="font-extrabold text-slate-900">
+                          {numberFormat.format(worker.videoCount)}
+                          <span className="font-medium text-slate-400">
+                            {' '}
+                            / {numberFormat.format(worker.videoTarget)}
+                          </span>
+                        </span>
+                        {worker.videoTarget > 0 && (
+                          <span
+                            className={`text-[11px] font-semibold ${
+                              worker.videoTargetMet ? 'text-emerald-700' : 'text-rose-600'
+                            }`}
+                          >
+                            {worker.videoTargetMet
+                              ? t('categoryDone')
+                              : t('remainingCount', {
+                                  count: numberFormat.format(worker.remainingVideos),
+                                })}
+                          </span>
+                        )}
+                      </div>
+                      {worker.videoTarget > 0 && (
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-rose-100/70">
+                          <div
+                            className={`h-full rounded-full transition-all duration-200 ${
+                              worker.videoTargetMet
+                                ? 'bg-gradient-to-r from-emerald-500 to-emerald-400'
+                                : 'bg-gradient-to-r from-[#E11D48] to-[#F43F5E]'
+                            }`}
+                            style={{ width: `${videoBarWidth}%` }}
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Overall Dual-Target Fulfillment */}
+                    <div className="flex flex-col gap-1.5 sm:items-end">
+                      {worker.hasTargets ? (
+                        <>
+                          <div className="flex w-full items-center justify-between gap-3 sm:justify-end">
+                            <span
+                              className={`inline-flex items-center gap-1.5 text-xs font-bold whitespace-nowrap ${
+                                worker.targetMet ? 'text-emerald-700' : 'text-[#2D49D8]'
+                              }`}
+                            >
+                              {worker.targetMet ? (
+                                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                              ) : (
+                                <Clock className="h-3.5 w-3.5 shrink-0" />
+                              )}
+                              {worker.targetMet ? t('targetMet') : t('inProgress')}
+                            </span>
+                            <span
+                              className={`text-xs font-extrabold tabular-nums ${
+                                worker.targetMet ? 'text-emerald-700' : 'text-slate-900'
+                              }`}
+                            >
+                              {worker.completionPercentage}%
+                            </span>
+                          </div>
+                          <div className="h-2 w-full overflow-hidden rounded-full bg-indigo-100/80 sm:max-w-[160px]">
+                            <div
+                              className={`h-full rounded-full transition-all duration-200 ${
+                                worker.targetMet
+                                  ? 'bg-gradient-to-r from-emerald-500 to-emerald-400'
+                                  : 'bg-gradient-to-r from-[#2D49D8] to-[#4E6BFF]'
+                              }`}
+                              style={{ width: `${worker.completionPercentage}%` }}
+                            />
+                          </div>
+                        </>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400">
+                          <Minus className="h-3.5 w-3.5 shrink-0" />
+                          {t('noTarget')}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Glassy Footer */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-indigo-100/80 bg-white/75 px-5 py-3 text-[11px] font-medium text-slate-500 backdrop-blur-md sm:px-6">
+            <span>{t('timeNote')}</span>
+            <span className="font-semibold tabular-nums text-[#2D49D8]">Asia/Dhaka</span>
+          </div>
         </div>
       </section>
     </div>

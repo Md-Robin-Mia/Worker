@@ -10,7 +10,10 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   output: 'standalone',
   transpilePackages: ['@newswork/shared'],
-  webpack: (config) => {
+  webpack: (config, { dev }) => {
+    if (dev) {
+      config.cache = { type: 'memory' };
+    }
     if (fs.existsSync(sharedSourceEntry)) {
       config.resolve.alias = {
         ...config.resolve.alias,
