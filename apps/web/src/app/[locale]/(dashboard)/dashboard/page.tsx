@@ -10,6 +10,7 @@ import {
   aggregateTargetCompletion,
 } from "@newswork/shared";
 import PageHero from "@/components/layout/PageHero";
+import { AdminTargetMissCard } from "@/components/targets/AdminTargetMissCard";
 import {
   Users,
   FileText,
@@ -2020,6 +2021,13 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      {!isWorker && (
+        <AdminTargetMissCard
+          initialOverview={stats?.targetMissOverview}
+          loading={loading}
+        />
+      )}
+
       {/* MODAL: ASSIGN DAILY TARGET */}
       {targetModalOpen && selectedWorker && (
         <div
@@ -2076,7 +2084,7 @@ export default function DashboardPage() {
                 <input
                   type="number"
                   min="0"
-                  max="1000"
+                  max="5000"
                   required
                   value={newsTargetInput}
                   onChange={(e) => setNewsTargetInput(Number(e.target.value))}
@@ -2091,7 +2099,7 @@ export default function DashboardPage() {
                 <input
                   type="number"
                   min="0"
-                  max="1000"
+                  max="5000"
                   required
                   value={videoTargetInput}
                   onChange={(e) => setVideoTargetInput(Number(e.target.value))}

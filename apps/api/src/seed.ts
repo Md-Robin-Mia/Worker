@@ -86,7 +86,7 @@ export async function seedDatabase(cleanAll = false) {
   const settingsCount = await SystemSettingModel.countDocuments();
   if (settingsCount === 0) {
     await SystemSettingModel.insertMany([
-      { key: 'defaultNewsTarget', value: 10, description: 'Default daily news target assigned to workers' },
+      { key: 'defaultNewsTarget', value: 30, description: 'Default daily news target assigned to workers' },
       { key: 'defaultVideoTarget', value: 5, description: 'Default daily video upload target assigned to workers' },
       { key: 'timezone', value: 'Asia/Dhaka', description: 'Operational timezone for daily target calculations' },
       { key: 'autoApproval', value: true, description: 'Automatic instant approval of valid submissions' },

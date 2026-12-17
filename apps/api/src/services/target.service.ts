@@ -8,6 +8,7 @@ import {
   UserRole,
   APP_TIMEZONE,
   getDefaultTargetForWorkerName,
+  isLegacyDefaultTargetForWorker,
   calculateTargetCompletion,
 } from '@newswork/shared';
 import mongoose from 'mongoose';
@@ -67,21 +68,35 @@ export async function ensureDefaultDailyTargetsForDate(
     const existingTargets = await DailyTargetModel.find({
       workerId: { $in: matchedWorkers.map((entry) => entry.worker._id) },
       date: dateString,
-    }).select('workerId');
+    }).select('workerId newsTarget videoTarget');
 
-    const existingWorkerIds = new Set(existingTargets.map((t) => t.workerId.toString()));
-    const missingWorkers = matchedWorkers.filter(
-      (entry) => !existingWorkerIds.has(entry.worker._id.toString())
+    const existingTargetMap = new Map(
+      existingTargets.map((t) => [t.workerId.toString(), t])
     );
 
-    if (missingWorkers.length > 0) {
+    const missingWorkers = matchedWorkers.filter(
+      (entry) => !existingTargetMap.has(entry.worker._id.toString())
+    );
+    const legacyWorkers = matchedWorkers.filter((entry) => {
+      const existing = existingTargetMap.get(entry.worker._id.toString());
+      return Boolean(
+        existing &&
+          isLegacyDefaultTargetForWorker(
+            entry.worker.name,
+            existing.newsTarget,
+            existing.videoTarget
+          )
+      );
+    });
+
+    if (missingWorkers.length > 0 || legacyWorkers.length > 0) {
       const assigner = await UserModel.findOne({
         role: { $in: [UserRole.SUPER_ADMIN, UserRole.MANAGER] },
         active: true,
       }).select('_id');
 
-      await Promise.all(
-        missingWorkers.map(({ worker, preset }) =>
+      await Promise.all([
+        ...missingWorkers.map(({ worker, preset }) =>
           DailyTargetModel.updateOne(
             { workerId: worker._id, date: dateString },
             {
@@ -95,8 +110,19 @@ export async function ensureDefaultDailyTargetsForDate(
             },
             { upsert: true }
           )
-        )
-      );
+        ),
+        ...legacyWorkers.map(({ worker, preset }) =>
+          DailyTargetModel.updateOne(
+            { workerId: worker._id, date: dateString },
+            {
+              $set: {
+                newsTarget: preset.newsTarget,
+                videoTarget: preset.videoTarget,
+              },
+            }
+          )
+        ),
+      ]);
     }
 
     ensuredDefaultTargetDates.add(dateString);

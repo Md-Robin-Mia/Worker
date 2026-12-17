@@ -1,4 +1,5 @@
 import { UserRole, SubmissionStatus, NotificationType, ActivityAction } from './enums';
+import type { MissedTargetCategory, DailyMissDaySnapshot } from './targets';
 
 export interface IUser {
   _id: string;
@@ -293,5 +294,42 @@ export interface IWordPressBroadcast {
   failedCount: number;
   results: IWordPressSitePublishResult[];
   createdAt: string;
+}
+
+export interface ITargetMissAlertPoster {
+  _id: string;
+  workerId: string;
+  workerName: string;
+  alertDate: string;
+  missedDays: DailyMissDaySnapshot[];
+  missedCategories: MissedTargetCategory[];
+  missedNewsDays: number;
+  missedVideoDays: number;
+  totalNewsShortfall: number;
+  totalVideoShortfall: number;
+  deliveredAt: string;
+  acknowledgedAt?: string | null;
+  totalAlertsReceived: number;
+}
+
+export interface IAdminTargetMissWorkerSummary {
+  workerId: string;
+  name: string;
+  email: string;
+  avatarUrl?: string;
+  departmentName: string;
+  alertCount: number;
+  acknowledgedCount: number;
+  lastAlertDate?: string | null;
+  lastDeliveredAt?: string | null;
+  lastAcknowledgedAt?: string | null;
+  lastMissedCategories: MissedTargetCategory[];
+  lastMissedDays: DailyMissDaySnapshot[];
+}
+
+export interface IAdminTargetMissOverview {
+  totalAlertsSent: number;
+  affectedWorkersCount: number;
+  workers: IAdminTargetMissWorkerSummary[];
 }
 

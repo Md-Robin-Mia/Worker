@@ -3,6 +3,7 @@ import {
   detectNewsCategory,
   formatDateInBangladesh,
   getDefaultTargetForWorkerName,
+  isLegacyDefaultTargetForWorker,
   calculateTargetCompletion,
   aggregateTargetCompletion,
 } from '@newswork/shared';
@@ -153,19 +154,6 @@ async function persistTargetOnce(
   return promise;
 }
 
-function isLegacyMishuPreset(
-  name: string | undefined,
-  newsTarget: number,
-  videoTarget: number,
-): boolean {
-  if (!name) return false;
-  const normalized = name.trim().toLowerCase().replace(/\s+/g, ' ');
-  const isMishu =
-    normalized.includes('mishu nusrat') ||
-    (normalized.includes('mishu') && normalized.includes('nusrat'));
-  return isMishu && newsTarget === 102 && videoTarget === 130;
-}
-
 async function persistMissingDefaultTargets(
   backendOrigin: string,
   authHeaders: Record<string, string>,
@@ -179,7 +167,7 @@ async function persistMissingDefaultTargets(
       const preset = getDefaultTargetForWorkerName(w.name);
       if (!w.workerId || !preset) return null;
       const isUnset = w.newsTarget === 0 && w.videoTarget === 0;
-      const isLegacy = isLegacyMishuPreset(w.name, w.newsTarget, w.videoTarget);
+      const isLegacy = isLegacyDefaultTargetForWorker(w.name, w.newsTarget, w.videoTarget);
       if (!isUnset && !isLegacy) return null;
       if (persistedDefaultTargets.has(`${date}:${w.workerId}`)) return null;
       return {
@@ -223,7 +211,7 @@ function patchDashboardPayloadInPlace(
       const currentNewsTarget = Number(w.todayNewsTarget) || 0;
       const currentVideoTarget = Number(w.todayVideoTarget) || 0;
       const isUnset = currentNewsTarget === 0 && currentVideoTarget === 0;
-      const isLegacy = isLegacyMishuPreset(w.name, currentNewsTarget, currentVideoTarget);
+      const isLegacy = isLegacyDefaultTargetForWorker(w.name, currentNewsTarget, currentVideoTarget);
       const preset = getDefaultTargetForWorkerName(w.name);
 
       if (
@@ -271,7 +259,7 @@ function patchDashboardPayloadInPlace(
     const currentNewsTarget = Number(data.todayNewsTarget) || 0;
     const currentVideoTarget = Number(data.todayVideoTarget) || 0;
     const isUnset = currentNewsTarget === 0 && currentVideoTarget === 0;
-    const isLegacy = isLegacyMishuPreset(workerUser.name, currentNewsTarget, currentVideoTarget);
+    const isLegacy = isLegacyDefaultTargetForWorker(workerUser.name, currentNewsTarget, currentVideoTarget);
     const preset = getDefaultTargetForWorkerName(workerUser.name);
     const newsCount = Number(data.todayNewsCount) || 0;
     const videoCount = Number(data.todayVideoCount) || 0;
@@ -332,7 +320,7 @@ function patchDailyReportPayloadInPlace(payload: any): boolean {
     const currentNewsTarget = Number(w.newsTarget) || 0;
     const currentVideoTarget = Number(w.videoTarget) || 0;
     const isUnset = currentNewsTarget === 0 && currentVideoTarget === 0;
-    const isLegacy = isLegacyMishuPreset(w.name, currentNewsTarget, currentVideoTarget);
+    const isLegacy = isLegacyDefaultTargetForWorker(w.name, currentNewsTarget, currentVideoTarget);
     if (!isUnset && !isLegacy) return;
     if (w.workerId && persistedDefaultTargets.has(`${todayDhaka}:${w.workerId}`)) return;
 
@@ -676,7 +664,7 @@ async function handleProxy(req: NextRequest) {
           const workerVideoTarget = Number(payload.data.todayVideoTarget) || 0;
           if (
             ((workerNewsTarget === 0 && workerVideoTarget === 0) ||
-              (workerNewsTarget === 102 && workerVideoTarget === 130)) &&
+              (workerNewsTarget <= 306 && workerVideoTarget <= 130)) &&
             Object.keys(authHeaders).length > 0
           ) {
             const meRes = await fetch(`${backendOrigin}/api/auth/me`, {

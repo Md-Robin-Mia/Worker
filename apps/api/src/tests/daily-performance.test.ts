@@ -1,6 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateTargetCompletion, aggregateTargetCompletion } from '@newswork/shared';
+import {
+  calculateTargetCompletion,
+  aggregateTargetCompletion,
+  DEFAULT_WORKER_TARGETS,
+  getDefaultTargetForWorkerName,
+  isLegacyDefaultTargetForWorker,
+  evaluateConsecutiveTargetMiss,
+} from '@newswork/shared';
 import { getDailyTargetStatus } from '../services/target.service';
 
 describe('daily worker target status', () => {
@@ -134,3 +141,139 @@ describe('aggregateTargetCompletion', () => {
     assert.equal(agg.completionPercentage, 100);
   });
 });
+
+describe('3x news targets with unchanged video targets', () => {
+  it('sets 3x daily news targets and preserves original video targets for every preset worker', () => {
+    assert.deepEqual(getDefaultTargetForWorkerName('Sarjia Jahan Sarah'), {
+      newsTarget: 255,
+      videoTarget: 12,
+    });
+    assert.deepEqual(getDefaultTargetForWorkerName('Nasim'), {
+      newsTarget: 306,
+      videoTarget: 30,
+    });
+    assert.deepEqual(getDefaultTargetForWorkerName('Moon'), {
+      newsTarget: 204,
+      videoTarget: 30,
+    });
+    assert.deepEqual(getDefaultTargetForWorkerName('Mishu Nusrat'), {
+      newsTarget: 306,
+      videoTarget: 30,
+    });
+    assert.equal(DEFAULT_WORKER_TARGETS.length, 4);
+  });
+
+  it('detects both 1x presets and temporary 3x-video presets without flagging final targets', () => {
+    assert.equal(isLegacyDefaultTargetForWorker('Sarjia Jahan Sarah', 85, 12), true);
+    assert.equal(isLegacyDefaultTargetForWorker('Sarjia Jahan Sarah', 255, 36), true);
+    assert.equal(isLegacyDefaultTargetForWorker('Nasim', 102, 30), true);
+    assert.equal(isLegacyDefaultTargetForWorker('Nasim', 306, 90), true);
+    assert.equal(isLegacyDefaultTargetForWorker('Moon', 68, 30), true);
+    assert.equal(isLegacyDefaultTargetForWorker('Moon', 204, 90), true);
+    assert.equal(isLegacyDefaultTargetForWorker('Mishu Nusrat', 102, 30), true);
+    assert.equal(isLegacyDefaultTargetForWorker('Mishu Nusrat', 102, 130), true);
+    assert.equal(isLegacyDefaultTargetForWorker('Mishu Nusrat', 306, 90), true);
+
+    assert.equal(isLegacyDefaultTargetForWorker('Sarjia Jahan Sarah', 255, 12), false);
+    assert.equal(isLegacyDefaultTargetForWorker('Nasim', 306, 30), false);
+    assert.equal(isLegacyDefaultTargetForWorker('Moon', 204, 30), false);
+    assert.equal(isLegacyDefaultTargetForWorker('Mishu Nusrat', 306, 30), false);
+    assert.equal(isLegacyDefaultTargetForWorker('Mishu Nusrat', 500, 50), false);
+  });
+});
+
+describe('evaluateConsecutiveTargetMiss', () => {
+  const expectedDates = ['2026-12-14', '2026-12-15', '2026-12-16'];
+
+  it('flags eligibility when all 3 preceding days missed targets and aggregates category shortfalls', () => {
+    const result = evaluateConsecutiveTargetMiss(
+      [
+        { date: '2026-12-14', newsCount: 180, newsTarget: 200, videoCount: 10, videoTarget: 10 },
+        { date: '2026-12-15', newsCount: 205, newsTarget: 200, videoCount: 7, videoTarget: 10 },
+        { date: '2026-12-16', newsCount: 190, newsTarget: 200, videoCount: 8, videoTarget: 10 },
+      ],
+      expectedDates,
+    );
+
+    assert.equal(result.eligible, true);
+    assert.deepEqual(result.missedCategories, ['news', 'video']);
+    assert.equal(result.missedNewsDays, 2);
+    assert.equal(result.missedVideoDays, 2);
+    assert.equal(result.totalNewsShortfall, 30);
+    assert.equal(result.totalVideoShortfall, 5);
+    assert.deepEqual(result.missedDays[0]?.missedCategories, ['news']);
+    assert.deepEqual(result.missedDays[1]?.missedCategories, ['video']);
+    assert.deepEqual(result.missedDays[2]?.missedCategories, ['news', 'video']);
+  });
+
+  it('detects news-only or video-only consecutive misses accurately', () => {
+    const videoOnly = evaluateConsecutiveTargetMiss(
+      [
+        { date: '2026-12-14', newsCount: 204, newsTarget: 204, videoCount: 25, videoTarget: 30 },
+        { date: '2026-12-15', newsCount: 210, newsTarget: 204, videoCount: 28, videoTarget: 30 },
+        { date: '2026-12-16', newsCount: 204, newsTarget: 204, videoCount: 29, videoTarget: 30 },
+      ],
+      expectedDates,
+    );
+
+    assert.equal(videoOnly.eligible, true);
+    assert.deepEqual(videoOnly.missedCategories, ['video']);
+    assert.equal(videoOnly.missedNewsDays, 0);
+    assert.equal(videoOnly.missedVideoDays, 3);
+    assert.equal(videoOnly.totalNewsShortfall, 0);
+    assert.equal(videoOnly.totalVideoShortfall, 8);
+
+    const newsOnly = evaluateConsecutiveTargetMiss(
+      [
+        { date: '2026-12-14', newsCount: 250, newsTarget: 306, videoCount: 30, videoTarget: 30 },
+        { date: '2026-12-15', newsCount: 300, newsTarget: 306, videoCount: 32, videoTarget: 30 },
+        { date: '2026-12-16', newsCount: 290, newsTarget: 306, videoCount: 30, videoTarget: 30 },
+      ],
+      expectedDates,
+    );
+
+    assert.equal(newsOnly.eligible, true);
+    assert.deepEqual(newsOnly.missedCategories, ['news']);
+    assert.equal(newsOnly.missedNewsDays, 3);
+    assert.equal(newsOnly.missedVideoDays, 0);
+    assert.equal(newsOnly.totalNewsShortfall, 78);
+    assert.equal(newsOnly.totalVideoShortfall, 0);
+  });
+
+  it('breaks the streak when any day meets both targets', () => {
+    const result = evaluateConsecutiveTargetMiss(
+      [
+        { date: '2026-12-14', newsCount: 150, newsTarget: 200, videoCount: 5, videoTarget: 10 },
+        { date: '2026-12-15', newsCount: 200, newsTarget: 200, videoCount: 10, videoTarget: 10 },
+        { date: '2026-12-16', newsCount: 150, newsTarget: 200, videoCount: 5, videoTarget: 10 },
+      ],
+      expectedDates,
+    );
+
+    assert.equal(result.eligible, false);
+    assert.deepEqual(result.missedDays, []);
+    assert.deepEqual(result.missedCategories, []);
+  });
+
+  it('breaks the streak when an assigned day has 0/0 target or is missing', () => {
+    const offDay = evaluateConsecutiveTargetMiss(
+      [
+        { date: '2026-12-14', newsCount: 150, newsTarget: 200, videoCount: 5, videoTarget: 10 },
+        { date: '2026-12-15', newsCount: 0, newsTarget: 0, videoCount: 0, videoTarget: 0 },
+        { date: '2026-12-16', newsCount: 150, newsTarget: 200, videoCount: 5, videoTarget: 10 },
+      ],
+      expectedDates,
+    );
+    assert.equal(offDay.eligible, false);
+
+    const missingDay = evaluateConsecutiveTargetMiss(
+      [
+        { date: '2026-12-14', newsCount: 150, newsTarget: 200, videoCount: 5, videoTarget: 10 },
+        { date: '2026-12-16', newsCount: 150, newsTarget: 200, videoCount: 5, videoTarget: 10 },
+      ],
+      expectedDates,
+    );
+    assert.equal(missingDay.eligible, false);
+  });
+});
+

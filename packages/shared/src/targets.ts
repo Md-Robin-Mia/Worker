@@ -153,3 +153,147 @@ export function aggregateTargetCompletion(
     completionPercentage,
   };
 }
+
+export type MissedTargetCategory = 'news' | 'video';
+
+export interface DailyMissDayInput {
+  date: string;
+  newsCount: number;
+  newsTarget: number;
+  videoCount: number;
+  videoTarget: number;
+}
+
+export interface DailyMissDaySnapshot {
+  date: string;
+  newsCount: number;
+  newsTarget: number;
+  videoCount: number;
+  videoTarget: number;
+  missedCategories: MissedTargetCategory[];
+}
+
+export interface ThreeDayMissEvaluation {
+  eligible: boolean;
+  missedDays: DailyMissDaySnapshot[];
+  missedCategories: MissedTargetCategory[];
+  missedNewsDays: number;
+  missedVideoDays: number;
+  totalNewsShortfall: number;
+  totalVideoShortfall: number;
+}
+
+/**
+ * Evaluates whether a worker missed their assigned daily target on EVERY day
+ * in `expectedDates` (typically the 3 consecutive days preceding today in Asia/Dhaka).
+ * Requires an assigned target on each day; off-days with 0/0 target break the streak.
+ */
+export function evaluateConsecutiveTargetMiss(
+  entries: DailyMissDayInput[],
+  expectedDates: string[],
+): ThreeDayMissEvaluation {
+  if (expectedDates.length === 0) {
+    return {
+      eligible: false,
+      missedDays: [],
+      missedCategories: [],
+      missedNewsDays: 0,
+      missedVideoDays: 0,
+      totalNewsShortfall: 0,
+      totalVideoShortfall: 0,
+    };
+  }
+
+  const byDate = new Map<string, DailyMissDayInput>();
+  for (const entry of entries) {
+    byDate.set(entry.date, entry);
+  }
+
+  const missedDays: DailyMissDaySnapshot[] = [];
+  let missedNewsDays = 0;
+  let missedVideoDays = 0;
+  let totalNewsShortfall = 0;
+  let totalVideoShortfall = 0;
+
+  for (const date of expectedDates) {
+    const day = byDate.get(date);
+    if (!day) {
+      return {
+        eligible: false,
+        missedDays: [],
+        missedCategories: [],
+        missedNewsDays: 0,
+        missedVideoDays: 0,
+        totalNewsShortfall: 0,
+        totalVideoShortfall: 0,
+      };
+    }
+
+    const newsCount = toNonNegativeNumber(day.newsCount);
+    const videoCount = toNonNegativeNumber(day.videoCount);
+    const newsTarget = toNonNegativeNumber(day.newsTarget);
+    const videoTarget = toNonNegativeNumber(day.videoTarget);
+
+    const progress = calculateTargetCompletion({
+      newsCount,
+      newsTarget,
+      videoCount,
+      videoTarget,
+    });
+
+    // Must have had a target assigned AND failed to complete it
+    if (!progress.hasTarget || progress.targetMet) {
+      return {
+        eligible: false,
+        missedDays: [],
+        missedCategories: [],
+        missedNewsDays: 0,
+        missedVideoDays: 0,
+        totalNewsShortfall: 0,
+        totalVideoShortfall: 0,
+      };
+    }
+
+    const missedCategories: MissedTargetCategory[] = [];
+    if (newsTarget > 0 && !progress.newsTargetMet) {
+      missedCategories.push('news');
+      missedNewsDays += 1;
+      totalNewsShortfall += progress.remainingNews;
+    }
+    if (videoTarget > 0 && !progress.videoTargetMet) {
+      missedCategories.push('video');
+      missedVideoDays += 1;
+      totalVideoShortfall += progress.remainingVideos;
+    }
+
+    missedDays.push({
+      date,
+      newsCount,
+      newsTarget,
+      videoCount,
+      videoTarget,
+      missedCategories,
+    });
+  }
+
+  const categorySet = new Set<MissedTargetCategory>();
+  for (const day of missedDays) {
+    for (const cat of day.missedCategories) {
+      categorySet.add(cat);
+    }
+  }
+
+  const missedCategories: MissedTargetCategory[] = [];
+  if (categorySet.has('news')) missedCategories.push('news');
+  if (categorySet.has('video')) missedCategories.push('video');
+
+  return {
+    eligible: true,
+    missedDays,
+    missedCategories,
+    missedNewsDays,
+    missedVideoDays,
+    totalNewsShortfall,
+    totalVideoShortfall,
+  };
+}

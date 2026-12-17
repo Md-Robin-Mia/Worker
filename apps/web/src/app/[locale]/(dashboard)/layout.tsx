@@ -5,6 +5,7 @@ import { useRouter } from '@/i18n/routing';
 import { useAuth } from '@/lib/auth-context';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { BrandLogo } from '@/components/BrandLogo';
+import { TargetMissPosterModal } from '@/components/targets/TargetMissPosterModal';
 import { Menu } from 'lucide-react';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -75,6 +76,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           {children}
         </main>
       </div>
+      <TargetMissPosterModal />
     </div>
   );
 }

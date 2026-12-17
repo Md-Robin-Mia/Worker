@@ -5,6 +5,11 @@ import { UserModel } from '../models/User';
 import { logActivity } from '../services/activity.service';
 import { sendNotification } from '../services/notification.service';
 import { getDhakaDateString, getWorkerTargetProgress } from '../services/target.service';
+import {
+  acknowledgeTargetMissPoster,
+  getAdminTargetMissOverview,
+  getWorkerActiveThreeDayMissPoster,
+} from '../services/target-miss-alert.service';
 import { ActivityAction, NotificationType, UserRole } from '@newswork/shared';
 import mongoose from 'mongoose';
 
@@ -93,6 +98,79 @@ export async function getTodayTargetProgress(req: AuthRequest, res: Response): P
     const progress = await getWorkerTargetProgress(workerId, date);
 
     res.json({ success: true, data: progress });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+export async function getCurrentWorkerMissPoster(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    if (!req.user) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
+      return;
+    }
+
+    if (req.user.role !== UserRole.WORKER) {
+      res.json({ success: true, data: null });
+      return;
+    }
+
+    const poster = await getWorkerActiveThreeDayMissPoster(req.user._id.toString());
+    res.json({ success: true, data: poster });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+export async function acknowledgeCurrentWorkerMissPoster(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    if (!req.user) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
+      return;
+    }
+
+    const rawAlertId = req.params.alertId;
+    const alertId = Array.isArray(rawAlertId) ? rawAlertId[0] : rawAlertId;
+    if (!alertId || !mongoose.Types.ObjectId.isValid(alertId)) {
+      res.status(400).json({ success: false, message: 'Invalid alert ID' });
+      return;
+    }
+
+    const result = await acknowledgeTargetMissPoster(req.user._id.toString(), alertId);
+    if (!result) {
+      res.status(404).json({ success: false, message: 'Target notice not found' });
+      return;
+    }
+
+    res.json({ success: true, data: result });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+export async function getTargetMissAlertsSummary(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    if (!req.user || req.user.role === UserRole.WORKER) {
+      res.status(403).json({ success: false, message: 'Only Admin or Manager can view target miss summaries' });
+      return;
+    }
+
+    let scopedWorkerIds: mongoose.Types.ObjectId[] | undefined;
+    if (req.user.role === UserRole.MANAGER && req.user.departmentId) {
+      const deptWorkers = await UserModel.find({
+        role: UserRole.WORKER,
+        active: true,
+        $or: [
+          { departmentId: req.user.departmentId },
+          { departmentId: null },
+          { departmentId: { $exists: false } },
+        ],
+      }).select('_id');
+      scopedWorkerIds = deptWorkers.map((w) => w._id);
+    }
+
+    const overview = await getAdminTargetMissOverview(scopedWorkerIds);
+    res.json({ success: true, data: overview });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });
   }

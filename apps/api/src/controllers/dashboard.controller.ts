@@ -14,6 +14,7 @@ import {
   getDailyWorkersProgress,
   ensureDefaultDailyTargetsForDate,
 } from '../services/target.service';
+import { getAdminTargetMissOverview } from '../services/target-miss-alert.service';
 import {
   SubmissionStatus,
   UserRole,
@@ -441,10 +442,11 @@ export async function getAdminDashboardStats(req: AuthRequest, res: Response): P
       ActivityLogModel.find().sort({ createdAt: -1 }).limit(10),
     ]);
 
-    const [topPerformers, dailyWorkersProgress, overviewAnalytics] = await Promise.all([
+    const [topPerformers, dailyWorkersProgress, overviewAnalytics, targetMissOverview] = await Promise.all([
       getTopPerformers(),
       getDailyWorkersProgress(),
       buildOverviewAnalytics(),
+      getAdminTargetMissOverview(),
     ]);
     const workerPerformanceOverview = topPerformers.map((performer) => ({
       workerId: performer.workerId,
@@ -521,6 +523,7 @@ export async function getAdminDashboardStats(req: AuthRequest, res: Response): P
         workerPerformanceOverview,
         dailyWorkersProgress,
         recentActivities,
+        targetMissOverview,
       },
     });
   } catch (error: any) {
@@ -630,7 +633,10 @@ export async function getManagerDashboardStats(req: AuthRequest, res: Response):
       }))
     );
 
-    const overviewAnalytics = await buildOverviewAnalytics(workerIds);
+    const [overviewAnalytics, targetMissOverview] = await Promise.all([
+      buildOverviewAnalytics(workerIds),
+      getAdminTargetMissOverview(workerIds),
+    ]);
 
     const recentSubmissions = [...recentNews, ...recentVideos].sort(
       (a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime()
@@ -653,6 +659,7 @@ export async function getManagerDashboardStats(req: AuthRequest, res: Response):
         overviewAnalytics,
         dailyWorkersProgress,
         recentSubmissions,
+        targetMissOverview,
       },
     });
   } catch (error: any) {

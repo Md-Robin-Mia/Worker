@@ -5,6 +5,7 @@ export * from './FacebookPage';
 export * from './NewsSubmission';
 export * from './VideoSubmission';
 export * from './DailyTarget';
+export * from './TargetMissAlert';
 export * from './Notification';
 export * from './ActivityLog';
 export * from './SystemSetting';
