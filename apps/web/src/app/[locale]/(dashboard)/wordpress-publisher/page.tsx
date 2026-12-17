@@ -260,7 +260,7 @@ export default function WordPressPublisherPage() {
             </div>
             <p className="relative mt-3 text-3xl font-black leading-none tracking-tight text-white tabular-nums">
               {overviewStats.activeCount}{' '}
-              <span className="text-xs font-semibold text-white/85">
+              <span className="text-xs font-semibold tracking-normal text-white/85">
                 / {sites.length} total
               </span>
             </p>
@@ -287,7 +287,7 @@ export default function WordPressPublisherPage() {
             </div>
             <p className="relative mt-3 text-3xl font-black leading-none tracking-tight text-white tabular-nums">
               {overviewStats.connectedCount}{' '}
-              <span className="text-xs font-semibold text-white/85">verified</span>
+              <span className="text-xs font-semibold tracking-normal text-white/85">verified</span>
             </p>
           </div>
 
@@ -312,7 +312,7 @@ export default function WordPressPublisherPage() {
             </div>
             <p className="relative mt-3 text-3xl font-black leading-none tracking-tight text-white tabular-nums">
               {overviewStats.uniqueCategoryCount}{' '}
-              <span className="text-xs font-semibold text-white/85">unique</span>
+              <span className="text-xs font-semibold tracking-normal text-white/85">unique</span>
             </p>
           </div>
 
@@ -337,7 +337,7 @@ export default function WordPressPublisherPage() {
             </div>
             <p className="relative mt-3 text-3xl font-black leading-none tracking-tight text-white tabular-nums">
               {overviewStats.totalSubmittedLinks}{' '}
-              <span className="text-xs font-semibold text-white/85">
+              <span className="text-xs font-semibold tracking-normal text-white/85">
                 across {history.length} posts
               </span>
             </p>

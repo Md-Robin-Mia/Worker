@@ -720,7 +720,7 @@ export default function DashboardPage() {
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         <div className="contents">
           {/* CARD 1: OVERVIEW BAR CHART */}
-          <div className="order-1 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_10px_-4px_rgba(20,33,61,0.06)] md:p-6 xl:order-none xl:col-span-8 xl:row-start-1">
+          <div className="order-1 rounded-[26px] border border-white/80 bg-white/75 p-5 shadow-[0_20px_50px_-24px_rgba(45,73,216,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-indigo-100/80 backdrop-blur-2xl md:p-6 xl:order-none xl:col-span-8 xl:row-start-1">
             <div className="mb-5 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
               <div className="flex items-start gap-3">
                 <div className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-indigo-100 bg-indigo-50 text-[#4E6BFF] sm:flex">
@@ -782,8 +782,9 @@ export default function DashboardPage() {
                 return (
                   <div
                     key={kpi.key}
-                    className={`group relative flex min-h-[128px] flex-col justify-between overflow-hidden rounded-[22px] border border-white/15 bg-gradient-to-br p-3.5 text-white shadow-lg transition-all duration-300 hover:-translate-y-0.5 hover:shadow-xl sm:p-4 ${kpi.cardGradient}`}
+                    className={`group relative flex min-h-[128px] flex-col justify-between overflow-hidden rounded-[22px] border border-white/30 bg-gradient-to-br p-3.5 text-white shadow-[0_18px_36px_-18px_rgba(23,37,84,0.48),inset_0_1px_1px_rgba(255,255,255,0.4)] backdrop-blur-xl transition-all duration-300 hover:-translate-y-0.5 hover:shadow-xl sm:p-4 ${kpi.cardGradient}`}
                   >
+                    <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent" />
                     <div className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full bg-white/15 blur-xl transition-colors group-hover:bg-white/20" />
                     <div className="pointer-events-none absolute -bottom-8 -left-6 h-20 w-20 rounded-full bg-black/10 blur-xl" />
 
@@ -1059,11 +1060,12 @@ export default function DashboardPage() {
               </div>
 
               <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-                <div className="relative overflow-hidden rounded-[22px] border border-white/15 bg-gradient-to-br from-[#172554] via-[#24418C] to-[#4E6BFF] p-4 text-white shadow-lg shadow-blue-900/15 sm:p-5">
+                <div className="relative overflow-hidden rounded-[22px] border border-white/30 bg-gradient-to-br from-[#172554] via-[#24418C] to-[#4E6BFF] p-4 text-white shadow-[0_18px_36px_-18px_rgba(23,37,84,0.55),inset_0_1px_1px_rgba(255,255,255,0.4)] backdrop-blur-xl sm:p-5">
+                  <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent" />
                   <div className="pointer-events-none absolute -right-5 -top-5 h-20 w-20 rounded-full bg-white/10 blur-xl" />
                   <div className="relative flex items-center justify-between gap-2">
                     <span className="text-xs font-bold text-blue-100">Total Staff</span>
-                    <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-white/15 text-white">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/25 bg-white/15 text-white backdrop-blur-md">
                       <Users className="h-4 w-4" />
                     </span>
                   </div>
@@ -1075,11 +1077,12 @@ export default function DashboardPage() {
                   </p>
                 </div>
 
-                <div className="relative overflow-hidden rounded-[22px] border border-white/15 bg-gradient-to-br from-[#4E6BFF] via-[#3F5DF7] to-[#2F4EE8] p-4 text-white shadow-lg shadow-blue-500/20 sm:p-5">
+                <div className="relative overflow-hidden rounded-[22px] border border-white/30 bg-gradient-to-br from-[#4E6BFF] via-[#3F5DF7] to-[#2F4EE8] p-4 text-white shadow-[0_18px_36px_-18px_rgba(63,93,247,0.5),inset_0_1px_1px_rgba(255,255,255,0.4)] backdrop-blur-xl sm:p-5">
+                  <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent" />
                   <div className="pointer-events-none absolute -right-5 -top-5 h-20 w-20 rounded-full bg-white/15 blur-xl" />
                   <div className="relative flex items-center justify-between gap-2">
                     <span className="text-xs font-bold text-blue-100">Today News</span>
-                    <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-white/15 text-white">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/25 bg-white/15 text-white backdrop-blur-md">
                       <FileText className="h-4 w-4" />
                     </span>
                   </div>
@@ -1091,11 +1094,12 @@ export default function DashboardPage() {
                   </p>
                 </div>
 
-                <div className="relative overflow-hidden rounded-[22px] border border-white/15 bg-gradient-to-br from-[#F43F5E] via-[#E11D48] to-[#BE123C] p-4 text-white shadow-lg shadow-rose-500/20 sm:p-5">
+                <div className="relative overflow-hidden rounded-[22px] border border-white/30 bg-gradient-to-br from-[#F43F5E] via-[#E11D48] to-[#BE123C] p-4 text-white shadow-[0_18px_36px_-18px_rgba(225,29,72,0.5),inset_0_1px_1px_rgba(255,255,255,0.4)] backdrop-blur-xl sm:p-5">
+                  <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent" />
                   <div className="pointer-events-none absolute -right-5 -top-5 h-20 w-20 rounded-full bg-white/15 blur-xl" />
                   <div className="relative flex items-center justify-between gap-2">
                     <span className="text-xs font-bold text-rose-100">Today Videos</span>
-                    <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-white/15 text-white">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/25 bg-white/15 text-white backdrop-blur-md">
                       <Video className="h-4 w-4" />
                     </span>
                   </div>
@@ -1107,13 +1111,14 @@ export default function DashboardPage() {
                   </p>
                 </div>
 
-                <div className="relative overflow-hidden rounded-[22px] border border-white/15 bg-gradient-to-br from-[#10B981] via-[#059669] to-[#047857] p-4 text-white shadow-lg shadow-emerald-500/20 sm:p-5">
+                <div className="relative overflow-hidden rounded-[22px] border border-white/30 bg-gradient-to-br from-[#10B981] via-[#059669] to-[#047857] p-4 text-white shadow-[0_18px_36px_-18px_rgba(5,150,105,0.5),inset_0_1px_1px_rgba(255,255,255,0.4)] backdrop-blur-xl sm:p-5">
+                  <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent" />
                   <div className="pointer-events-none absolute -right-5 -top-5 h-20 w-20 rounded-full bg-white/15 blur-xl" />
                   <div className="relative flex items-center justify-between gap-2">
                     <span className="text-xs font-bold text-emerald-100">
                       {hasDailyTargets ? "Target Met" : "Daily Targets"}
                     </span>
-                    <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-white/15 text-white">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/25 bg-white/15 text-white backdrop-blur-md">
                       <Target className="h-4 w-4" />
                     </span>
                   </div>
@@ -1134,8 +1139,8 @@ export default function DashboardPage() {
 
           {/* CARD 5: WORKER DAILY SUBMISSION & TARGET MONITOR TABLE */}
           {(isSuperAdmin || isManager) && (
-            <div className="order-5 overflow-hidden rounded-[26px] border border-white bg-white shadow-[0_16px_45px_-30px_rgba(30,41,59,0.35)] ring-1 ring-slate-200/70 xl:order-none xl:col-span-8 xl:row-start-3">
-              <div className="relative overflow-hidden border-b border-white/25 bg-gradient-to-r from-[#2D49D8] via-[#4664F9] to-[#627FFF] p-5 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.4)] backdrop-blur-xl sm:flex-row sm:items-center md:p-6 flex flex-col justify-between gap-4">
+            <div className="order-5 overflow-hidden rounded-[26px] border border-white/80 bg-white/75 shadow-[0_20px_50px_-24px_rgba(45,73,216,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-indigo-100/80 backdrop-blur-2xl xl:order-none xl:col-span-8 xl:row-start-3">
+              <div className="relative overflow-hidden border-b border-white/25 bg-gradient-to-r from-[#172554] via-[#2D49D8] to-[#4E6BFF] p-5 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.45)] backdrop-blur-xl sm:flex-row sm:items-center md:p-6 flex flex-col justify-between gap-4">
                 <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent" />
                 <div className="relative">
                   <div className="flex items-center gap-2.5">
@@ -1405,9 +1410,9 @@ export default function DashboardPage() {
         <div className="contents">
           {/* IN PROGRESS CARD (ADMIN & MANAGER) */}
           {(isSuperAdmin || isManager) && (
-            <div className="order-3 flex flex-col justify-between overflow-hidden rounded-[26px] border border-white bg-white shadow-[0_16px_45px_-30px_rgba(30,41,59,0.35)] ring-1 ring-slate-200/70 xl:order-none xl:col-span-4 xl:row-start-1">
+            <div className="order-3 flex flex-col justify-between overflow-hidden rounded-[26px] border border-white/80 bg-white/75 shadow-[0_20px_50px_-24px_rgba(45,73,216,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-indigo-100/80 backdrop-blur-2xl xl:order-none xl:col-span-4 xl:row-start-1">
               <div>
-                <div className="relative flex items-center justify-between gap-2 overflow-hidden border-b border-white/25 bg-gradient-to-r from-[#2D49D8] via-[#4664F9] to-[#627FFF] p-5 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.4)] backdrop-blur-xl">
+                <div className="relative flex items-center justify-between gap-2 overflow-hidden border-b border-white/25 bg-gradient-to-r from-[#172554] via-[#2D49D8] to-[#4E6BFF] p-5 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.45)] backdrop-blur-xl">
                   <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent" />
                   <div className="relative flex items-center gap-2.5">
                     <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/30 bg-white/20 text-white backdrop-blur-md">
@@ -1579,7 +1584,7 @@ export default function DashboardPage() {
           {/* WORKER QUICK SUBMISSION & MINI LEADERBOARD */}
           {isWorker && (
             <div className="order-3 flex flex-col gap-4 xl:order-none xl:col-span-4 xl:row-start-1">
-              <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_2px_10px_-4px_rgba(20,33,61,0.06)] md:p-5">
+              <div className="rounded-[26px] border border-white/80 bg-white/75 p-4 shadow-[0_20px_50px_-24px_rgba(45,73,216,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-indigo-100/80 backdrop-blur-2xl md:p-5">
                 <div className="mb-2.5 flex items-center gap-2.5">
                   <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-indigo-100 bg-indigo-50 text-[#4E6BFF]">
                     <Target className="h-4 w-4" />
@@ -1645,7 +1650,7 @@ export default function DashboardPage() {
 
               <section
                 aria-labelledby="worker-leaderboard-heading"
-                className="relative overflow-hidden rounded-[22px] border border-slate-200/80 bg-white p-4 shadow-[0_14px_38px_-24px_rgba(20,33,61,0.22)]"
+                className="relative overflow-hidden rounded-[26px] border border-white/80 bg-white/75 p-4 shadow-[0_20px_50px_-24px_rgba(45,73,216,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-indigo-100/80 backdrop-blur-2xl"
               >
                 <div
                   aria-hidden="true"
@@ -1818,8 +1823,8 @@ export default function DashboardPage() {
 
           {/* TARGET COMPLETION DONUT & RATES */}
           {!isWorker && (
-            <div className="order-4 overflow-hidden rounded-[26px] border border-white bg-white shadow-[0_16px_45px_-30px_rgba(30,41,59,0.35)] ring-1 ring-slate-200/70 xl:order-none xl:col-span-4 xl:row-start-3">
-              <div className="relative mb-4 flex items-center justify-between gap-2 overflow-hidden border-b border-white/25 bg-gradient-to-r from-[#0F766E] via-[#0D9488] to-[#10B981] p-5 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.4)] backdrop-blur-xl">
+            <div className="order-4 overflow-hidden rounded-[26px] border border-white/80 bg-white/75 shadow-[0_20px_50px_-24px_rgba(45,73,216,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-indigo-100/80 backdrop-blur-2xl xl:order-none xl:col-span-4 xl:row-start-3">
+              <div className="relative mb-4 flex items-center justify-between gap-2 overflow-hidden border-b border-white/25 bg-gradient-to-r from-[#172554] via-[#2D49D8] to-[#4E6BFF] p-5 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.45)] backdrop-blur-xl">
                 <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent" />
                 <div className="relative flex items-center gap-2.5">
                   <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/30 bg-white/20 text-white backdrop-blur-md">
@@ -2038,37 +2043,44 @@ export default function DashboardPage() {
             setTargetModalOpen(false);
             setTargetError(null);
           }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/65 p-4 backdrop-blur-md"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+            className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-[26px] border border-white/80 bg-white/95 shadow-[0_32px_90px_-18px_rgba(15,23,42,0.5)] backdrop-blur-2xl"
           >
-            <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
-                <h3
-                  id="assign-target-title"
-                  className="text-base font-bold text-slate-900"
+            <div className="relative overflow-hidden border-b border-white/25 bg-gradient-to-r from-[#172554] via-[#2D49D8] to-[#4E6BFF] px-6 py-4 text-white">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent"
+              />
+              <div className="relative flex items-center justify-between gap-3">
+                <div>
+                  <h3
+                    id="assign-target-title"
+                    className="text-base font-extrabold text-white"
+                  >
+                    Assign Daily Target
+                  </h3>
+                  <p className="text-xs text-blue-100/90">
+                    Worker: {selectedWorker.name}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close modal"
+                  onClick={() => {
+                    setTargetModalOpen(false);
+                    setTargetError(null);
+                  }}
+                  className="rounded-lg border border-white/25 bg-white/15 p-1.5 text-white transition hover:bg-white/25"
                 >
-                  Assign Daily Target
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Worker: {selectedWorker.name}
-                </p>
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                aria-label="Close modal"
-                onClick={() => {
-                  setTargetModalOpen(false);
-                  setTargetError(null);
-                }}
-                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
-              >
-                <X className="h-4 w-4" />
-              </button>
             </div>
 
+            <div className="p-6">
             {targetError && (
               <div className="mb-3 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700">
                 <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
@@ -2131,6 +2143,7 @@ export default function DashboardPage() {
                 </button>
               </div>
             </form>
+            </div>
           </div>
         </div>
       )}
@@ -2145,31 +2158,38 @@ export default function DashboardPage() {
             setIsAddWorkerOpen(false);
             setModalError(null);
           }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/65 p-4 backdrop-blur-md"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+            className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-[26px] border border-white/80 bg-white/95 shadow-[0_32px_90px_-18px_rgba(15,23,42,0.5)] backdrop-blur-2xl"
           >
-            <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3
-                id="add-worker-title"
-                className="text-base font-bold text-slate-900"
-              >
-                Add New Worker
-              </h3>
-              <button
-                type="button"
-                aria-label="Close modal"
-                onClick={() => {
-                  setIsAddWorkerOpen(false);
-                  setModalError(null);
-                }}
-                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
-              >
-                <X className="h-4 w-4" />
-              </button>
+            <div className="relative overflow-hidden border-b border-white/25 bg-gradient-to-r from-[#172554] via-[#2D49D8] to-[#4E6BFF] px-6 py-4 text-white">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent"
+              />
+              <div className="relative flex items-center justify-between gap-3">
+                <h3
+                  id="add-worker-title"
+                  className="text-base font-extrabold text-white"
+                >
+                  Add New Worker
+                </h3>
+                <button
+                  type="button"
+                  aria-label="Close modal"
+                  onClick={() => {
+                    setIsAddWorkerOpen(false);
+                    setModalError(null);
+                  }}
+                  className="rounded-lg border border-white/25 bg-white/15 p-1.5 text-white transition hover:bg-white/25"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
             </div>
+            <div className="p-6">
             {modalError && (
               <div className="mb-3 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700">
                 <AlertCircle className="h-4 w-4 shrink-0" />
@@ -2235,6 +2255,7 @@ export default function DashboardPage() {
                 </button>
               </div>
             </form>
+            </div>
           </div>
         </div>
       )}

@@ -80,7 +80,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
           type="button"
           aria-label="Close navigation"
           onClick={onMobileClose}
-          className="fixed inset-0 z-40 bg-slate-950/55 backdrop-blur-[2px] md:hidden"
+          className="fixed inset-0 z-40 bg-[#0F172A]/65 backdrop-blur-md md:hidden"
         />
       )}
       <aside

@@ -184,8 +184,8 @@ export default function NewspapersPage() {
           ))}
         </div>
       ) : newspapers.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center shadow-sm">
-          <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-indigo-100 bg-indigo-50 text-[#4E6BFF]">
+        <div className="rounded-[26px] border border-white/80 bg-white/75 px-6 py-12 text-center shadow-[0_20px_50px_-24px_rgba(45,73,216,0.22)] ring-1 ring-indigo-100/80 backdrop-blur-2xl">
+          <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-indigo-200/80 bg-indigo-50 text-[#2D49D8]">
             <Newspaper className="h-6 w-6" />
           </span>
           <h3 className="mt-4 text-sm font-bold text-slate-900">No newspapers configured yet</h3>
@@ -314,36 +314,44 @@ export default function NewspapersPage() {
           aria-modal="true"
           aria-labelledby="newspaper-modal-title"
           onClick={() => setModalOpen(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/65 p-4 backdrop-blur-md"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+            className="w-full max-w-md overflow-hidden rounded-[26px] border border-white/80 bg-white/95 shadow-[0_32px_90px_-18px_rgba(15,23,42,0.5)] backdrop-blur-2xl"
           >
-            <div className="mb-5 flex items-center justify-between border-b border-slate-100 pb-4">
-              <div className="flex items-center gap-3">
-                <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-indigo-100 bg-indigo-50 text-[#4E6BFF]">
-                  <Newspaper className="h-5 w-5" />
-                </span>
-                <div>
-                  <h3 id="newspaper-modal-title" className="text-sm font-bold text-slate-900">
-                    {editItem ? 'Edit Recognized Newspaper' : 'Add Recognized Newspaper'}
-                  </h3>
-                  <p className="mt-0.5 text-[11px] text-slate-500">Maintain an approved publishing source.</p>
+            <div className="relative overflow-hidden border-b border-white/25 bg-gradient-to-r from-[#172554] via-[#2D49D8] to-[#4E6BFF] px-6 py-4 text-white">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent"
+              />
+              <div className="relative flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/30 bg-white/20 text-white backdrop-blur-md">
+                    <Newspaper className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <h3 id="newspaper-modal-title" className="text-sm font-extrabold text-white">
+                      {editItem ? 'Edit Recognized Newspaper' : 'Add Recognized Newspaper'}
+                    </h3>
+                    <p className="mt-0.5 text-[11px] text-blue-100/90">
+                      Maintain an approved publishing source.
+                    </p>
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  aria-label="Close modal"
+                  onClick={() => setModalOpen(false)}
+                  className="rounded-lg border border-white/25 bg-white/15 p-1.5 text-white transition hover:bg-white/25"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                aria-label="Close modal"
-                onClick={() => setModalOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
-              >
-                <X className="h-4 w-4" />
-              </button>
             </div>
-            <form onSubmit={handleSave} className="space-y-3.5">
+            <form onSubmit={handleSave} className="space-y-3.5 p-6">
               <div>
-                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                <label className="mb-1.5 block text-xs font-bold text-slate-700">
                   Newspaper Name
                 </label>
                 <input
@@ -352,11 +360,11 @@ export default function NewspapersPage() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. Daily Star"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-900 outline-none transition focus:border-[#4E6BFF] focus:bg-white focus:ring-2 focus:ring-[#4E6BFF]/20"
+                  className="h-10 w-full rounded-xl border border-indigo-100 bg-[#F8FAFF] px-3 text-xs text-slate-900 outline-none transition focus:border-[#4E6BFF] focus:bg-white focus:ring-2 focus:ring-[#4E6BFF]/20"
                 />
               </div>
               <div>
-                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                <label className="mb-1.5 block text-xs font-bold text-slate-700">
                   Website URL
                 </label>
                 <input
@@ -365,21 +373,21 @@ export default function NewspapersPage() {
                   value={websiteUrl}
                   onChange={(e) => setWebsiteUrl(e.target.value)}
                   placeholder="https://www.thedailystar.net"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-900 outline-none transition focus:border-[#4E6BFF] focus:bg-white focus:ring-2 focus:ring-[#4E6BFF]/20"
+                  className="h-10 w-full rounded-xl border border-indigo-100 bg-[#F8FAFF] px-3 text-xs text-slate-900 outline-none transition focus:border-[#4E6BFF] focus:bg-white focus:ring-2 focus:ring-[#4E6BFF]/20"
                 />
               </div>
-              <div className="flex items-center justify-end gap-2 pt-2">
+              <div className="flex items-center justify-end gap-2 border-t border-indigo-100/80 pt-3">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 transition hover:bg-slate-50"
+                  className="h-10 rounded-xl border border-slate-200 px-4 text-xs font-bold text-slate-600 transition hover:bg-slate-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="cursor-pointer rounded-xl bg-[#4E6BFF] px-5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#3B55E6] disabled:opacity-50"
+                  className="h-10 cursor-pointer rounded-xl bg-gradient-to-r from-[#2D49D8] to-[#4E6BFF] px-5 text-xs font-bold text-white shadow-[0_8px_20px_-8px_rgba(45,73,216,0.6)] transition hover:from-[#233DBB] hover:to-[#3E58E5] disabled:opacity-50"
                 >
                   {isSubmitting ? 'Saving...' : editItem ? 'Update Newspaper' : 'Save Newspaper'}
                 </button>

@@ -157,16 +157,25 @@ export default function ReportsPage() {
           return (
             <div
               key={card.label}
-              className={`relative overflow-hidden rounded-[22px] border border-white/15 bg-gradient-to-br p-4 text-white shadow-lg sm:p-5 ${card.gradient}`}
+              className={`relative flex flex-col justify-between overflow-hidden rounded-[22px] border border-white/35 bg-gradient-to-br p-4 text-white shadow-[0_14px_32px_-12px_rgba(30,41,59,0.28),inset_0_1px_1px_rgba(255,255,255,0.45)] backdrop-blur-xl sm:p-5 ${card.gradient}`}
             >
-              <div className="pointer-events-none absolute -right-5 -top-5 h-20 w-20 rounded-full bg-white/15 blur-xl" />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 via-white/[0.04] to-transparent"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -right-5 -top-5 h-24 w-24 rounded-full bg-white/15 blur-xl"
+              />
               <div className="relative flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-white/90">{card.label}</span>
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-white/15 text-white">
+                <span className="text-[11px] font-bold leading-tight text-white/95 sm:text-xs">
+                  {card.label}
+                </span>
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/30 bg-white/20 text-white backdrop-blur-md sm:h-9 sm:w-9">
                   <Icon className="h-4 w-4" />
                 </span>
               </div>
-              <p className="relative mt-3 text-3xl font-black leading-none tracking-tight tabular-nums text-white">
+              <p className="relative mt-3 text-2xl font-black leading-none tracking-tight tabular-nums text-white sm:text-3xl">
                 {loading ? '—' : Number(card.value || 0).toLocaleString()}
               </p>
             </div>
@@ -176,75 +185,95 @@ export default function ReportsPage() {
 
       {/* Breakdown Tables */}
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_10px_-4px_rgba(20,33,61,0.06)] sm:p-6">
-          <div className="mb-4 flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-indigo-100 bg-indigo-50 text-[#4E6BFF]">
-              <Newspaper className="h-5 w-5" />
-            </span>
-            <div>
-              <h2 className="text-sm font-extrabold text-slate-900">News Publications by Category</h2>
-              <p className="text-[11px] text-slate-500">Approved article count per beat</p>
+        <section className="overflow-hidden rounded-[26px] border border-white/80 bg-white/75 shadow-[0_20px_50px_-24px_rgba(45,73,216,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-indigo-100/80 backdrop-blur-2xl">
+          <div className="relative overflow-hidden border-b border-white/25 bg-gradient-to-r from-[#172554] via-[#2D49D8] to-[#4E6BFF] px-5 py-4 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.45)] backdrop-blur-xl">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent"
+            />
+            <div className="relative flex items-center gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/30 bg-white/20 text-white backdrop-blur-md">
+                <Newspaper className="h-4 w-4" />
+              </span>
+              <div>
+                <h2 className="text-sm font-extrabold text-white">News Publications by Category</h2>
+                <p className="text-xs text-blue-100">Approved article count per beat</p>
+              </div>
             </div>
           </div>
-          <div className="space-y-2.5 text-xs">
+
+          <div className="space-y-2.5 bg-gradient-to-b from-[#EEF2FF]/75 via-white/85 to-[#EEF2FF]/50 p-4 text-xs backdrop-blur-xl sm:p-5">
             {loading ? (
               Array.from({ length: 3 }).map((_, i) => (
-                <div key={i} className="h-11 animate-pulse rounded-xl bg-slate-100" />
+                <div
+                  key={i}
+                  className="h-11 animate-pulse rounded-xl border border-white/80 bg-indigo-100/50"
+                />
               ))
             ) : !reportData?.newsByCategory || reportData.newsByCategory.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center font-medium text-slate-500">
+              <p className="rounded-xl border border-dashed border-indigo-200 bg-white/75 p-6 text-center font-medium text-slate-500">
                 No published news data recorded yet.
               </p>
             ) : (
               reportData.newsByCategory.map((item: any) => (
                 <div
                   key={item._id || 'general'}
-                  className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50/60 px-4 py-3"
+                  className="flex items-center justify-between rounded-xl border border-white/90 bg-white/85 px-4 py-3 shadow-[0_8px_20px_-14px_rgba(45,73,216,0.18)] backdrop-blur-md"
                 >
                   <span className="font-semibold text-slate-800">{item._id || 'General'}</span>
-                  <span className="font-extrabold tabular-nums text-[#4E6BFF]">
+                  <span className="font-extrabold tabular-nums text-[#2D49D8]">
                     {Number(item.count || 0).toLocaleString()} Articles
                   </span>
                 </div>
               ))
             )}
           </div>
-        </div>
+        </section>
 
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_10px_-4px_rgba(20,33,61,0.06)] sm:p-6">
-          <div className="mb-4 flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-sky-100 bg-sky-50 text-sky-600">
-              <Facebook className="h-5 w-5" />
-            </span>
-            <div>
-              <h2 className="text-sm font-extrabold text-slate-900">Facebook Videos by Category</h2>
-              <p className="text-[11px] text-slate-500">Approved video count per category</p>
+        <section className="overflow-hidden rounded-[26px] border border-white/80 bg-white/75 shadow-[0_20px_50px_-24px_rgba(45,73,216,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-indigo-100/80 backdrop-blur-2xl">
+          <div className="relative overflow-hidden border-b border-white/25 bg-gradient-to-r from-[#172554] via-[#2D49D8] to-[#4E6BFF] px-5 py-4 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.45)] backdrop-blur-xl">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent"
+            />
+            <div className="relative flex items-center gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/30 bg-white/20 text-white backdrop-blur-md">
+                <Facebook className="h-4 w-4" />
+              </span>
+              <div>
+                <h2 className="text-sm font-extrabold text-white">Facebook Videos by Category</h2>
+                <p className="text-xs text-blue-100">Approved video count per category</p>
+              </div>
             </div>
           </div>
-          <div className="space-y-2.5 text-xs">
+
+          <div className="space-y-2.5 bg-gradient-to-b from-[#EEF2FF]/75 via-white/85 to-[#EEF2FF]/50 p-4 text-xs backdrop-blur-xl sm:p-5">
             {loading ? (
               Array.from({ length: 3 }).map((_, i) => (
-                <div key={i} className="h-11 animate-pulse rounded-xl bg-slate-100" />
+                <div
+                  key={i}
+                  className="h-11 animate-pulse rounded-xl border border-white/80 bg-indigo-100/50"
+                />
               ))
             ) : !reportData?.videosByCategory || reportData.videosByCategory.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center font-medium text-slate-500">
+              <p className="rounded-xl border border-dashed border-indigo-200 bg-white/75 p-6 text-center font-medium text-slate-500">
                 No published video data recorded yet.
               </p>
             ) : (
               reportData.videosByCategory.map((item: any) => (
                 <div
                   key={item._id || 'news'}
-                  className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50/60 px-4 py-3"
+                  className="flex items-center justify-between rounded-xl border border-white/90 bg-white/85 px-4 py-3 shadow-[0_8px_20px_-14px_rgba(45,73,216,0.18)] backdrop-blur-md"
                 >
                   <span className="font-semibold text-slate-800">{item._id || 'News'}</span>
-                  <span className="font-extrabold tabular-nums text-sky-700">
+                  <span className="font-extrabold tabular-nums text-rose-600">
                     {Number(item.count || 0).toLocaleString()} Videos
                   </span>
                 </div>
               ))
             )}
           </div>
-        </div>
+        </section>
       </div>
     </div>
   );

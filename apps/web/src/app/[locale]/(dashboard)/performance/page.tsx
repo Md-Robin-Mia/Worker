@@ -106,12 +106,12 @@ function PodiumMedallion({
     <button
       type="button"
       onClick={onSelect}
-      className={`group relative flex flex-col items-center rounded-[22px] border px-4 pb-4 pt-5 text-center transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4E6BFF] ${
+      className={`group relative flex flex-col items-center overflow-hidden rounded-[22px] border px-4 pb-4 pt-5 text-center backdrop-blur-xl transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4E6BFF] ${
         isFirst
-          ? 'order-1 md:order-2 md:-mt-3 border-[#1D3263] bg-gradient-to-b from-[#111D3B] via-[#1A2D5C] to-[#284492] text-white shadow-[0_20px_42px_-20px_rgba(20,33,61,0.75)]'
+          ? 'order-1 md:order-2 md:-mt-3 border-white/30 bg-gradient-to-b from-[#172554] via-[#24418C] to-[#4E6BFF] text-white shadow-[0_22px_48px_-20px_rgba(23,37,84,0.72),inset_0_1px_1px_rgba(255,255,255,0.4)]'
           : isSecond
-            ? 'order-2 md:order-1 border-indigo-200/80 bg-gradient-to-b from-[#F5F7FF] to-white text-slate-900 hover:border-indigo-300'
-            : 'order-3 border-violet-200/80 bg-gradient-to-b from-[#F8F5FF] to-white text-slate-900 hover:border-violet-300'
+            ? 'order-2 md:order-1 border-white/90 bg-gradient-to-b from-[#EEF2FF]/90 to-white/85 text-slate-900 shadow-[0_14px_34px_-18px_rgba(45,73,216,0.28),inset_0_1px_0_rgba(255,255,255,0.9)] hover:border-indigo-300'
+            : 'order-3 border-white/90 bg-gradient-to-b from-[#F5F3FF]/90 to-white/85 text-slate-900 shadow-[0_14px_34px_-18px_rgba(124,58,237,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] hover:border-violet-300'
       } ${
         selected
           ? isFirst
@@ -120,6 +120,12 @@ function PodiumMedallion({
           : 'hover:-translate-y-0.5'
       }`}
     >
+      {isFirst && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent"
+        />
+      )}
       <div className="flex w-full items-center justify-between text-[11px] font-bold">
         <span
           className={`inline-flex items-center gap-1 ${
@@ -427,11 +433,12 @@ export default function PerformancePage() {
 
       {/* 4-COLUMN KPI STRIP */}
       <section aria-label="Leaderboard summary" className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-        <div className="relative overflow-hidden rounded-[22px] border border-white/15 bg-gradient-to-br from-[#172554] via-[#24418C] to-[#4E6BFF] p-4 text-white shadow-lg shadow-blue-900/15 sm:p-5">
+        <div className="relative overflow-hidden rounded-[22px] border border-white/30 bg-gradient-to-br from-[#172554] via-[#24418C] to-[#4E6BFF] p-4 text-white shadow-[0_18px_36px_-18px_rgba(23,37,84,0.55),inset_0_1px_1px_rgba(255,255,255,0.4)] backdrop-blur-xl sm:p-5">
+          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent" />
           <div className="pointer-events-none absolute -right-5 -top-5 h-20 w-20 rounded-full bg-white/15 blur-xl" />
           <div className="relative flex items-center justify-between gap-2">
             <span className="text-xs font-bold text-white/90">Ranked Contributors</span>
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/15 text-white">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/15 text-white backdrop-blur-md">
               <Users className="h-4 w-4" />
             </span>
           </div>
@@ -443,11 +450,12 @@ export default function PerformancePage() {
           </p>
         </div>
 
-        <div className="relative overflow-hidden rounded-[22px] border border-white/15 bg-gradient-to-br from-[#10B981] via-[#059669] to-[#047857] p-4 text-white shadow-lg shadow-emerald-500/20 sm:p-5">
+        <div className="relative overflow-hidden rounded-[22px] border border-white/30 bg-gradient-to-br from-[#10B981] via-[#059669] to-[#047857] p-4 text-white shadow-[0_18px_36px_-18px_rgba(5,150,105,0.5),inset_0_1px_1px_rgba(255,255,255,0.4)] backdrop-blur-xl sm:p-5">
+          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent" />
           <div className="pointer-events-none absolute -right-5 -top-5 h-20 w-20 rounded-full bg-white/15 blur-xl" />
           <div className="relative flex items-center justify-between gap-2">
             <span className="text-xs font-bold text-white/90">Leaderboard Output</span>
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/15 text-white">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/15 text-white backdrop-blur-md">
               <CheckCircle2 className="h-4 w-4" />
             </span>
           </div>
@@ -459,11 +467,12 @@ export default function PerformancePage() {
           </p>
         </div>
 
-        <div className="relative overflow-hidden rounded-[22px] border border-white/15 bg-gradient-to-br from-[#4E6BFF] via-[#3F5DF7] to-[#2F4EE8] p-4 text-white shadow-lg shadow-blue-500/20 sm:p-5">
+        <div className="relative overflow-hidden rounded-[22px] border border-white/30 bg-gradient-to-br from-[#4E6BFF] via-[#3F5DF7] to-[#2F4EE8] p-4 text-white shadow-[0_18px_36px_-18px_rgba(63,93,247,0.5),inset_0_1px_1px_rgba(255,255,255,0.4)] backdrop-blur-xl sm:p-5">
+          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent" />
           <div className="pointer-events-none absolute -right-5 -top-5 h-20 w-20 rounded-full bg-white/15 blur-xl" />
           <div className="relative flex items-center justify-between gap-2">
             <span className="text-xs font-bold text-white/90">Articles Published</span>
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/15 text-white">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/15 text-white backdrop-blur-md">
               <Newspaper className="h-4 w-4" />
             </span>
           </div>
@@ -475,11 +484,12 @@ export default function PerformancePage() {
           </p>
         </div>
 
-        <div className="relative overflow-hidden rounded-[22px] border border-white/15 bg-gradient-to-br from-[#F43F5E] via-[#E11D48] to-[#BE123C] p-4 text-white shadow-lg shadow-rose-500/20 sm:p-5">
+        <div className="relative overflow-hidden rounded-[22px] border border-white/30 bg-gradient-to-br from-[#F43F5E] via-[#E11D48] to-[#BE123C] p-4 text-white shadow-[0_18px_36px_-18px_rgba(225,29,72,0.5),inset_0_1px_1px_rgba(255,255,255,0.4)] backdrop-blur-xl sm:p-5">
+          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent" />
           <div className="pointer-events-none absolute -right-5 -top-5 h-20 w-20 rounded-full bg-white/15 blur-xl" />
           <div className="relative flex items-center justify-between gap-2">
             <span className="text-xs font-bold text-white/90">Videos Uploaded</span>
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/15 text-white">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/15 text-white backdrop-blur-md">
               <Video className="h-4 w-4" />
             </span>
           </div>
@@ -497,7 +507,7 @@ export default function PerformancePage() {
         {/* LEFT: CHAMPIONS PODIUM */}
         <section
           aria-labelledby="podium-heading"
-          className="flex flex-col justify-between rounded-[24px] border border-slate-200/80 bg-white p-5 shadow-[0_2px_10px_-4px_rgba(20,33,61,0.06)] sm:p-6 xl:col-span-7"
+          className="flex flex-col justify-between rounded-[26px] border border-white/80 bg-white/75 p-5 shadow-[0_20px_50px_-24px_rgba(45,73,216,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-indigo-100/80 backdrop-blur-2xl sm:p-6 xl:col-span-7"
         >
           <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
             <div>
@@ -559,7 +569,7 @@ export default function PerformancePage() {
         {/* RIGHT: CONTRIBUTOR OUTPUT COMPARISON CHART */}
         <section
           aria-labelledby="output-mix-heading"
-          className="flex flex-col justify-between rounded-[24px] border border-slate-200/80 bg-white p-5 shadow-[0_2px_10px_-4px_rgba(20,33,61,0.06)] sm:p-6 xl:col-span-5"
+          className="flex flex-col justify-between rounded-[26px] border border-white/80 bg-white/75 p-5 shadow-[0_20px_50px_-24px_rgba(45,73,216,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-indigo-100/80 backdrop-blur-2xl sm:p-6 xl:col-span-5"
         >
           <div className="mb-4 flex items-start justify-between gap-3">
             <div>
@@ -674,7 +684,7 @@ export default function PerformancePage() {
       {selectedPerformer && (
         <section
           aria-label="Selected contributor details"
-          className="rounded-[24px] border border-indigo-200/80 bg-gradient-to-r from-[#EEF2FF]/70 via-white to-white p-5 shadow-sm sm:p-6"
+          className="rounded-[26px] border border-white/85 bg-gradient-to-r from-[#EEF2FF]/90 via-white/80 to-white/75 p-5 shadow-[0_20px_50px_-24px_rgba(45,73,216,0.24),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-indigo-100/80 backdrop-blur-2xl sm:p-6"
         >
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-center gap-3.5">
@@ -759,26 +769,30 @@ export default function PerformancePage() {
       {/* ORGANIZATION LEADERBOARD & TODAY'S PACE TABLE */}
       <section
         aria-labelledby="ranking-heading"
-        className="overflow-hidden rounded-[24px] border border-slate-200/80 bg-white shadow-[0_2px_10px_-4px_rgba(20,33,61,0.06)]"
+        className="overflow-hidden rounded-[26px] border border-white/80 bg-white/75 shadow-[0_20px_50px_-24px_rgba(45,73,216,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-indigo-100/80 backdrop-blur-2xl"
       >
-        <div className="flex flex-col gap-4 border-b border-slate-200/80 p-5 lg:flex-row lg:items-center lg:justify-between lg:px-6">
-          <div>
-            <h2 id="ranking-heading" className="text-base font-extrabold tracking-tight text-slate-900">
+        <div className="relative flex flex-col gap-4 overflow-hidden border-b border-white/25 bg-gradient-to-r from-[#172554] via-[#2D49D8] to-[#4E6BFF] p-5 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.45)] backdrop-blur-xl lg:flex-row lg:items-center lg:justify-between lg:px-6">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent"
+          />
+          <div className="relative">
+            <h2 id="ranking-heading" className="text-base font-extrabold tracking-tight text-white">
               {viewMode === 'leaderboard' ? 'Organization leaderboard' : "Today's target pace"}
             </h2>
-            <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+            <p className="mt-0.5 text-xs text-blue-100/90 tabular-nums">
               {viewMode === 'leaderboard'
                 ? `${numberFormat.format(filteredPerformers.length)} ranked contributors · Asia/Dhaka timezone`
                 : `${numberFormat.format(filteredTodayWorkers.length)} active staff · Daily progress vs. assigned targets`}
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative flex flex-wrap items-center gap-2.5">
             {dailyProgressList.length > 0 && (
               <div
                 role="tablist"
                 aria-label="Performance view mode"
-                className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1"
+                className="inline-flex rounded-xl border border-white/25 bg-white/15 p-1 backdrop-blur-md"
               >
                 <button
                   type="button"
@@ -787,8 +801,8 @@ export default function PerformancePage() {
                   onClick={() => setViewMode('leaderboard')}
                   className={`whitespace-nowrap shrink-0 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
                     viewMode === 'leaderboard'
-                      ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-900/5'
-                      : 'text-slate-500 hover:text-slate-800'
+                      ? 'bg-white text-[#172554] shadow-sm'
+                      : 'text-white/85 hover:text-white'
                   }`}
                 >
                   All-Time Ranking
@@ -800,30 +814,30 @@ export default function PerformancePage() {
                   onClick={() => setViewMode('today')}
                   className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
                     viewMode === 'today'
-                      ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-900/5'
-                      : 'text-slate-500 hover:text-slate-800'
+                      ? 'bg-white text-[#172554] shadow-sm'
+                      : 'text-white/85 hover:text-white'
                   }`}
                 >
-                  <Target className="h-3.5 w-3.5 text-[#4E6BFF]" />
+                  <Target className={`h-3.5 w-3.5 ${viewMode === 'today' ? 'text-[#2D49D8]' : 'text-blue-100'}`} />
                   Today&apos;s Pace
                 </button>
               </div>
             )}
 
             <div className="relative min-w-[200px] flex-1 sm:w-56 sm:flex-initial">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/75" />
               <input
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search contributor..."
                 aria-label="Search contributor"
-                className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-8 pr-3 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:border-[#4E6BFF] focus:bg-white focus:outline-none"
+                className="w-full rounded-xl border border-white/30 bg-white/20 py-2 pl-8 pr-3 text-xs font-medium text-white placeholder:text-white/75 backdrop-blur-md focus:border-white focus:bg-white/30 focus:outline-none"
               />
             </div>
 
-            <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
-              <ArrowDownUp className="ml-1.5 h-3.5 w-3.5 text-slate-400" />
+            <div className="inline-flex items-center gap-1 rounded-xl border border-white/25 bg-white/15 p-1 backdrop-blur-md">
+              <ArrowDownUp className="ml-1.5 h-3.5 w-3.5 text-blue-100" />
               {viewMode === 'leaderboard'
                 ? (
                     [
@@ -838,8 +852,8 @@ export default function PerformancePage() {
                       onClick={() => setLeaderboardSort(option.key)}
                       className={`whitespace-nowrap shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
                         leaderboardSort === option.key
-                          ? 'bg-white text-[#4E6BFF] shadow-sm'
-                          : 'text-slate-500 hover:text-slate-800'
+                          ? 'bg-white text-[#172554] shadow-sm'
+                          : 'text-white/85 hover:text-white'
                       }`}
                     >
                       {option.label}
@@ -859,8 +873,8 @@ export default function PerformancePage() {
                       onClick={() => setTodaySort(option.key)}
                       className={`whitespace-nowrap shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
                         todaySort === option.key
-                          ? 'bg-white text-[#4E6BFF] shadow-sm'
-                          : 'text-slate-500 hover:text-slate-800'
+                          ? 'bg-white text-[#172554] shadow-sm'
+                          : 'text-white/85 hover:text-white'
                       }`}
                     >
                       {option.label}
@@ -870,9 +884,10 @@ export default function PerformancePage() {
           </div>
         </div>
 
+        <div className="bg-gradient-to-b from-[#EEF2FF]/75 via-white/85 to-[#EEF2FF]/50 backdrop-blur-xl">
         {viewMode === 'leaderboard' ? (
           <>
-            <div className="hidden grid-cols-[3.25rem_minmax(0,1.5fr)_minmax(4.5rem,0.5fr)_minmax(4.5rem,0.5fr)_minmax(8rem,0.85fr)_minmax(5.5rem,0.6fr)_minmax(8rem,0.85fr)] items-center gap-4 border-b border-slate-200/80 bg-slate-50/90 px-6 py-3 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500 sm:grid">
+            <div className="hidden grid-cols-[3.25rem_minmax(0,1.5fr)_minmax(4.5rem,0.5fr)_minmax(4.5rem,0.5fr)_minmax(8rem,0.85fr)_minmax(5.5rem,0.6fr)_minmax(8rem,0.85fr)] items-center gap-4 bg-gradient-to-r from-[#314EE0] via-[#4664F9] to-[#5B78FF] px-6 py-3 text-[11px] font-bold uppercase tracking-[0.08em] text-white shadow-[0_6px_16px_-6px_rgba(70,100,249,0.4)] sm:grid">
               <span>Rank</span>
               <span>Contributor</span>
               <span className="text-right">News</span>
@@ -1047,7 +1062,7 @@ export default function PerformancePage() {
           </>
         ) : (
           <>
-            <div className="hidden grid-cols-[minmax(0,1.5fr)_minmax(7rem,0.8fr)_minmax(7rem,0.8fr)_minmax(5.5rem,0.6fr)_minmax(9rem,1fr)] items-center gap-4 border-b border-slate-200/80 bg-slate-50/90 px-6 py-3 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500 sm:grid">
+            <div className="hidden grid-cols-[minmax(0,1.5fr)_minmax(7rem,0.8fr)_minmax(7rem,0.8fr)_minmax(5.5rem,0.6fr)_minmax(9rem,1fr)] items-center gap-4 bg-gradient-to-r from-[#314EE0] via-[#4664F9] to-[#5B78FF] px-6 py-3 text-[11px] font-bold uppercase tracking-[0.08em] text-white shadow-[0_6px_16px_-6px_rgba(70,100,249,0.4)] sm:grid">
               <span>Contributor</span>
               <span className="text-right">Today&apos;s News</span>
               <span className="text-right">Today&apos;s Videos</span>
@@ -1169,12 +1184,13 @@ export default function PerformancePage() {
           </>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/70 px-5 py-3 text-[11px] font-medium text-slate-500 sm:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-indigo-100/80 bg-white/60 px-5 py-3 text-[11px] font-medium text-slate-500 sm:px-6">
           <span className="flex items-center gap-2">
             <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
             Only approved and flagged submissions count toward productivity.
           </span>
-          <span className="text-slate-400">Timezone: Asia/Dhaka</span>
+          <span className="text-slate-500">Timezone: Asia/Dhaka</span>
+        </div>
         </div>
       </section>
     </div>

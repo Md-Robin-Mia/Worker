@@ -346,35 +346,42 @@ export default function AllVideosPage() {
           aria-modal="true"
           aria-labelledby="submit-video-title"
           onClick={() => setIsSubmitOpen(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/65 p-4 backdrop-blur-md"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[26px] border border-white/80 bg-white/95 shadow-[0_32px_90px_-18px_rgba(15,23,42,0.5)] backdrop-blur-2xl"
           >
-            <div className="mb-5 flex items-center justify-between border-b border-slate-100 pb-4">
-              <div className="flex items-center gap-3">
-                <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-indigo-100 bg-indigo-50 text-[#4E6BFF]">
-                  <Video className="h-5 w-5" />
-                </span>
-                <div>
-                  <h3 id="submit-video-title" className="text-base font-bold text-slate-900">
-                    Submit Facebook Video
-                  </h3>
-                  <p className="mt-0.5 text-[11px] text-slate-500">
-                    Share a published video for instant approval.
-                  </p>
+            <div className="relative overflow-hidden border-b border-white/25 bg-gradient-to-r from-[#172554] via-[#2D49D8] to-[#4E6BFF] px-6 py-4 text-white">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent"
+              />
+              <div className="relative flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/30 bg-white/20 text-white backdrop-blur-md">
+                    <Video className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <h3 id="submit-video-title" className="text-base font-extrabold text-white">
+                      Submit Facebook Video
+                    </h3>
+                    <p className="mt-0.5 text-[11px] text-blue-100/90">
+                      Share a published video for instant approval.
+                    </p>
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  aria-label="Close modal"
+                  onClick={() => setIsSubmitOpen(false)}
+                  className="rounded-lg border border-white/25 bg-white/15 p-1.5 text-white transition hover:bg-white/25"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                aria-label="Close modal"
-                onClick={() => setIsSubmitOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
-              >
-                <X className="h-4 w-4" />
-              </button>
             </div>
+            <div className="p-6">
 
             <form onSubmit={handleSubmitVideo} className="space-y-4">
               <div>
@@ -494,6 +501,7 @@ export default function AllVideosPage() {
                 </button>
               </div>
             </form>
+            </div>
           </div>
         </div>
       )}
@@ -505,11 +513,11 @@ export default function AllVideosPage() {
           aria-modal="true"
           aria-labelledby="review-video-title"
           onClick={() => setActionModal(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/65 p-4 backdrop-blur-md"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+            className="w-full max-w-sm rounded-[24px] border border-white/80 bg-white/95 p-6 shadow-[0_32px_90px_-18px_rgba(15,23,42,0.5)] backdrop-blur-2xl"
           >
             <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-4">
               <div className="flex items-center gap-3">
@@ -585,65 +593,72 @@ export default function AllVideosPage() {
       )}
 
       {/* Filter and Table */}
-      <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_2px_10px_-4px_rgba(20,33,61,0.06)]">
-        <div className="flex flex-col justify-between gap-3 border-b border-slate-100 p-4 md:flex-row md:items-center md:p-5">
-          <div className="relative w-full md:max-w-sm">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              type="search"
-              placeholder="Search by video title..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-4 text-xs font-medium text-slate-800 outline-none transition focus:border-[#4E6BFF] focus:bg-white focus:ring-2 focus:ring-[#4E6BFF]/20"
-            />
-          </div>
+      <div className="overflow-hidden rounded-[26px] border border-white/80 bg-white/75 shadow-[0_20px_50px_-24px_rgba(45,73,216,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-indigo-100/80 backdrop-blur-2xl">
+        <div className="relative overflow-hidden border-b border-white/25 bg-gradient-to-r from-[#172554] via-[#2D49D8] to-[#4E6BFF] p-4 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.45)] backdrop-blur-xl md:p-5">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent"
+          />
+          <div className="relative flex flex-col justify-between gap-3 md:flex-row md:items-center">
+            <div className="relative w-full md:max-w-sm">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/75" />
+              <input
+                type="search"
+                aria-label="Search by video title"
+                placeholder="Search by video title..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="h-10 w-full rounded-xl border border-white/30 bg-white/15 pl-9 pr-4 text-xs font-medium text-white placeholder:text-white/75 outline-none backdrop-blur-md transition focus:border-white focus:bg-white/25"
+              />
+            </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <select
-              aria-label="Filter by category"
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="cursor-pointer rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 outline-none transition focus:border-[#4E6BFF] focus:bg-white focus:ring-2 focus:ring-[#4E6BFF]/20"
-            >
-              <option value="">All Categories</option>
-              <option value="News & Media">News &amp; Media</option>
-              <option value="Breaking News">Breaking News</option>
-              <option value="Talkshow & Debates">Talkshow &amp; Debates</option>
-              <option value="Special Report">Special Report</option>
-              <option value="Sports Clip">Sports Clip</option>
-            </select>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <select
+                aria-label="Filter by category"
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className="h-10 cursor-pointer rounded-xl border border-white/30 bg-white/15 px-3 text-xs font-semibold text-white outline-none backdrop-blur-md transition focus:border-white focus:bg-white/25 [&_option]:text-slate-900"
+              >
+                <option value="">All Categories</option>
+                <option value="News & Media">News &amp; Media</option>
+                <option value="Breaking News">Breaking News</option>
+                <option value="Talkshow & Debates">Talkshow &amp; Debates</option>
+                <option value="Special Report">Special Report</option>
+                <option value="Sports Clip">Sports Clip</option>
+              </select>
 
-            <select
-              aria-label="Filter by status"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="cursor-pointer rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 outline-none transition focus:border-[#4E6BFF] focus:bg-white focus:ring-2 focus:ring-[#4E6BFF]/20"
-            >
-              <option value="">All Statuses</option>
-              <option value="AUTO_APPROVED">Approved</option>
-              <option value="FLAGGED">Flagged</option>
-              <option value="REVOKED">Revoked</option>
-            </select>
+              <select
+                aria-label="Filter by status"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="h-10 cursor-pointer rounded-xl border border-white/30 bg-white/15 px-3 text-xs font-semibold text-white outline-none backdrop-blur-md transition focus:border-white focus:bg-white/25 [&_option]:text-slate-900"
+              >
+                <option value="">All Statuses</option>
+                <option value="AUTO_APPROVED">Approved</option>
+                <option value="FLAGGED">Flagged</option>
+                <option value="REVOKED">Revoked</option>
+              </select>
 
-            <span className="text-xs font-semibold tabular-nums text-slate-500">
-              {filteredVideos.length.toLocaleString()} Records
-            </span>
+              <span className="text-xs font-semibold tabular-nums text-blue-100">
+                {filteredVideos.length.toLocaleString()} Records
+              </span>
+            </div>
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto bg-gradient-to-b from-[#EEF2FF]/75 via-white/85 to-[#EEF2FF]/50 backdrop-blur-xl">
           <table className="w-full min-w-[780px] border-collapse text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">
+              <tr className="bg-gradient-to-r from-[#314EE0] via-[#4664F9] to-[#5B78FF] text-[11px] font-bold uppercase tracking-[0.06em] text-white">
                 <th className="py-3.5 px-5">Title &amp; URL</th>
                 <th className="py-3.5 px-4">Page &amp; Category</th>
                 <th className="py-3.5 px-4">Worker</th>
-                <th className="py-3.5 px-4">Uploaded At</th>
+                <th className="py-3.5 px-4">Uploaded At (BD)</th>
                 <th className="py-3.5 px-4">Status</th>
                 {canReview && <th className="py-3.5 px-5 text-right">Actions</th>}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-indigo-100/70">
               {loading ? (
                 Array.from({ length: 5 }).map((_, i) => (
                   <tr key={i}>
@@ -663,25 +678,25 @@ export default function AllVideosPage() {
                 </tr>
               ) : (
                 filteredVideos.map((item) => {
-                  let badgeClass = 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/70';
+                  let statusTextClass = 'text-emerald-700';
                   let StatusIcon = CheckCircle2;
                   if (item.status === 'FLAGGED') {
-                    badgeClass = 'bg-amber-50 text-amber-700 ring-1 ring-amber-200/70';
+                    statusTextClass = 'text-amber-700';
                     StatusIcon = Flag;
                   } else if (item.status === 'REVOKED') {
-                    badgeClass = 'bg-rose-50 text-rose-700 ring-1 ring-rose-200/70';
+                    statusTextClass = 'text-rose-600';
                     StatusIcon = Ban;
                   }
 
                   return (
-                    <tr key={item._id} className="transition-colors hover:bg-slate-50/70">
+                    <tr key={item._id} className="bg-white/75 transition-colors hover:bg-white">
                       <td className="max-w-sm py-3.5 px-5">
                         <p className="line-clamp-1 font-bold text-slate-900">{item.title}</p>
                         <a
                           href={item.videoUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#4E6BFF] hover:underline"
+                          className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#2D49D8] hover:underline"
                         >
                           <span className="max-w-[230px] truncate">{item.videoUrl}</span>
                           <ExternalLink className="h-3 w-3 shrink-0" />
@@ -691,7 +706,7 @@ export default function AllVideosPage() {
                         <span className="block font-bold text-slate-900">
                           {item.facebookPageId?.name || 'Page'}
                         </span>
-                        <span className="text-[11px] font-medium text-slate-400">
+                        <span className="text-[11px] font-medium text-slate-500">
                           {item.category || 'News'}
                         </span>
                       </td>
@@ -700,19 +715,25 @@ export default function AllVideosPage() {
                         <p className="text-[11px] text-slate-400">{item.workerId?.email}</p>
                       </td>
                       <td className="py-3.5 px-4 text-[11px] tabular-nums text-slate-500">
-                        {new Date(item.uploadedAt).toLocaleString([], {
-                          timeZone: 'Asia/Dhaka',
-                          month: 'short',
-                          day: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
+                        {(() => {
+                          const raw = item.uploadedAt || item.submittedAt || item.createdAt;
+                          const d = raw ? new Date(raw) : null;
+                          return d && !Number.isNaN(d.getTime())
+                            ? d.toLocaleString([], {
+                                timeZone: 'Asia/Dhaka',
+                                month: 'short',
+                                day: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })
+                            : '—';
+                        })()}
                       </td>
                       <td className="py-3.5 px-4">
                         <span
-                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold whitespace-nowrap ${badgeClass}`}
+                          className={`inline-flex items-center gap-1.5 text-xs font-bold whitespace-nowrap ${statusTextClass}`}
                         >
-                          <StatusIcon className="h-3 w-3 shrink-0" />
+                          <StatusIcon className="h-3.5 w-3.5 shrink-0" />
                           {formatStatusLabel(item.status)}
                         </span>
                       </td>

@@ -464,23 +464,27 @@ export function WordPressComposer({
         className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start"
       >
         {/* Left: Article Composer */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6 lg:col-span-7">
-          <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-start sm:justify-between">
-            <div className="min-w-0">
-              <h2 className="text-base font-bold text-slate-900">
+        <section className="overflow-hidden rounded-[26px] border border-white/80 bg-white/75 shadow-[0_20px_50px_-24px_rgba(45,73,216,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-indigo-100/80 backdrop-blur-2xl lg:col-span-7">
+          <div className="relative flex flex-col gap-3 overflow-hidden border-b border-white/25 bg-gradient-to-r from-[#172554] via-[#2D49D8] to-[#4E6BFF] p-5 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.45)] backdrop-blur-xl sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent"
+            />
+            <div className="relative min-w-0">
+              <h2 className="text-base font-extrabold text-white">
                 Single Post Multi-Site Composer
               </h2>
-              <p className="mt-0.5 text-xs text-slate-500">
+              <p className="mt-0.5 text-xs text-blue-100/90">
                 Write once and broadcast to all checked WordPress websites simultaneously.
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="relative flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setPreviewOpen(true)}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 whitespace-nowrap shrink-0"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/30 bg-white/15 px-2.5 py-1.5 text-xs font-semibold text-white backdrop-blur-md transition hover:bg-white/25 whitespace-nowrap shrink-0"
               >
-                <Eye className="h-3.5 w-3.5 text-[#4E6BFF]" />
+                <Eye className="h-3.5 w-3.5 text-blue-100" />
                 <span>Preview</span>
               </button>
               <button
@@ -488,19 +492,19 @@ export function WordPressComposer({
                 onClick={handleResetComposer}
                 aria-label="Clear composer form"
                 title="Reset form"
-                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 whitespace-nowrap shrink-0"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-white/30 bg-white/15 px-2.5 py-1.5 text-xs font-semibold text-white backdrop-blur-md transition hover:bg-white/25 whitespace-nowrap shrink-0"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 <span>Reset</span>
               </button>
-              <div className="flex w-fit shrink-0 items-center gap-1 rounded-lg bg-slate-100 p-1">
+              <div className="flex w-fit shrink-0 items-center gap-1 rounded-lg border border-white/25 bg-white/15 p-1 backdrop-blur-md">
                 <button
                   type="button"
                   onClick={() => setPostStatus('publish')}
                   className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                     postStatus === 'publish'
-                      ? 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white text-[#172554] shadow-sm font-bold'
+                      : 'text-white/85 hover:text-white'
                   }`}
                 >
                   Publish Live
@@ -510,8 +514,8 @@ export function WordPressComposer({
                   onClick={() => setPostStatus('draft')}
                   className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                     postStatus === 'draft'
-                      ? 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white text-[#172554] shadow-sm font-bold'
+                      : 'text-white/85 hover:text-white'
                   }`}
                 >
                   Save as Draft
@@ -520,7 +524,7 @@ export function WordPressComposer({
             </div>
           </div>
 
-          <div className="mt-5 space-y-4">
+          <div className="space-y-4 p-5 sm:p-6">
             <div>
               <div className="mb-1.5 flex items-center justify-between gap-2">
                 <label
@@ -840,13 +844,17 @@ export function WordPressComposer({
         </section>
 
         {/* Right: Target Websites Selector */}
-        <aside className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6 lg:col-span-5">
-          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-4">
-            <div>
-              <h2 className="text-base font-bold text-slate-900">
+        <aside className="overflow-hidden rounded-[26px] border border-white/80 bg-white/75 shadow-[0_20px_50px_-24px_rgba(45,73,216,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-indigo-100/80 backdrop-blur-2xl lg:col-span-5">
+          <div className="relative flex items-center justify-between gap-2 overflow-hidden border-b border-white/25 bg-gradient-to-r from-[#172554] via-[#2D49D8] to-[#4E6BFF] p-5 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.45)] backdrop-blur-xl sm:px-6">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent"
+            />
+            <div className="relative">
+              <h2 className="text-base font-extrabold text-white">
                 Target WordPress Websites
               </h2>
-              <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+              <p className="mt-0.5 text-xs text-blue-100/90 tabular-nums">
                 {effectiveSelectedIds.length} of {activeSites.length} active sites selected
               </p>
             </div>
@@ -854,13 +862,15 @@ export function WordPressComposer({
               <button
                 type="button"
                 onClick={onManageSites}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 whitespace-nowrap shrink-0"
+                className="relative inline-flex items-center gap-1.5 rounded-lg border border-white/30 bg-white/15 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-md transition hover:bg-white/25 whitespace-nowrap shrink-0"
               >
                 <Settings2 className="h-3.5 w-3.5 shrink-0" />
                 <span>Manage Sites</span>
               </button>
             )}
           </div>
+
+          <div className="p-5 sm:p-6">
 
           {activeSites.length === 0 ? (
             <div className="py-10 text-center">
@@ -881,7 +891,7 @@ export function WordPressComposer({
               )}
             </div>
           ) : (
-            <div className="mt-4 space-y-3">
+            <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-0.5 text-[11px] font-semibold">
                   <button
@@ -1010,6 +1020,7 @@ export function WordPressComposer({
               </div>
             </div>
           )}
+          </div>
         </aside>
       </form>
 
@@ -1017,14 +1028,18 @@ export function WordPressComposer({
       {latestBroadcast && (
         <section
           aria-label="Latest broadcast results"
-          className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6"
+          className="overflow-hidden rounded-[26px] border border-white/80 bg-white/75 shadow-[0_20px_50px_-24px_rgba(45,73,216,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-indigo-100/80 backdrop-blur-2xl"
         >
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
-            <div>
-              <h3 className="text-base font-bold text-slate-900">
+          <div className="relative flex flex-wrap items-center justify-between gap-4 overflow-hidden border-b border-white/25 bg-gradient-to-r from-[#172554] via-[#2D49D8] to-[#4E6BFF] p-5 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.45)] backdrop-blur-xl sm:px-6">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent"
+            />
+            <div className="relative">
+              <h3 className="text-base font-extrabold text-white">
                 Broadcast Results: {latestBroadcast.title}
               </h3>
-              <p className="mt-0.5 text-xs text-slate-600 tabular-nums">
+              <p className="mt-0.5 text-xs text-blue-100/90 tabular-nums">
                 {latestBroadcast.publishedCount} of {latestBroadcast.totalSites} published
                 <span aria-hidden="true"> · </span>
                 {latestBroadcast.submittedCount} auto-submitted to NewsWork
@@ -1034,21 +1049,21 @@ export function WordPressComposer({
             </div>
             <Link
               href="/submissions/news"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-50 whitespace-nowrap shrink-0"
+              className="relative inline-flex items-center gap-1.5 rounded-xl border border-white/35 bg-white/95 px-3.5 py-2 text-xs font-bold text-[#172554] shadow-sm transition hover:bg-white whitespace-nowrap shrink-0"
             >
               <span>View News Submissions</span>
               <ExternalLink className="h-3.5 w-3.5 shrink-0" />
             </Link>
           </div>
 
-          <div className="mt-4 overflow-x-auto">
+          <div className="overflow-x-auto bg-gradient-to-b from-[#EEF2FF]/75 via-white/85 to-[#EEF2FF]/50 backdrop-blur-xl">
             <table className="w-full border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 text-slate-500">
-                  <th className="py-2.5 pr-4 font-semibold">WordPress Site</th>
-                  <th className="py-2.5 pr-4 font-semibold">WordPress Status</th>
-                  <th className="py-2.5 pr-4 font-semibold">Published Post Link</th>
-                  <th className="py-2.5 font-semibold">NewsWork Auto-Submit</th>
+                <tr className="bg-gradient-to-r from-[#314EE0] via-[#4664F9] to-[#5B78FF] text-[11px] font-bold uppercase tracking-[0.06em] text-white">
+                  <th className="py-3 pl-5 pr-4 font-semibold sm:pl-6">WordPress Site</th>
+                  <th className="py-3 pr-4 font-semibold">WordPress Status</th>
+                  <th className="py-3 pr-4 font-semibold">Published Post Link</th>
+                  <th className="py-3 pr-5 font-semibold sm:pr-6">NewsWork Auto-Submit</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -1110,18 +1125,22 @@ export function WordPressComposer({
           aria-modal="true"
           aria-labelledby="wp-preview-modal-title"
           onClick={() => setPreviewOpen(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/65 p-4 backdrop-blur-md"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+            className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-[26px] border border-white/80 bg-white/95 shadow-[0_32px_90px_-18px_rgba(15,23,42,0.5)] backdrop-blur-2xl"
           >
-            <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
-              <div>
-                <h3 id="wp-preview-modal-title" className="text-base font-bold text-slate-900">
+            <div className="relative flex items-center justify-between overflow-hidden border-b border-white/25 bg-gradient-to-r from-[#172554] via-[#2D49D8] to-[#4E6BFF] px-6 py-4 text-white">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent"
+              />
+              <div className="relative">
+                <h3 id="wp-preview-modal-title" className="text-base font-extrabold text-white">
                   Article Broadcast Preview
                 </h3>
-                <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+                <p className="mt-0.5 text-xs text-blue-100/90 tabular-nums">
                   {category || 'No category'}
                   <span aria-hidden="true"> · </span>
                   {effectiveSelectedIds.length} target sites
@@ -1133,7 +1152,7 @@ export function WordPressComposer({
                 type="button"
                 aria-label="Close article preview"
                 onClick={() => setPreviewOpen(false)}
-                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
+                className="relative flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-white/25 bg-white/15 text-white transition hover:bg-white/25"
               >
                 <X className="h-4 w-4" />
               </button>
