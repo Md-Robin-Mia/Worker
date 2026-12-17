@@ -9,14 +9,14 @@ import { AlertTriangle, CheckCircle2, Newspaper, Video } from 'lucide-react';
 
 const numberFormat = new Intl.NumberFormat();
 
-function formatShortDate(dateStr: string): string {
-  const parsed = new Date(`${dateStr}T00:00:00.000Z`);
+function formatDhakaShortDate(dateStr: string): string {
+  const parsed = new Date(`${dateStr}T00:00:00+06:00`);
   if (Number.isNaN(parsed.getTime())) return dateStr;
   return parsed.toLocaleDateString('en-US', {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
-    timeZone: 'UTC',
+    timeZone: 'Asia/Dhaka',
   });
 }
 
@@ -85,6 +85,10 @@ export function TargetMissPosterModal() {
   };
 
   const missedCategoryLabel = formatMissedCategoriesLabel(poster.missedCategories);
+  const totalNewsDone = poster.missedDays.reduce((acc, d) => acc + (d.newsCount || 0), 0);
+  const totalNewsReq = poster.missedDays.reduce((acc, d) => acc + (d.newsTarget || 0), 0);
+  const totalVideoDone = poster.missedDays.reduce((acc, d) => acc + (d.videoCount || 0), 0);
+  const totalVideoReq = poster.missedDays.reduce((acc, d) => acc + (d.videoTarget || 0), 0);
 
   return (
     <div
@@ -93,20 +97,24 @@ export function TargetMissPosterModal() {
       aria-labelledby="target-miss-poster-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm"
     >
-      <div className="max-h-[calc(100dvh-2rem)] w-full max-w-2xl overflow-y-auto rounded-[26px] border border-slate-200 bg-white shadow-2xl">
-        {/* Bold Poster Header */}
-        <div className="relative overflow-hidden bg-gradient-to-br from-[#881337] via-[#BE123C] to-[#E11D48] px-5 py-5 text-white sm:px-8 sm:py-7">
+      <div className="max-h-[calc(100dvh-2rem)] w-full max-w-2xl overflow-y-auto rounded-[26px] border border-white bg-white shadow-[0_24px_60px_-20px_rgba(23,37,84,0.5)] ring-1 ring-slate-200/80">
+        {/* NewsWork Navy-Indigo-Crimson Poster Header */}
+        <div className="relative overflow-hidden border-b border-white/20 bg-gradient-to-br from-[#172554] via-[#2D49D8] to-[#E11D48] px-5 py-5 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.4)] sm:px-8 sm:py-7">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent"
+          />
           <div
             aria-hidden="true"
             className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-white/15 blur-2xl"
           />
           <div className="relative flex items-start gap-4">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-white/25 bg-white/15 text-white">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-white/30 bg-white/20 text-white backdrop-blur-md">
               <AlertTriangle className="h-6 w-6" />
             </span>
             <div className="min-w-0">
-              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-rose-100 tabular-nums">
-                {t('eyebrow')} · {t('noticeNumber', { count: numberFormat.format(poster.totalAlertsReceived) })} · {formatShortDate(poster.alertDate)}
+              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-blue-100 tabular-nums">
+                {t('eyebrow')} · {t('noticeNumber', { count: numberFormat.format(poster.totalAlertsReceived) })} · {formatDhakaShortDate(poster.alertDate)} ({t('bdTimeTag')})
               </p>
               <h2
                 id="target-miss-poster-title"
@@ -114,7 +122,7 @@ export function TargetMissPosterModal() {
               >
                 {t('title')}
               </h2>
-              <p className="mt-1.5 text-xs leading-5 text-rose-50/90 sm:text-sm">
+              <p className="mt-1.5 text-xs leading-5 text-blue-50/90 sm:text-sm">
                 {t('subtitle')}
               </p>
             </div>
@@ -123,38 +131,48 @@ export function TargetMissPosterModal() {
 
         {/* Missed Target Summary & Breakdown */}
         <div className="space-y-4 px-5 py-4 sm:space-y-5 sm:px-8 sm:py-6">
-          <div className="space-y-1.5 border-b border-slate-100 pb-4">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+          <div className="rounded-2xl border border-indigo-100 bg-[#F8FAFF] p-4">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#2D49D8]/80">
               {t('missedHeading')}
             </p>
-            <p className="text-lg font-extrabold text-rose-700">
+            <p className="mt-0.5 text-lg font-extrabold text-rose-600">
               {missedCategoryLabel}
             </p>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-medium text-slate-600 tabular-nums">
-              {poster.missedNewsDays > 0 && (
-                <span className="inline-flex items-center gap-1.5">
-                  <Newspaper className="h-3.5 w-3.5 text-rose-600" />
-                  {t('newsSummary', {
-                    days: numberFormat.format(poster.missedNewsDays),
-                    shortfall: numberFormat.format(poster.totalNewsShortfall),
-                  })}
+            <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs font-medium text-slate-700 tabular-nums">
+              <span className="inline-flex items-center gap-1.5">
+                <Newspaper className="h-3.5 w-3.5 text-[#4E6BFF]" />
+                <span>
+                  {t('newsCol')}:{' '}
+                  <strong className="text-slate-900">
+                    {numberFormat.format(totalNewsDone)} / {numberFormat.format(totalNewsReq)}
+                  </strong>
+                  {poster.missedNewsDays > 0 && (
+                    <span className="ml-1 font-semibold text-rose-600">
+                      ({t('shortfall', { count: numberFormat.format(poster.totalNewsShortfall) })})
+                    </span>
+                  )}
                 </span>
-              )}
-              {poster.missedVideoDays > 0 && (
-                <span className="inline-flex items-center gap-1.5">
-                  <Video className="h-3.5 w-3.5 text-rose-600" />
-                  {t('videoSummary', {
-                    days: numberFormat.format(poster.missedVideoDays),
-                    shortfall: numberFormat.format(poster.totalVideoShortfall),
-                  })}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Video className="h-3.5 w-3.5 text-rose-500" />
+                <span>
+                  {t('videoCol')}:{' '}
+                  <strong className="text-slate-900">
+                    {numberFormat.format(totalVideoDone)} / {numberFormat.format(totalVideoReq)}
+                  </strong>
+                  {poster.missedVideoDays > 0 && (
+                    <span className="ml-1 font-semibold text-rose-600">
+                      ({t('shortfall', { count: numberFormat.format(poster.totalVideoShortfall) })})
+                    </span>
+                  )}
                 </span>
-              )}
+              </span>
             </div>
           </div>
 
-          {/* 3-Day Hairline Ledger */}
+          {/* 3-Day Hairline Ledger (Asia/Dhaka) */}
           <div>
-            <div className="hidden grid-cols-[minmax(0,1fr)_9rem_9rem_9.5rem] gap-3 border-b border-slate-200 pb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400 sm:grid">
+            <div className="hidden grid-cols-[minmax(0,1fr)_9rem_9rem_9.5rem] gap-3 border-b border-indigo-100 pb-2 text-[11px] font-bold uppercase tracking-wider text-[#2D49D8]/80 sm:grid">
               <span>{t('dateCol')}</span>
               <span>{t('newsCol')}</span>
               <span>{t('videoCol')}</span>
@@ -174,7 +192,7 @@ export function TargetMissPosterModal() {
                     className="grid grid-cols-1 items-center gap-1.5 py-2.5 text-xs sm:grid-cols-[minmax(0,1fr)_9rem_9rem_9.5rem] sm:gap-3 sm:py-3"
                   >
                     <span className="font-bold text-slate-900 tabular-nums">
-                      {formatShortDate(day.date)}
+                      {formatDhakaShortDate(day.date)}
                     </span>
 
                     <div className="flex items-baseline justify-between gap-2 tabular-nums sm:block">
@@ -225,7 +243,7 @@ export function TargetMissPosterModal() {
                       </div>
                     </div>
 
-                    <span className="text-left font-bold text-rose-700 sm:whitespace-nowrap sm:text-right">
+                    <span className="text-left font-bold text-rose-600 sm:whitespace-nowrap sm:text-right">
                       {formatMissedCategoriesLabel(day.missedCategories)}
                     </span>
                   </div>
@@ -248,7 +266,7 @@ export function TargetMissPosterModal() {
               type="button"
               onClick={handleAcknowledge}
               disabled={submitting}
-              className="inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#BE123C] px-5 text-xs font-bold text-white whitespace-nowrap shadow-sm transition hover:bg-[#9F1239] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BE123C]/50"
+              className="inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#2D49D8] to-[#4E6BFF] px-5 text-xs font-bold text-white whitespace-nowrap shadow-sm transition hover:from-[#233CC0] hover:to-[#3B55E6] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4E6BFF]/50"
             >
               <CheckCircle2 className="h-4 w-4 shrink-0" />
               <span>{submitting ? t('acknowledging') : t('acknowledge')}</span>

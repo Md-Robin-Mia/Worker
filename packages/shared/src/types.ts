@@ -318,6 +318,10 @@ export interface IAdminTargetMissWorkerSummary {
   email: string;
   avatarUrl?: string;
   departmentName: string;
+  todayNewsCount: number;
+  todayNewsTarget: number;
+  todayVideoCount: number;
+  todayVideoTarget: number;
   alertCount: number;
   acknowledgedCount: number;
   lastAlertDate?: string | null;
@@ -328,6 +332,7 @@ export interface IAdminTargetMissWorkerSummary {
 }
 
 export interface IAdminTargetMissOverview {
+  dhakaDate: string;
   totalAlertsSent: number;
   affectedWorkersCount: number;
   workers: IAdminTargetMissWorkerSummary[];

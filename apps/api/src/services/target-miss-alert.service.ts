@@ -14,7 +14,11 @@ import { NewsSubmissionModel } from '../models/NewsSubmission';
 import { TargetMissAlertModel } from '../models/TargetMissAlert';
 import { UserModel } from '../models/User';
 import { VideoSubmissionModel } from '../models/VideoSubmission';
-import { getDhakaDateString, getDhakaDayRangeUtc } from './target.service';
+import {
+  ensureDefaultDailyTargetsForDate,
+  getDhakaDateString,
+  getDhakaDayRangeUtc,
+} from './target.service';
 
 export function shiftDhakaDateString(dateStr: string, deltaDays: number): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
@@ -209,6 +213,11 @@ export async function acknowledgeTargetMissPoster(
 export async function getAdminTargetMissOverview(
   scopedWorkerIds?: mongoose.Types.ObjectId[]
 ): Promise<IAdminTargetMissOverview> {
+  const todayDhaka = getDhakaDateString();
+  await ensureDefaultDailyTargetsForDate(todayDhaka);
+  const { startUtc: todayStartUtc, endUtc: todayEndUtc } = getDhakaDayRangeUtc(todayDhaka);
+  const activeStatuses = [SubmissionStatus.AUTO_APPROVED, SubmissionStatus.FLAGGED];
+
   const workerFilter: any = { role: UserRole.WORKER, active: true };
   if (scopedWorkerIds) {
     workerFilter._id = { $in: scopedWorkerIds };
@@ -220,6 +229,7 @@ export async function getAdminTargetMissOverview(
 
   if (workers.length === 0) {
     return {
+      dhakaDate: todayDhaka,
       totalAlertsSent: 0,
       affectedWorkersCount: 0,
       workers: [],
@@ -227,11 +237,55 @@ export async function getAdminTargetMissOverview(
   }
 
   const workerIds = workers.map((w) => w._id);
-  const alerts = await TargetMissAlertModel.find({
-    workerId: { $in: workerIds },
-  })
-    .sort({ alertDate: -1, deliveredAt: -1 })
-    .lean();
+  const [alerts, todayTargets, todayNewsAgg, todayVideoAgg] = await Promise.all([
+    TargetMissAlertModel.find({
+      workerId: { $in: workerIds },
+    })
+      .sort({ alertDate: -1, deliveredAt: -1 })
+      .lean(),
+    DailyTargetModel.find({
+      workerId: { $in: workerIds },
+      date: todayDhaka,
+    }).lean(),
+    NewsSubmissionModel.aggregate([
+      {
+        $match: {
+          workerId: { $in: workerIds },
+          status: { $in: activeStatuses },
+          submittedAt: { $gte: todayStartUtc, $lte: todayEndUtc },
+        },
+      },
+      { $group: { _id: '$workerId', count: { $sum: 1 } } },
+    ]),
+    VideoSubmissionModel.aggregate([
+      {
+        $match: {
+          workerId: { $in: workerIds },
+          status: { $in: activeStatuses },
+          submittedAt: { $gte: todayStartUtc, $lte: todayEndUtc },
+        },
+      },
+      { $group: { _id: '$workerId', count: { $sum: 1 } } },
+    ]),
+  ]);
+
+  const todayTargetMap = new Map<string, { newsTarget: number; videoTarget: number }>();
+  for (const row of todayTargets) {
+    todayTargetMap.set(row.workerId.toString(), {
+      newsTarget: Number(row.newsTarget) || 0,
+      videoTarget: Number(row.videoTarget) || 0,
+    });
+  }
+
+  const todayNewsMap = new Map<string, number>();
+  for (const row of todayNewsAgg) {
+    todayNewsMap.set(row._id.toString(), Number(row.count) || 0);
+  }
+
+  const todayVideoMap = new Map<string, number>();
+  for (const row of todayVideoAgg) {
+    todayVideoMap.set(row._id.toString(), Number(row.count) || 0);
+  }
 
   const statsByWorker = new Map<
     string,
@@ -268,6 +322,7 @@ export async function getAdminTargetMissOverview(
       const entry = statsByWorker.get(id);
       const alertCount = entry?.alertCount ?? 0;
       const latest = entry?.latest ?? null;
+      const targetEntry = todayTargetMap.get(id) || { newsTarget: 0, videoTarget: 0 };
 
       totalAlertsSent += alertCount;
       if (alertCount > 0) {
@@ -280,6 +335,10 @@ export async function getAdminTargetMissOverview(
         email: w.email,
         avatarUrl: w.avatarUrl,
         departmentName: (w.departmentId as any)?.name || 'General Desk',
+        todayNewsCount: todayNewsMap.get(id) || 0,
+        todayNewsTarget: targetEntry.newsTarget,
+        todayVideoCount: todayVideoMap.get(id) || 0,
+        todayVideoTarget: targetEntry.videoTarget,
         alertCount,
         acknowledgedCount: entry?.acknowledgedCount ?? 0,
         lastAlertDate: latest?.alertDate ?? null,
@@ -300,6 +359,7 @@ export async function getAdminTargetMissOverview(
     });
 
   return {
+    dhakaDate: todayDhaka,
     totalAlertsSent,
     affectedWorkersCount,
     workers: summaryRows,
