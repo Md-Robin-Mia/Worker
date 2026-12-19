@@ -18,7 +18,8 @@
     "notifications": "বিজ্ঞপ্তি",
     "activityLogs": "কার্যক্রম লগ",
     "settings": "সেটিংস",
-    "logout": "লগআউট"
+    "logout": "লগআউট",
+    "editProfilePhoto": "প্রোফাইল ছবি পরিবর্তন করুন"
   },
   "dailyReport": {
     "title": "দৈনিক কর্মী রিপোর্ট",
@@ -304,6 +305,32 @@
     "flaggedLabel": "ফ্ল্যাগ করা",
     "revokedLabel": "বাতিল",
     "recentTargetsHeading": "সাম্প্রতিক দৈনিক টার্গেট",
-    "todayTargetMetNote": "আজকের নিউজ ও ভিডিও টার্গেট সম্পূর্ণ হয়েছে।"
+    "todayTargetMetNote": "আজকের নিউজ ও ভিডিও টার্গেট সম্পূর্ণ হয়েছে।",
+    "photoLabel": "প্রোফাইল ছবি (ঐচ্ছিক)",
+    "uploadPhotoBtn": "ছবি আপলোড করুন",
+    "removePhotoBtn": "মুছুন"
+  },
+  "profile": {
+    "modalTitle": "আমার প্রোফাইল ও ছবি",
+    "modalSubtitle": "আপনার প্রোফাইল ছবি আপলোড করুন অথবা নাম পরিবর্তন করুন।",
+    "closeModal": "বন্ধ করুন",
+    "uploadPhoto": "ছবি আপলোড করুন",
+    "useImageUrl": "লিংক ব্যবহার করুন",
+    "removePhoto": "মুছুন",
+    "uploadHint": "JPG, PNG, WebP বা GIF ছবি নির্বাচন করুন বা ড্র্যাগ করে ছাড়ুন। স্বয়ংক্রিয়ভাবে ক্রপ হবে।",
+    "imageUrlLabel": "ছবির লিংক (URL)",
+    "applyUrl": "প্রয়োগ করুন",
+    "displayNameLabel": "আপনার নাম",
+    "cancel": "বাতিল",
+    "saveProfile": "সংরক্ষণ করুন",
+    "saving": "সংরক্ষণ হচ্ছে...",
+    "savedSuccess": "প্রোফাইল ছবি সফলভাবে আপডেট হয়েছে।",
+    "saveFailed": "প্রোফাইল আপডেট করা যায়নি।",
+    "uploadFailed": "নির্বাচিত ছবিটি প্রক্রিয়া করা যায়নি।",
+    "invalidUrl": "সঠিক HTTPS/HTTP ছবির লিংক দিন।",
+    "validationName": "নাম কমপক্ষে ২ অক্ষরের হতে হবে।",
+    "settingsCardTitle": "আমার প্রোফাইল ও ছবি",
+    "settingsCardSubtitle": "সাইডবার, ড্যাশবোর্ড, টিম ডিরেক্টরি ও রিপোর্টে আপনার এই ছবি দেখা যাবে।",
+    "changePhotoBtn": "ছবি পরিবর্তন করুন"
   }
 }

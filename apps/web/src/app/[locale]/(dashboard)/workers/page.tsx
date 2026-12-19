@@ -8,6 +8,7 @@ import { useAuth } from '@/lib/auth-context';
 import PageHero from '@/components/layout/PageHero';
 import { WorkerFormModal } from '@/components/workers/WorkerFormModal';
 import { WorkerProfileModal } from '@/components/workers/WorkerProfileModal';
+import { UserAvatar } from '@/components/profile/UserAvatar';
 import {
   computeTeamDirectorySummary,
   filterAndSortTeamMembers,
@@ -91,6 +92,12 @@ export default function WorkersPage() {
 
   useEffect(() => {
     void fetchData();
+  }, [fetchData]);
+
+  useEffect(() => {
+    const onProfileUpdated = () => void fetchData();
+    window.addEventListener('newswork:profile-updated', onProfileUpdated);
+    return () => window.removeEventListener('newswork:profile-updated', onProfileUpdated);
   }, [fetchData]);
 
   const summary = useMemo(() => computeTeamDirectorySummary(members), [members]);
@@ -500,18 +507,11 @@ export default function WorkersPage() {
                   >
                     {/* Member Identity */}
                     <div className="flex min-w-0 items-center gap-3">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-indigo-200 bg-gradient-to-br from-indigo-50 to-blue-100/80 text-xs font-extrabold text-[#2D49D8] shadow-sm">
-                        {member.avatarUrl ? (
-                          <img
-                            src={member.avatarUrl}
-                            alt={member.name}
-                            referrerPolicy="no-referrer"
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          getMemberInitials(member.name)
-                        )}
-                      </div>
+                      <UserAvatar
+                        src={member.avatarUrl}
+                        name={member.name}
+                        className="h-10 w-10 text-xs shadow-sm"
+                      />
                       <div className="min-w-0">
                         <p className="truncate text-sm font-bold text-slate-900">{member.name}</p>
                         <p className="mt-0.5 truncate text-xs text-slate-500">

@@ -19,6 +19,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import PageHero from '@/components/layout/PageHero';
+import { UserAvatar } from '@/components/profile/UserAvatar';
 
 function isHttpUrl(value: string): boolean {
   try {
@@ -98,6 +99,12 @@ export default function AllVideosPage() {
 
   useEffect(() => {
     fetchData();
+  }, [search, statusFilter]);
+
+  useEffect(() => {
+    const onProfileUpdated = () => void fetchData();
+    window.addEventListener('newswork:profile-updated', onProfileUpdated);
+    return () => window.removeEventListener('newswork:profile-updated', onProfileUpdated);
   }, [search, statusFilter]);
 
   useEffect(() => () => {
@@ -711,8 +718,17 @@ export default function AllVideosPage() {
                         </span>
                       </td>
                       <td className="py-3.5 px-4">
-                        <span className="font-semibold text-slate-800">{item.workerId?.name || 'Worker'}</span>
-                        <p className="text-[11px] text-slate-400">{item.workerId?.email}</p>
+                        <div className="flex items-center gap-2.5">
+                          <UserAvatar
+                            src={item.workerId?.avatarUrl}
+                            name={item.workerId?.name || 'Worker'}
+                            className="h-8 w-8 text-[11px]"
+                          />
+                          <div className="min-w-0">
+                            <span className="block truncate font-semibold text-slate-800">{item.workerId?.name || 'Worker'}</span>
+                            <p className="truncate text-[11px] text-slate-400">{item.workerId?.email}</p>
+                          </div>
+                        </div>
                       </td>
                       <td className="py-3.5 px-4 text-[11px] tabular-nums text-slate-500">
                         {(() => {

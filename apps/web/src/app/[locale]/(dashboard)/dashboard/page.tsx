@@ -11,6 +11,7 @@ import {
 } from "@newswork/shared";
 import PageHero from "@/components/layout/PageHero";
 import { AdminTargetMissCard } from "@/components/targets/AdminTargetMissCard";
+import { UserAvatar } from "@/components/profile/UserAvatar";
 import {
   Users,
   FileText,
@@ -190,6 +191,14 @@ export default function DashboardPage() {
     }, 30000);
     return () => clearInterval(interval);
   }, [authLoading, user?.id]);
+
+  // Reload dashboard when any user updates their profile picture or name
+  useEffect(() => {
+    const onProfileUpdated = () => setStatsReloadKey((k) => k + 1);
+    window.addEventListener("newswork:profile-updated", onProfileUpdated);
+    return () =>
+      window.removeEventListener("newswork:profile-updated", onProfileUpdated);
+  }, []);
 
   // Escape key closes open modals
   useEffect(() => {
@@ -1248,13 +1257,13 @@ export default function DashboardPage() {
                           >
                             <td className="rounded-l-2xl border-y border-l border-white/35 py-3.5 px-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.4)]">
                               <div className="flex items-center gap-2.5">
-                                <div
-                                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-extrabold ${theme.avatar}`}
-                                >
-                                  {w.name
-                                    ? w.name.slice(0, 1).toUpperCase()
-                                    : "W"}
-                                </div>
+                                <UserAvatar
+                                  src={w.avatarUrl}
+                                  name={w.name}
+                                  shape="rounded"
+                                  className="h-9 w-9 text-xs ring-1 ring-white/40"
+                                  fallbackClassName={theme.avatar}
+                                />
                                 <div className="min-w-0">
                                   <p className="truncate font-bold text-white">
                                     {w.name}
@@ -1461,11 +1470,13 @@ export default function DashboardPage() {
 
                           <div className="relative flex items-center justify-between gap-3">
                             <div className="flex min-w-0 items-center gap-2.5">
-                              <span
-                                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-xs font-extrabold ${theme.avatar}`}
-                              >
-                                {w.name?.charAt(0)?.toUpperCase() || "W"}
-                              </span>
+                              <UserAvatar
+                                src={w.avatarUrl}
+                                name={w.name}
+                                shape="rounded"
+                                className="h-8 w-8 text-xs ring-1 ring-white/40"
+                                fallbackClassName={theme.avatar}
+                              />
                               <span className="truncate text-sm font-bold text-white">
                                 {w.name}
                               </span>
@@ -1751,26 +1762,24 @@ export default function DashboardPage() {
                             #{performer.rank}
                           </span>
 
-                          <span
-                            className={`relative mt-0.5 flex shrink-0 items-center justify-center overflow-hidden rounded-full text-[10px] font-extrabold shadow-sm ${
+                          <UserAvatar
+                            src={performer.avatarUrl}
+                            name={performer.name}
+                            className={`relative mt-0.5 text-[10px] shadow-sm ${
                               isLeader
-                                ? "h-8 w-8 sm:h-9 sm:w-9 bg-white/15 text-white ring-2 ring-amber-300/75"
+                                ? "h-8 w-8 sm:h-9 sm:w-9 ring-2 ring-amber-300/75"
                                 : isSecond
-                                  ? "h-7 w-7 sm:h-8 sm:w-8 bg-white text-[#4E6BFF] ring-2 ring-[#4E6BFF]/30"
-                                  : "h-7 w-7 sm:h-8 sm:w-8 bg-white text-violet-600 ring-2 ring-violet-400/35"
+                                  ? "h-7 w-7 sm:h-8 sm:w-8 ring-2 ring-[#4E6BFF]/30"
+                                  : "h-7 w-7 sm:h-8 sm:w-8 ring-2 ring-violet-400/35"
                             }`}
-                          >
-                            {performer.avatarUrl ? (
-                              <img
-                                src={performer.avatarUrl}
-                                alt={performer.name}
-                                referrerPolicy="no-referrer"
-                                className="h-full w-full object-cover"
-                              />
-                            ) : (
-                              initials
-                            )}
-                          </span>
+                            fallbackClassName={
+                              isLeader
+                                ? "bg-white/15 text-white"
+                                : isSecond
+                                  ? "bg-white text-[#4E6BFF]"
+                                  : "bg-white text-violet-600"
+                            }
+                          />
 
                           <p
                             className={`relative mt-1 w-full max-w-[94px] truncate text-[10.5px] font-extrabold leading-tight sm:max-w-[104px] sm:text-[11px] ${

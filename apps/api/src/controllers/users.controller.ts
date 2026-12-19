@@ -9,7 +9,7 @@ import { DailyTargetModel } from '../models/DailyTarget';
 import { NotificationModel } from '../models/Notification';
 import { logActivity } from '../services/activity.service';
 import { getDhakaDateString, getWorkerTargetProgress } from '../services/target.service';
-import { UserRole, ActivityAction, SubmissionStatus } from '@newswork/shared';
+import { UserRole, ActivityAction, SubmissionStatus, validateAvatarValue } from '@newswork/shared';
 import mongoose from 'mongoose';
 
 export async function getUsers(req: AuthRequest, res: Response): Promise<void> {
@@ -139,6 +139,16 @@ export async function createUser(req: AuthRequest, res: Response): Promise<void>
       ? new mongoose.Types.ObjectId(departmentId)
       : null;
 
+    let resolvedAvatar = '';
+    if (avatarUrl !== undefined && avatarUrl !== null && String(avatarUrl).trim() !== '') {
+      const validation = validateAvatarValue(avatarUrl);
+      if (!validation.valid) {
+        res.status(400).json({ success: false, message: validation.error || 'Invalid avatar URL' });
+        return;
+      }
+      resolvedAvatar = validation.value;
+    }
+
     const user = await UserModel.create({
       name,
       email: email.toLowerCase(),
@@ -146,7 +156,7 @@ export async function createUser(req: AuthRequest, res: Response): Promise<void>
       role: role || UserRole.WORKER,
       departmentId: validDeptId,
       phone,
-      avatarUrl: avatarUrl || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(name)}`,
+      avatarUrl: resolvedAvatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(name)}`,
       active: active !== undefined ? active : true,
     });
 
@@ -197,7 +207,14 @@ export async function updateUser(req: AuthRequest, res: Response): Promise<void>
     if (name) user.name = name;
     if (email) user.email = email.toLowerCase();
     if (phone !== undefined) user.phone = phone;
-    if (avatarUrl) user.avatarUrl = avatarUrl;
+    if (avatarUrl !== undefined) {
+      const validation = validateAvatarValue(avatarUrl);
+      if (!validation.valid) {
+        res.status(400).json({ success: false, message: validation.error || 'Invalid avatar URL' });
+        return;
+      }
+      user.avatarUrl = validation.value;
+    }
     if (active !== undefined) user.active = active;
     if (departmentId !== undefined) {
       user.departmentId = departmentId && mongoose.Types.ObjectId.isValid(departmentId)

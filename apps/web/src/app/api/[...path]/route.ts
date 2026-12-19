@@ -6,7 +6,14 @@ import {
   isLegacyDefaultTargetForWorker,
   calculateTargetCompletion,
   aggregateTargetCompletion,
+  validateAvatarValue,
 } from '@newswork/shared';
+import { applyProfileOverridesToPayload } from '@/lib/profile-override-utils';
+import {
+  deleteProfileOverride,
+  getProfileOverrides,
+  setProfileOverride,
+} from '@/lib/server-avatar-store';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -545,6 +552,189 @@ async function handleProxy(req: NextRequest) {
     }
   }
 
+  const isAuthProfileUpdate =
+    (req.method === 'PUT' || req.method === 'PATCH') &&
+    pathname === '/api/auth/profile';
+
+  if (isAuthProfileUpdate) {
+    let parsedBody: { name?: unknown; avatarUrl?: unknown } = {};
+    try {
+      parsedBody = body ? JSON.parse(Buffer.from(body).toString('utf8')) : {};
+    } catch {
+      return Response.json(
+        { success: false, message: 'Invalid JSON request body.' },
+        { status: 400 },
+      );
+    }
+
+    const authHeaders = extractAuthHeaders(headers);
+    if (Object.keys(authHeaders).length === 0) {
+      return Response.json({ success: false, message: 'Unauthorized' }, { status: 401 });
+    }
+
+    // Verify authenticated identity from upstream backend before updating anything
+    let meUser: any = null;
+    try {
+      const meRes = await fetch(`${backendOrigin}/api/auth/me`, {
+        headers: authHeaders,
+      });
+      if (!meRes.ok) {
+        return Response.json(
+          { success: false, message: 'Unauthorized' },
+          { status: meRes.status === 401 ? 401 : 403 },
+        );
+      }
+      const meJson = await meRes.json().catch(() => null);
+      if (meJson?.success && meJson?.data && (meJson.data.id || meJson.data._id)) {
+        meUser = meJson.data;
+      }
+    } catch {
+      return Response.json(
+        { success: false, message: 'Could not verify account session.' },
+        { status: 502 },
+      );
+    }
+
+    if (!meUser) {
+      return Response.json({ success: false, message: 'Unauthorized' }, { status: 401 });
+    }
+
+    const meId = String(meUser.id || meUser._id);
+    const updatePayload: { name?: string; avatarUrl?: string } = {};
+
+    if (parsedBody.name !== undefined) {
+      const trimmedName = typeof parsedBody.name === 'string' ? parsedBody.name.trim() : '';
+      if (trimmedName.length < 2 || trimmedName.length > 80) {
+        return Response.json(
+          { success: false, message: 'Name must be between 2 and 80 characters.' },
+          { status: 400 },
+        );
+      }
+      updatePayload.name = trimmedName;
+    }
+
+    if (parsedBody.avatarUrl !== undefined) {
+      const validation = validateAvatarValue(parsedBody.avatarUrl);
+      if (!validation.valid) {
+        return Response.json(
+          { success: false, message: validation.error || 'Invalid profile picture.' },
+          { status: 400 },
+        );
+      }
+      updatePayload.avatarUrl = validation.value;
+    }
+
+    // Try upstream /api/auth/profile first (works on updated/local apps/api)
+    try {
+      const upstreamProfileRes = await fetch(targetUrl, {
+        method: req.method,
+        headers,
+        body: JSON.stringify(updatePayload),
+        redirect: 'manual',
+      });
+
+      if (upstreamProfileRes.ok) {
+        await deleteProfileOverride(meId);
+        return new Response(upstreamProfileRes.body, {
+          status: upstreamProfileRes.status,
+          statusText: upstreamProfileRes.statusText,
+          headers: buildFilteredResponseHeaders(upstreamProfileRes),
+        });
+      }
+
+      if (upstreamProfileRes.status !== 404 && upstreamProfileRes.status !== 405) {
+        return new Response(upstreamProfileRes.body, {
+          status: upstreamProfileRes.status,
+          statusText: upstreamProfileRes.statusText,
+          headers: buildFilteredResponseHeaders(upstreamProfileRes),
+        });
+      }
+    } catch {
+      // Fall through to remote-compatible persistence fallback
+    }
+
+    // Remote Render backend does not yet expose /api/auth/profile:
+    // If Admin/Manager updates their own name or non-empty URL, sync with /api/users/:id too
+    const nextAvatar =
+      updatePayload.avatarUrl !== undefined ? updatePayload.avatarUrl : meUser.avatarUrl || '';
+    const nextName = updatePayload.name ?? meUser.name;
+    let persistedUpstream = false;
+
+    if (
+      (meUser.role === 'SUPER_ADMIN' || meUser.role === 'MANAGER') &&
+      updatePayload.avatarUrl !== ''
+    ) {
+      try {
+        const adminSelfRes = await fetch(`${backendOrigin}/api/users/${encodeURIComponent(meId)}`, {
+          method: 'PUT',
+          headers: {
+            ...authHeaders,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify(updatePayload),
+        });
+        if (adminSelfRes.ok) {
+          const adminJson = await adminSelfRes.json().catch(() => null);
+          if (
+            adminJson?.success &&
+            adminJson?.data &&
+            (updatePayload.avatarUrl === undefined ||
+              adminJson.data.avatarUrl === updatePayload.avatarUrl)
+          ) {
+            persistedUpstream = true;
+          }
+        }
+      } catch {
+        // Fallback to local override store below
+      }
+    }
+
+    if (persistedUpstream) {
+      await deleteProfileOverride(meId);
+    } else {
+      await setProfileOverride(meId, {
+        avatarUrl: nextAvatar,
+        name: updatePayload.name,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+
+    return Response.json({
+      success: true,
+      message: 'Profile updated successfully',
+      data: {
+        ...meUser,
+        id: meId,
+        name: nextName,
+        avatarUrl: nextAvatar,
+      },
+    });
+  }
+
+  let requestedUserAvatarUpdate: { userId: string; avatarUrl: string; name?: string } | null = null;
+  if (req.method === 'PUT' && /^\/api\/users\/[^/]+$/.test(pathname) && body) {
+    try {
+      const parsed = JSON.parse(Buffer.from(body).toString('utf8'));
+      const userIdMatch = pathname.match(/^\/api\/users\/([^/]+)$/);
+      if (userIdMatch && parsed && parsed.avatarUrl !== undefined) {
+        const validation = validateAvatarValue(parsed.avatarUrl);
+        if (!validation.valid) {
+          return Response.json(
+            { success: false, message: validation.error || 'Invalid profile picture.' },
+            { status: 400 },
+          );
+        }
+        requestedUserAvatarUpdate = {
+          userId: decodeURIComponent(userIdMatch[1]),
+          avatarUrl: validation.value,
+          name: typeof parsed.name === 'string' ? parsed.name.trim() : undefined,
+        };
+      }
+    } catch {
+      // Ignore malformed JSON; upstream validates
+    }
+  }
+
   const isMetadataRoute =
     req.method === 'GET' && pathname === '/api/submissions/metadata';
 
@@ -570,6 +760,21 @@ async function handleProxy(req: NextRequest) {
     );
   }
 
+  if (requestedUserAvatarUpdate && upstreamRes.ok) {
+    const cloned = upstreamRes.clone();
+    const resJson = await cloned.json().catch(() => null);
+    const upstreamAvatar = resJson?.data?.avatarUrl ?? '';
+    if (upstreamAvatar === requestedUserAvatarUpdate.avatarUrl) {
+      await deleteProfileOverride(requestedUserAvatarUpdate.userId);
+    } else {
+      await setProfileOverride(requestedUserAvatarUpdate.userId, {
+        avatarUrl: requestedUserAvatarUpdate.avatarUrl,
+        name: requestedUserAvatarUpdate.name,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+  }
+
   const isDashboardStatsRoute =
     req.method === 'GET' &&
     (pathname === '/api/dashboard/stats' ||
@@ -580,11 +785,23 @@ async function handleProxy(req: NextRequest) {
   const isDailyReportRoute =
     req.method === 'GET' && pathname === '/api/reports/daily-performance';
 
+  const isProfilePatchedRoute =
+    (req.method === 'GET' &&
+      (pathname === '/api/auth/me' ||
+        pathname === '/api/users' ||
+        /^\/api\/users\/[^/]+\/profile$/.test(pathname) ||
+        pathname === '/api/targets/miss-alerts/summary' ||
+        pathname === '/api/submissions/news' ||
+        pathname === '/api/submissions/videos')) ||
+    (req.method === 'POST' && pathname === '/api/auth/login') ||
+    isDashboardStatsRoute ||
+    isDailyReportRoute;
+
   const contentType = upstreamRes.headers.get('content-type') || '';
   if (
     upstreamRes.ok &&
     contentType.includes('application/json') &&
-    (isDashboardStatsRoute || isDailyReportRoute || isMetadataRoute)
+    (isDashboardStatsRoute || isDailyReportRoute || isMetadataRoute || isProfilePatchedRoute)
   ) {
     const rawText = await upstreamRes.text();
     try {
@@ -649,6 +866,7 @@ async function handleProxy(req: NextRequest) {
             const refreshedText = await upstreamRes.text();
             const refreshedPayload = JSON.parse(refreshedText);
             patchDashboardPayloadInPlace(refreshedPayload);
+            applyProfileOverridesToPayload(pathname, refreshedPayload, await getProfileOverrides());
             return new Response(JSON.stringify(refreshedPayload), {
               status: upstreamRes.status,
               statusText: upstreamRes.statusText,
@@ -683,6 +901,7 @@ async function handleProxy(req: NextRequest) {
           patchDashboardPayloadInPlace(payload, workerUser);
         }
 
+        applyProfileOverridesToPayload(pathname, payload, await getProfileOverrides());
         return new Response(JSON.stringify(payload), {
           status: upstreamRes.status,
           statusText: upstreamRes.statusText,
@@ -717,6 +936,7 @@ async function handleProxy(req: NextRequest) {
           const refreshedText = await upstreamRes.text();
           const refreshedPayload = JSON.parse(refreshedText);
           patchDailyReportPayloadInPlace(refreshedPayload);
+          applyProfileOverridesToPayload(pathname, refreshedPayload, await getProfileOverrides());
           return new Response(JSON.stringify(refreshedPayload), {
             status: upstreamRes.status,
             statusText: upstreamRes.statusText,
@@ -725,11 +945,23 @@ async function handleProxy(req: NextRequest) {
         }
 
         patchDailyReportPayloadInPlace(payload);
+        applyProfileOverridesToPayload(pathname, payload, await getProfileOverrides());
         return new Response(JSON.stringify(payload), {
           status: upstreamRes.status,
           statusText: upstreamRes.statusText,
           headers: buildFilteredResponseHeaders(upstreamRes),
         });
+      }
+
+      if (isProfilePatchedRoute) {
+        const overrides = await getProfileOverrides();
+        if (applyProfileOverridesToPayload(pathname, payload, overrides)) {
+          return new Response(JSON.stringify(payload), {
+            status: upstreamRes.status,
+            statusText: upstreamRes.statusText,
+            headers: buildFilteredResponseHeaders(upstreamRes),
+          });
+        }
       }
 
       return new Response(rawText, {

@@ -1,14 +1,26 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { apiRequest } from '@/lib/api';
+import { optimizeAvatarImageFile } from '@/lib/avatar-client';
+import { UserAvatar } from '@/components/profile/UserAvatar';
 import {
   getMemberDepartmentId,
   type TeamDepartmentRef,
   type TeamMemberRecord,
 } from '@/lib/team-directory-utils';
-import { AlertCircle, CheckCircle2, UserPlus, UserRoundCog, X } from 'lucide-react';
+import {
+  AlertCircle,
+  Camera,
+  CheckCircle2,
+  Loader2,
+  Trash2,
+  Upload,
+  UserPlus,
+  UserRoundCog,
+  X,
+} from 'lucide-react';
 
 interface WorkerFormModalProps {
   open: boolean;
@@ -30,12 +42,15 @@ export function WorkerFormModal({
   const t = useTranslations('teamDirectory');
   const isEditing = Boolean(editingMember);
 
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState('WORKER');
   const [departmentId, setDepartmentId] = useState('');
+  const [avatarUrl, setAvatarUrl] = useState('');
+  const [processingPhoto, setProcessingPhoto] = useState(false);
   const [active, setActive] = useState(true);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -49,6 +64,7 @@ export function WorkerFormModal({
       setPassword('');
       setRole(editingMember.role || 'WORKER');
       setDepartmentId(getMemberDepartmentId(editingMember));
+      setAvatarUrl(editingMember.avatarUrl || '');
       setActive(Boolean(editingMember.active));
     } else {
       setName('');
@@ -57,10 +73,26 @@ export function WorkerFormModal({
       setPassword('Worker@123456');
       setRole('WORKER');
       setDepartmentId('');
+      setAvatarUrl('');
       setActive(true);
     }
     setError('');
   }, [open, editingMember]);
+
+  const handlePhotoFileChange = async (file: File | undefined) => {
+    if (!file) return;
+    setError('');
+    setProcessingPhoto(true);
+    try {
+      const optimized = await optimizeAvatarImageFile(file);
+      setAvatarUrl(optimized);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('saveFailed'));
+    } finally {
+      setProcessingPhoto(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -109,6 +141,7 @@ export function WorkerFormModal({
           email: trimmedEmail,
           phone: trimmedPhone,
           departmentId: departmentId || null,
+          avatarUrl,
           active,
         };
         if (canAssignRole) {
@@ -145,6 +178,9 @@ export function WorkerFormModal({
         };
         if (trimmedPhone) {
           payload.phone = trimmedPhone;
+        }
+        if (avatarUrl) {
+          payload.avatarUrl = avatarUrl;
         }
 
         const res = await apiRequest('/users', {
@@ -227,6 +263,64 @@ export function WorkerFormModal({
               <span>{error}</span>
             </div>
           )}
+
+          {/* Profile Photo Picker */}
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-indigo-100 bg-[#F8FAFF] p-3.5">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="relative shrink-0">
+                <UserAvatar
+                  src={avatarUrl}
+                  name={name || editingMember?.name || 'Member'}
+                  className="h-12 w-12 text-sm ring-2 ring-indigo-200/80"
+                  fallbackClassName="bg-gradient-to-br from-[#172554] via-[#2D49D8] to-[#4E6BFF] text-white"
+                />
+                <span
+                  aria-hidden="true"
+                  className="absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full border border-white bg-[#2D49D8] text-white"
+                >
+                  <Camera className="h-2.5 w-2.5" />
+                </span>
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-slate-800">{t('photoLabel')}</p>
+                <p className="truncate text-[11px] text-slate-500">JPG, PNG, WebP, GIF</p>
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                aria-label={t('uploadPhotoBtn')}
+                onChange={(e) => void handlePhotoFileChange(e.target.files?.[0])}
+                className="sr-only"
+              />
+              <button
+                type="button"
+                disabled={processingPhoto || submitting}
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-indigo-200 bg-white px-2.5 text-[11px] font-bold text-[#2D49D8] transition hover:bg-indigo-50 disabled:opacity-60"
+              >
+                {processingPhoto ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Upload className="h-3.5 w-3.5" />
+                )}
+                <span>{t('uploadPhotoBtn')}</span>
+              </button>
+              {avatarUrl && (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => setAvatarUrl('')}
+                  aria-label={t('removePhotoBtn')}
+                  className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-rose-200 bg-rose-50 px-2 text-rose-700 transition hover:bg-rose-100"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
 
           <div>
             <label
@@ -384,7 +478,7 @@ export function WorkerFormModal({
             </button>
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || processingPhoto}
               className="h-10 cursor-pointer rounded-xl bg-gradient-to-r from-[#2D49D8] to-[#4E6BFF] px-5 text-xs font-bold text-white shadow-[0_8px_20px_-8px_rgba(45,73,216,0.6)] transition hover:from-[#233DBB] hover:to-[#3E58E5] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {submitting

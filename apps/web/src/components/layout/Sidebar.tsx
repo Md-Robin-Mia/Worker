@@ -6,7 +6,10 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useAuth } from '@/lib/auth-context';
 import { useNotifications } from '@/lib/notification-context';
 import { BrandLogo } from '@/components/BrandLogo';
+import { UserAvatar } from '@/components/profile/UserAvatar';
+import { useProfileModal } from '@/components/profile/ProfileModalContext';
 import {
+  Camera,
   LayoutDashboard,
   Users,
   Newspaper,
@@ -44,6 +47,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
   const t = useTranslations('nav');
   const { user, logout } = useAuth();
   const { unreadCount } = useNotifications();
+  const { openProfileModal } = useProfileModal();
 
   const toggleLanguage = () => {
     onMobileClose?.();
@@ -70,8 +74,6 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
     { label: t('activityLogs'), href: '/activity-logs', icon: History, role: ['SUPER_ADMIN', 'MANAGER'] },
     { label: t('settings'), href: '/settings', icon: Settings, role: ['SUPER_ADMIN', 'MANAGER'] },
   ];
-
-  const userInitial = user?.name?.trim()?.charAt(0)?.toUpperCase() || 'N';
 
   return (
     <>
@@ -164,20 +166,41 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
             </span>
           </button>
 
-          <div className="flex items-center justify-between gap-2 rounded-xl bg-white/[0.05] px-3 py-2">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#4E6BFF]/25 text-xs font-extrabold text-blue-100 ring-1 ring-[#4E6BFF]/40">
-                {userInitial}
+          <div className="flex items-center justify-between gap-2 rounded-xl bg-white/[0.05] px-2.5 py-2 transition hover:bg-white/[0.08]">
+            <button
+              type="button"
+              onClick={() => {
+                onMobileClose?.();
+                openProfileModal();
+              }}
+              aria-label={t('editProfilePhoto')}
+              title={t('editProfilePhoto')}
+              className="group flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4E6BFF]"
+            >
+              <span className="relative shrink-0">
+                <UserAvatar
+                  src={user?.avatarUrl}
+                  name={user?.name}
+                  shape="rounded"
+                  className="h-9 w-9 text-xs ring-1 ring-white/25 transition group-hover:ring-[#93ADFF]"
+                  fallbackClassName="bg-[#4E6BFF]/25 text-blue-100 ring-1 ring-[#4E6BFF]/40"
+                />
+                <span
+                  aria-hidden="true"
+                  className="absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full border border-[#172554] bg-[#4E6BFF] text-white shadow-sm transition group-hover:bg-[#627FFF]"
+                >
+                  <Camera className="h-2.5 w-2.5" />
+                </span>
               </span>
               <div className="min-w-0">
-                <p className="truncate text-xs font-bold text-white">
+                <p className="truncate text-xs font-bold text-white group-hover:text-blue-100">
                   {user?.name || 'Team Member'}
                 </p>
                 <p className="truncate text-[10px] font-medium text-slate-400">
                   {formatRoleLabel(user?.role)}
                 </p>
               </div>
-            </div>
+            </button>
             <button
               type="button"
               onClick={() => {

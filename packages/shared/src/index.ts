@@ -7,3 +7,4 @@ export * from './date-time';
 export * from './news-classifier';
 export * from './wordpress';
 export * from './targets';
+export * from './avatar-utils';

@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { apiRequest } from '@/lib/api';
+import { UserAvatar } from '@/components/profile/UserAvatar';
 import {
   formatDhakaJoinDate,
   formatTeamRoleLabel,
@@ -136,18 +137,12 @@ export function WorkerProfileModal({ member, onClose, onEdit }: WorkerProfileMod
           />
           <div className="relative flex items-start justify-between gap-4">
             <div className="flex min-w-0 items-center gap-3.5">
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-white/40 bg-white/20 text-sm font-extrabold text-white shadow-md">
-                {displayMember.avatarUrl ? (
-                  <img
-                    src={displayMember.avatarUrl}
-                    alt={displayMember.name}
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  getMemberInitials(displayMember.name)
-                )}
-              </div>
+              <UserAvatar
+                src={displayMember.avatarUrl}
+                name={displayMember.name}
+                className="h-12 w-12 border-2 border-white/40 text-sm shadow-md"
+                fallbackClassName="bg-white/20 text-white"
+              />
               <div className="min-w-0">
                 <h2
                   id="worker-profile-modal-title"

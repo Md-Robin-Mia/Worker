@@ -7,6 +7,7 @@ import {
 } from '@newswork/shared';
 import { apiRequest } from '@/lib/api';
 import PageHero from '@/components/layout/PageHero';
+import { UserAvatar } from '@/components/profile/UserAvatar';
 import {
   AlertCircle,
   ArrowDownUp,
@@ -154,24 +155,14 @@ function PodiumMedallion({
               : 'h-16 w-16 bg-gradient-to-br from-violet-500 to-purple-600'
         }`}
       >
-        <div
-          className={`flex h-full w-full items-center justify-center overflow-hidden rounded-full text-base font-extrabold ${
-            isFirst
-              ? 'bg-[#14213D] text-white'
-              : 'bg-white text-slate-800'
-          }`}
-        >
-          {performer.avatarUrl ? (
-            <img
-              src={performer.avatarUrl}
-              alt={performer.name}
-              referrerPolicy="no-referrer"
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            getInitials(performer.name)
-          )}
-        </div>
+        <UserAvatar
+          src={performer.avatarUrl}
+          name={performer.name}
+          className="h-full w-full text-base"
+          fallbackClassName={
+            isFirst ? 'bg-[#14213D] text-white' : 'bg-white text-slate-800'
+          }
+        />
       </div>
 
       <h3
@@ -248,6 +239,12 @@ export default function PerformancePage() {
   const [leaderboardSort, setLeaderboardSort] = useState<LeaderboardSortKey>('total');
   const [todaySort, setTodaySort] = useState<TodaySortKey>('completion');
   const [selectedWorkerId, setSelectedWorkerId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onProfileUpdated = () => setReloadKey((k) => k + 1);
+    window.addEventListener('newswork:profile-updated', onProfileUpdated);
+    return () => window.removeEventListener('newswork:profile-updated', onProfileUpdated);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -688,18 +685,12 @@ export default function PerformancePage() {
         >
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-center gap-3.5">
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#14213D] text-sm font-extrabold text-white">
-                {selectedPerformer.avatarUrl ? (
-                  <img
-                    src={selectedPerformer.avatarUrl}
-                    alt={selectedPerformer.name}
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  getInitials(selectedPerformer.name)
-                )}
-              </div>
+              <UserAvatar
+                src={selectedPerformer.avatarUrl}
+                name={selectedPerformer.name}
+                className="h-12 w-12 text-sm"
+                fallbackClassName="bg-[#14213D] text-white"
+              />
               <div>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
                   <span className="font-bold text-[#4E6BFF]">Rank #{selectedPerformer.rank}</span>
@@ -971,24 +962,14 @@ export default function PerformancePage() {
                       </div>
 
                       <div className="hidden min-w-0 items-center gap-3 sm:flex">
-                        <div
-                          className={`flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full text-xs font-bold ${
-                            isLeader
-                              ? 'bg-[#14213D] text-white'
-                              : 'bg-slate-100 text-slate-700'
-                          }`}
-                        >
-                          {performer.avatarUrl ? (
-                            <img
-                              src={performer.avatarUrl}
-                              alt={performer.name}
-                              referrerPolicy="no-referrer"
-                              className="h-full w-full rounded-full object-cover"
-                            />
-                          ) : (
-                            getInitials(performer.name)
-                          )}
-                        </div>
+                        <UserAvatar
+                          src={performer.avatarUrl}
+                          name={performer.name}
+                          className="h-9 w-9 text-xs"
+                          fallbackClassName={
+                            isLeader ? 'bg-[#14213D] text-white' : 'bg-slate-100 text-slate-700'
+                          }
+                        />
                         <div className="min-w-0">
                           <p className="truncate text-sm font-bold text-slate-900">
                             {performer.name}
@@ -1111,18 +1092,12 @@ export default function PerformancePage() {
                       className="grid grid-cols-2 items-center gap-x-3 gap-y-2.5 px-4 py-3 transition-colors hover:bg-slate-50/70 sm:grid-cols-[minmax(0,1.5fr)_minmax(7rem,0.8fr)_minmax(7rem,0.8fr)_minmax(5.5rem,0.6fr)_minmax(9rem,1fr)] sm:gap-4 sm:px-6"
                     >
                       <div className="col-span-2 flex min-w-0 items-center gap-3 sm:col-span-1">
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-100 text-xs font-bold text-slate-700">
-                          {worker.avatarUrl ? (
-                            <img
-                              src={worker.avatarUrl}
-                              alt={worker.name}
-                              referrerPolicy="no-referrer"
-                              className="h-full w-full rounded-full object-cover"
-                            />
-                          ) : (
-                            getInitials(worker.name)
-                          )}
-                        </div>
+                        <UserAvatar
+                          src={worker.avatarUrl}
+                          name={worker.name}
+                          className="h-9 w-9 text-xs"
+                          fallbackClassName="bg-slate-100 text-slate-700"
+                        />
                         <div className="min-w-0">
                           <p className="truncate text-sm font-bold text-slate-900">{worker.name}</p>
                           <p className="truncate text-[11px] text-slate-400">

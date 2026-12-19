@@ -13,7 +13,7 @@ export const CreateUserSchema = z.object({
   role: z.nativeEnum(UserRole),
   departmentId: z.string().optional().nullable(),
   phone: z.string().optional(),
-  avatarUrl: z.string().optional(),
+  avatarUrl: z.string().optional().nullable(),
   active: z.boolean().default(true),
 });
 
@@ -24,8 +24,13 @@ export const UpdateUserSchema = z.object({
   role: z.nativeEnum(UserRole).optional(),
   departmentId: z.string().optional().nullable(),
   phone: z.string().optional(),
-  avatarUrl: z.string().optional(),
+  avatarUrl: z.string().optional().nullable(),
   active: z.boolean().optional(),
+});
+
+export const UpdateProfileSchema = z.object({
+  name: z.string().trim().min(2, 'Name must be at least 2 characters').max(80).optional(),
+  avatarUrl: z.string().optional().nullable(),
 });
 
 export const CreateDepartmentSchema = z.object({

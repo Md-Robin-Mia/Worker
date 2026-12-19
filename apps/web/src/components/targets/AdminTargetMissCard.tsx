@@ -8,6 +8,7 @@ import type {
   MissedTargetCategory,
 } from '@newswork/shared';
 import { apiRequest } from '@/lib/api';
+import { UserAvatar } from '@/components/profile/UserAvatar';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -263,18 +264,11 @@ export function AdminTargetMissCard({
                   <div className="grid grid-cols-1 items-center gap-x-3 gap-y-2.5 px-4 py-3.5 lg:grid-cols-[minmax(0,1.25fr)_13.5rem_7rem_10rem_13.5rem_5.5rem]">
                     {/* Worker Identity */}
                     <div className="flex min-w-0 items-center gap-3">
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-indigo-200 bg-indigo-50 text-xs font-extrabold text-[#2D49D8]">
-                        {worker.avatarUrl ? (
-                          <img
-                            src={worker.avatarUrl}
-                            alt={worker.name}
-                            referrerPolicy="no-referrer"
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          getInitials(worker.name)
-                        )}
-                      </span>
+                      <UserAvatar
+                        src={worker.avatarUrl}
+                        name={worker.name}
+                        className="h-9 w-9 text-xs"
+                      />
                       <div className="min-w-0">
                         <p className="truncate text-sm font-bold text-slate-900">{worker.name}</p>
                         <p className="truncate text-xs text-slate-500">{worker.departmentName}</p>

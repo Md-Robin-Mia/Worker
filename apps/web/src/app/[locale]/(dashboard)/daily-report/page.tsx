@@ -5,6 +5,7 @@ import type { IDailyWorkerPerformanceReport } from '@newswork/shared';
 import { useTranslations } from 'next-intl';
 import { apiRequest } from '@/lib/api';
 import PageHero from '@/components/layout/PageHero';
+import { UserAvatar } from '@/components/profile/UserAvatar';
 import {
   buildDailyReportCsv,
   computeDailyReportSummary,
@@ -107,6 +108,12 @@ export default function DailyReportPage() {
       active = false;
     };
   }, [selectedDate, reloadKey, t]);
+
+  useEffect(() => {
+    const onProfileUpdated = () => setReloadKey((k) => k + 1);
+    window.addEventListener('newswork:profile-updated', onProfileUpdated);
+    return () => window.removeEventListener('newswork:profile-updated', onProfileUpdated);
+  }, []);
 
   const enrichedWorkers = useMemo(
     () => enrichDailyReportWorkers(report?.workers ?? []),
@@ -533,18 +540,11 @@ export default function DailyReportPage() {
                   >
                     {/* Worker Identity */}
                     <div className="flex min-w-0 items-center gap-3">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-indigo-200 bg-gradient-to-br from-indigo-50 to-blue-100/80 text-xs font-extrabold text-[#2D49D8] shadow-sm">
-                        {worker.avatarUrl ? (
-                          <img
-                            src={worker.avatarUrl}
-                            alt={worker.name}
-                            referrerPolicy="no-referrer"
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          getInitials(worker.name)
-                        )}
-                      </div>
+                      <UserAvatar
+                        src={worker.avatarUrl}
+                        name={worker.name}
+                        className="h-10 w-10 text-xs shadow-sm"
+                      />
                       <div className="min-w-0">
                         <p className="truncate text-sm font-bold text-slate-900">
                           {worker.name}

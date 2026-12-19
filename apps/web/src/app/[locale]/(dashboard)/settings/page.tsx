@@ -2,14 +2,19 @@
 
 import React, { useState, useEffect } from 'react';
 import { useRouter } from '@/i18n/routing';
+import { useTranslations } from 'next-intl';
 import { useAuth } from '@/lib/auth-context';
 import { apiRequest } from '@/lib/api';
-import { Settings, Clock, Shield, Save, CheckCircle2, AlertCircle, X } from 'lucide-react';
+import { useProfileModal } from '@/components/profile/ProfileModalContext';
+import { UserAvatar } from '@/components/profile/UserAvatar';
+import { Camera, Settings, Clock, Shield, Save, CheckCircle2, AlertCircle, X } from 'lucide-react';
 import PageHero from '@/components/layout/PageHero';
 
 export default function SettingsPage() {
   const router = useRouter();
+  const tProfile = useTranslations('profile');
   const { user } = useAuth();
+  const { openProfileModal } = useProfileModal();
   const [defaultNewsTarget, setDefaultNewsTarget] = useState(10);
   const [defaultVideoTarget, setDefaultVideoTarget] = useState(5);
   const [timezone, setTimezone] = useState('Asia/Dhaka');
@@ -118,6 +123,39 @@ export default function SettingsPage() {
           </button>
         </div>
       )}
+
+      {/* My Profile & Photo Card */}
+      <section className="overflow-hidden rounded-[26px] border border-white/80 bg-white/75 p-5 shadow-[0_20px_50px_-24px_rgba(45,73,216,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-indigo-100/80 backdrop-blur-2xl sm:p-6">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+          <div className="flex min-w-0 items-center gap-4">
+            <UserAvatar
+              src={user?.avatarUrl}
+              name={user?.name}
+              className="h-16 w-16 text-lg ring-4 ring-indigo-100 shadow-md"
+              fallbackClassName="bg-gradient-to-br from-[#172554] via-[#2D49D8] to-[#4E6BFF] text-white"
+            />
+            <div className="min-w-0">
+              <h2 className="text-base font-extrabold tracking-tight text-slate-900">
+                {tProfile('settingsCardTitle')}
+              </h2>
+              <p className="mt-0.5 truncate text-xs font-semibold text-[#2D49D8]">
+                {user?.name || 'Team Member'} · {user?.email || ''}
+              </p>
+              <p className="mt-0.5 text-xs text-slate-500">
+                {tProfile('settingsCardSubtitle')}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={openProfileModal}
+            className="inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#2D49D8] to-[#4E6BFF] px-4 text-xs font-bold text-white shadow-[0_8px_20px_-8px_rgba(45,73,216,0.55)] transition hover:from-[#233DBB] hover:to-[#3E58E5] whitespace-nowrap"
+          >
+            <Camera className="h-4 w-4" />
+            <span>{tProfile('changePhotoBtn')}</span>
+          </button>
+        </div>
+      </section>
 
       <section className="overflow-hidden rounded-[26px] border border-white/80 bg-white/75 shadow-[0_20px_50px_-24px_rgba(45,73,216,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-indigo-100/80 backdrop-blur-2xl">
         <div className="relative overflow-hidden border-b border-white/25 bg-gradient-to-r from-[#172554] via-[#2D49D8] to-[#4E6BFF] px-5 py-4 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.45)] backdrop-blur-xl sm:px-6">

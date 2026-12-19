@@ -18,7 +18,8 @@
     "notifications": "Notifications",
     "activityLogs": "Activity Logs",
     "settings": "Settings",
-    "logout": "Logout"
+    "logout": "Logout",
+    "editProfilePhoto": "Edit profile photo"
   },
   "dailyReport": {
     "title": "Daily Worker Report",
@@ -304,6 +305,32 @@
     "flaggedLabel": "Flagged",
     "revokedLabel": "Revoked",
     "recentTargetsHeading": "Recent Daily Targets",
-    "todayTargetMetNote": "Today's news and video targets are complete."
+    "todayTargetMetNote": "Today's news and video targets are complete.",
+    "photoLabel": "Profile Photo (Optional)",
+    "uploadPhotoBtn": "Upload Photo",
+    "removePhotoBtn": "Remove"
+  },
+  "profile": {
+    "modalTitle": "My Profile & Photo",
+    "modalSubtitle": "Upload a profile picture or update your display name.",
+    "closeModal": "Close modal",
+    "uploadPhoto": "Upload Photo",
+    "useImageUrl": "Paste URL",
+    "removePhoto": "Remove",
+    "uploadHint": "Drag & drop or choose JPG, PNG, WebP, or GIF. Auto-cropped to a square.",
+    "imageUrlLabel": "Image URL",
+    "applyUrl": "Apply",
+    "displayNameLabel": "Display Name",
+    "cancel": "Cancel",
+    "saveProfile": "Save Profile",
+    "saving": "Saving...",
+    "savedSuccess": "Profile picture updated successfully.",
+    "saveFailed": "Could not update profile.",
+    "uploadFailed": "Could not process the selected image.",
+    "invalidUrl": "Please enter a valid HTTPS/HTTP image URL.",
+    "validationName": "Name must be at least 2 characters.",
+    "settingsCardTitle": "My Profile & Photo",
+    "settingsCardSubtitle": "Visible across your sidebar, dashboard, team directory, and reports.",
+    "changePhotoBtn": "Change Photo"
   }
 }
