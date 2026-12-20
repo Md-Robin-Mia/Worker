@@ -824,3 +824,72 @@ export const WordPressBroadcastSchema = z.object({
   creditWorkerId: z.string().optional().nullable(),
   idempotencyKey: z.string().trim().min(8).max(128).optional(),
 });
+
+export const WordPressBroadcastUpdateSchema = z.object({
+  title: z.string().min(5, 'Post title must be at least 5 characters').max(300),
+  content: z.string().min(10, 'Post content must be at least 10 characters'),
+  category: z.string().trim().min(1, 'Category is required'),
+  tags: z.array(z.string().trim().min(1)).max(25).optional(),
+  featuredImageUrl: z.string().url('Invalid featured image URL').optional().or(z.literal('')),
+  featuredImageData: z
+    .string()
+    .optional()
+    .or(z.literal(''))
+    .superRefine((val, ctx) => {
+      if (!val || !val.trim()) return;
+      try {
+        parseFeaturedImageDataUrl(val);
+      } catch (err: any) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: err?.message || 'Invalid uploaded featured image',
+        });
+      }
+    }),
+  featuredImageName: z.string().max(160).optional().or(z.literal('')),
+  removeFeaturedImage: z.boolean().optional(),
+  status: z.enum(['publish', 'draft']).default('publish'),
+});
+
+export function normalizePositiveWpPostId(rawId: unknown): number | null {
+  if (typeof rawId === 'number' && Number.isInteger(rawId) && rawId > 0) {
+    return rawId;
+  }
+  if (typeof rawId === 'string' && /^\d+$/.test(rawId.trim())) {
+    const parsed = Number(rawId.trim());
+    if (Number.isInteger(parsed) && parsed > 0) {
+      return parsed;
+    }
+  }
+  return null;
+}
+
+export function extractWpPostSlugFromUrl(postUrl: string | null | undefined): string | null {
+  if (!postUrl || typeof postUrl !== 'string') return null;
+  try {
+    const parsed = new URL(postUrl);
+    const segments = parsed.pathname
+      .split('/')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (segments.length === 0) return null;
+    const last = decodeURIComponent(segments[segments.length - 1]);
+    if (!last || /^\d+$/.test(last)) return null;
+    return last;
+  } catch {
+    return null;
+  }
+}
+
+export function canUserEditWordPressBroadcast(
+  user: { id: string; role: string } | null | undefined,
+  broadcast: { authorId?: string | null; creditWorkerId?: string | null } | null | undefined,
+): boolean {
+  if (!user || !broadcast) return false;
+  if (user.role === 'SUPER_ADMIN' || user.role === 'MANAGER') return true;
+  if (!user.id) return false;
+  return (
+    String(broadcast.authorId || '') === String(user.id) ||
+    String(broadcast.creditWorkerId || '') === String(user.id)
+  );
+}

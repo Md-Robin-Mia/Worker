@@ -7,17 +7,21 @@ import {
   UpdateWordPressSiteSchema,
   UserRole,
   WordPressBroadcastSchema,
+  WordPressBroadcastUpdateSchema,
   assertSafeExternalImageUrl,
   buildWordPressBasicAuthHeader,
+  canUserEditWordPressBroadcast,
   deduplicateWordPressSitesByUrl,
   extractWordPressBaseFromEndpointUrl,
   extractWordPressCategoryNames,
+  extractWpPostSlugFromUrl,
   findRecentDuplicateWordPressPost,
   formatPostContentToWordPressHtml,
   getCanonicalWordPressSiteKey,
   maskSecretHint,
   matchNewspaperByUrl,
   mergeUniqueWordPressCategories,
+  normalizePositiveWpPostId,
   normalizeWordPressPostTitle,
   normalizeWordPressSiteUrl,
   parseBulkWordPressSitesText,
@@ -38,6 +42,10 @@ const PUBLISH_CONCURRENCY = 5;
 
 const fallbackBroadcastLocks = new Map<string, Promise<IWordPressBroadcast>>();
 const fallbackSitePublishLocks = new Map<string, Promise<IWordPressSitePublishResult>>();
+const fallbackUpdateLocks = new Map<
+  string,
+  Promise<{ broadcast: IWordPressBroadcast; updatedCount: number; failedCount: number }>
+>();
 
 const HOP_BY_HOP_HEADERS = new Set([
   'connection',
@@ -1689,10 +1697,14 @@ export async function fallbackPublishBroadcast(
     const submittedCount = results.filter((r) => r.submitSuccess).length;
     const failedCount = results.filter((r) => !r.publishSuccess).length;
 
+    const nowIso = new Date().toISOString();
     const broadcast: IWordPressBroadcast = {
       _id: crypto.randomUUID(),
       title: input.title.trim(),
+      content: input.content,
       category: input.category,
+      tags: Array.isArray(input.tags) ? input.tags : [],
+      featuredImageUrl: input.featuredImageUrl?.trim() ? input.featuredImageUrl.trim() : null,
       status: input.status,
       autoSubmit: input.autoSubmit,
       authorId: user.id,
@@ -1704,7 +1716,10 @@ export async function fallbackPublishBroadcast(
       submittedCount,
       failedCount,
       results,
-      createdAt: new Date().toISOString(),
+      lastEditedByName: null,
+      editCount: 0,
+      updatedAt: nowIso,
+      createdAt: nowIso,
     };
 
     const history = await readEncryptedJsonStore<IWordPressBroadcast[]>('wp-history.enc.json', []);
@@ -1749,4 +1764,378 @@ export async function fallbackGetHistory(req: NextRequest, user: SessionUser) {
     success: true,
     data: scoped.slice(0, limitNum),
   });
+}
+
+async function resolveFallbackExistingWpPostId(
+  baseUrl: string,
+  candidateAuthHeaders: string[],
+  existingResult: IWordPressSitePublishResult,
+  fallbackTitle: string,
+): Promise<number | null> {
+  const directId = normalizePositiveWpPostId(existingResult.wpPostId);
+  if (directId) return directId;
+
+  const slug = extractWpPostSlugFromUrl(existingResult.publishedUrl);
+  const lookupUrls: string[] = [];
+  if (slug) {
+    lookupUrls.push(
+      `${baseUrl}/wp-json/wp/v2/posts?slug=${encodeURIComponent(slug)}&status=publish,draft,pending,future`,
+    );
+    lookupUrls.push(`${baseUrl}/wp-json/wp/v2/posts?slug=${encodeURIComponent(slug)}`);
+  }
+  const titleQuery = (fallbackTitle || '').trim().slice(0, 100);
+  if (titleQuery) {
+    lookupUrls.push(
+      `${baseUrl}/wp-json/wp/v2/posts?search=${encodeURIComponent(titleQuery)}&per_page=10&status=publish,draft,pending,future`,
+    );
+  }
+
+  for (const authHeader of candidateAuthHeaders) {
+    for (const url of lookupUrls) {
+      try {
+        const posts = await fetchWpJson<WordPressExistingPostLike[]>(
+          url,
+          authHeader,
+          { method: 'GET' },
+          8000,
+        );
+        if (!Array.isArray(posts) || posts.length === 0) continue;
+        if (slug) {
+          const slugMatch = posts.find(
+            (p) =>
+              p &&
+              typeof p.id === 'number' &&
+              p.id > 0 &&
+              extractWpPostSlugFromUrl(p.link) === slug,
+          );
+          if (slugMatch && typeof slugMatch.id === 'number') {
+            return slugMatch.id;
+          }
+        }
+        const normalizedTitle = normalizeWordPressPostTitle(fallbackTitle);
+        const titleMatch = posts.find((p) => {
+          if (!p || typeof p.id !== 'number' || p.id <= 0) return false;
+          const candidateTitle =
+            typeof p.title === 'string' ? p.title : p.title?.rendered || '';
+          return normalizeWordPressPostTitle(candidateTitle) === normalizedTitle;
+        });
+        if (titleMatch && typeof titleMatch.id === 'number') {
+          return titleMatch.id;
+        }
+      } catch (err: any) {
+        if (/401|not currently logged in/i.test(err?.message || '')) {
+          break;
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
+export async function fallbackGetBroadcastById(user: SessionUser, id: string) {
+  const history = await readEncryptedJsonStore<IWordPressBroadcast[]>('wp-history.enc.json', []);
+  const target = history.find((item) => item._id === id);
+  if (!target) {
+    return Response.json(
+      { success: false, message: 'Published broadcast not found' },
+      { status: 404 },
+    );
+  }
+  if (!canUserEditWordPressBroadcast(user, target)) {
+    return Response.json(
+      {
+        success: false,
+        message: 'Forbidden: You can only view or edit your own published posts.',
+      },
+      { status: 403 },
+    );
+  }
+  return Response.json({ success: true, data: target });
+}
+
+export async function fallbackUpdateBroadcast(
+  req: NextRequest,
+  user: SessionUser,
+  id: string,
+  body: any,
+) {
+  const parsed = WordPressBroadcastUpdateSchema.safeParse(body);
+  if (!parsed.success) {
+    return Response.json(
+      {
+        success: false,
+        message: parsed.error.errors[0]?.message || 'Validation failed',
+      },
+      { status: 400 },
+    );
+  }
+
+  const existingLock = fallbackUpdateLocks.get(id);
+  if (existingLock) {
+    const shared = await existingLock;
+    return Response.json(
+      {
+        success: shared.updatedCount > 0,
+        message:
+          shared.updatedCount > 0
+            ? `Updated ${shared.updatedCount} WordPress site(s) in place (duplicate prevented).`
+            : 'Update completed without changing any posts.',
+        data: shared.broadcast,
+      },
+      { status: 200 },
+    );
+  }
+
+  const history = await readEncryptedJsonStore<IWordPressBroadcast[]>('wp-history.enc.json', []);
+  const idx = history.findIndex((item) => item._id === id);
+  if (idx === -1) {
+    return Response.json(
+      {
+        success: false,
+        message:
+          'This post is stored on the main API server, which needs the latest update endpoint deployed to edit remotely.',
+      },
+      { status: 404 },
+    );
+  }
+
+  const existingBroadcast = history[idx];
+  if (!canUserEditWordPressBroadcast(user, existingBroadcast)) {
+    return Response.json(
+      {
+        success: false,
+        message: 'Forbidden: You can only edit posts you published.',
+      },
+      { status: 403 },
+    );
+  }
+
+  const input = parsed.data;
+  const allSites = await readEncryptedJsonStore<StoredWordPressSite[]>('wp-sites.enc.json', []);
+  const siteMap = new Map(allSites.map((s) => [s._id, s]));
+  const htmlContent = formatPostContentToWordPressHtml(input.content);
+
+  const runUpdate = async () => {
+    let updatedCount = 0;
+    let failedCount = 0;
+
+    const updatedResults = await runWithConcurrency(
+      existingBroadcast.results,
+      PUBLISH_CONCURRENCY,
+      async (existing) => {
+        if (!existing.publishSuccess && !existing.wpPostId && !existing.publishedUrl) {
+          return existing;
+        }
+        const site = siteMap.get(existing.siteId);
+        if (!site) {
+          failedCount += 1;
+          return {
+            ...existing,
+            publishError: 'WordPress site is no longer configured (skipped update).',
+          };
+        }
+
+        try {
+          const safeBaseUrl = normalizeWordPressSiteUrl(site.siteUrl);
+          const appPassword = decryptText(site.encryptedAppPassword);
+          const compactPassword = appPassword.replace(/\s+/g, '');
+          const candidateAuthHeaders = [
+            buildWordPressBasicAuthHeader(site.username, appPassword),
+            ...(compactPassword && compactPassword !== appPassword.trim()
+              ? [buildWordPressBasicAuthHeader(site.username, compactPassword)]
+              : []),
+          ];
+          let activeBaseUrl = safeBaseUrl;
+          let activeAuthHeader = candidateAuthHeaders[0];
+
+          const wpPostId = await resolveFallbackExistingWpPostId(
+            activeBaseUrl,
+            candidateAuthHeaders,
+            existing,
+            existingBroadcast.title,
+          );
+          if (!wpPostId) {
+            failedCount += 1;
+            return {
+              ...existing,
+              publishError:
+                'Could not locate existing WordPress post ID to update (skipped to prevent creating a duplicate post).',
+            };
+          }
+
+          let categoryId: number | null = null;
+          try {
+            const catRes = await fetchWpJsonWithMeta<WordPressCategoryLike[]>(
+              `${activeBaseUrl}/wp-json/wp/v2/categories?per_page=100`,
+              activeAuthHeader,
+            );
+            activeBaseUrl = extractWordPressBaseFromEndpointUrl(catRes.finalUrl) || activeBaseUrl;
+            categoryId = resolveWordPressCategoryMatch(input.category, catRes.data);
+          } catch {
+            // Optional
+          }
+
+          const wpBody: Record<string, unknown> = {
+            title: input.title.trim(),
+            content: htmlContent,
+            status: input.status || existing.wpStatus || site.defaultStatus || 'publish',
+          };
+          if (categoryId) wpBody.categories = [categoryId];
+
+          if (input.removeFeaturedImage) {
+            wpBody.featured_media = 0;
+          } else if (input.featuredImageData?.trim() || input.featuredImageUrl?.trim()) {
+            try {
+              const featuredMediaId = await uploadFeaturedMedia(
+                activeBaseUrl,
+                candidateAuthHeaders,
+                {
+                  imageUrl: input.featuredImageUrl,
+                  imageData: input.featuredImageData,
+                  imageName: input.featuredImageName,
+                  title: input.title,
+                },
+              );
+              if (featuredMediaId) {
+                wpBody.featured_media = featuredMediaId;
+              }
+            } catch {
+              // Keep existing featured image if replacement fails
+            }
+          }
+
+          if (Array.isArray(input.tags)) {
+            const tagIds =
+              input.tags.length > 0
+                ? await resolveTagIds(activeBaseUrl, activeAuthHeader, input.tags)
+                : [];
+            wpBody.tags = tagIds;
+          }
+
+          let updatedPost: {
+            id?: number;
+            link?: string;
+            guid?: { rendered?: string };
+            status?: string;
+          } | null = null;
+          let lastErr: Error | null = null;
+
+          for (const authHeader of candidateAuthHeaders) {
+            activeAuthHeader = authHeader;
+            try {
+              updatedPost = await fetchWpJson<{
+                id?: number;
+                link?: string;
+                guid?: { rendered?: string };
+                status?: string;
+              }>(
+                `${activeBaseUrl}/wp-json/wp/v2/posts/${wpPostId}`,
+                activeAuthHeader,
+                {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(wpBody),
+                },
+                WP_PUBLISH_TIMEOUT_MS,
+              );
+              lastErr = null;
+              break;
+            } catch (err: any) {
+              lastErr = err instanceof Error ? err : new Error(String(err || 'Update failed'));
+              if (!/401|not currently logged in/i.test(lastErr.message)) {
+                break;
+              }
+            }
+          }
+
+          if (lastErr || !updatedPost) {
+            failedCount += 1;
+            return {
+              ...existing,
+              wpPostId,
+              publishError: lastErr?.message || 'Failed to update existing WordPress post',
+            };
+          }
+
+          updatedCount += 1;
+          return {
+            ...existing,
+            wpPostId: normalizePositiveWpPostId(updatedPost.id) || wpPostId,
+            publishedUrl: updatedPost.link || updatedPost.guid?.rendered || existing.publishedUrl,
+            wpStatus: updatedPost.status || (wpBody.status as string),
+            publishError: null,
+            submitMessage: existing.submitSuccess
+              ? 'Updated in WordPress & synced'
+              : existing.submitMessage,
+          };
+        } catch (err: any) {
+          failedCount += 1;
+          return {
+            ...existing,
+            publishError: err?.message || 'Failed to update WordPress post',
+          };
+        }
+      },
+    );
+
+    const nextBroadcast: IWordPressBroadcast = {
+      ...existingBroadcast,
+      title: updatedCount > 0 ? input.title.trim() : existingBroadcast.title,
+      content: updatedCount > 0 ? input.content : existingBroadcast.content,
+      category: updatedCount > 0 ? input.category : existingBroadcast.category,
+      tags:
+        updatedCount > 0
+          ? Array.isArray(input.tags)
+            ? input.tags
+            : existingBroadcast.tags || []
+          : existingBroadcast.tags,
+      featuredImageUrl:
+        updatedCount > 0
+          ? input.removeFeaturedImage
+            ? null
+            : input.featuredImageUrl?.trim() || existingBroadcast.featuredImageUrl || null
+          : existingBroadcast.featuredImageUrl,
+      status: updatedCount > 0 ? input.status : existingBroadcast.status,
+      results: updatedResults,
+      lastEditedByName: updatedCount > 0 ? user.name : existingBroadcast.lastEditedByName,
+      editCount:
+        updatedCount > 0 ? (existingBroadcast.editCount || 0) + 1 : existingBroadcast.editCount || 0,
+      updatedAt: updatedCount > 0 ? new Date().toISOString() : existingBroadcast.updatedAt,
+    };
+
+    if (updatedCount > 0) {
+      const latestHistory = await readEncryptedJsonStore<IWordPressBroadcast[]>(
+        'wp-history.enc.json',
+        [],
+      );
+      const nextIdx = latestHistory.findIndex((item) => item._id === id);
+      if (nextIdx !== -1) {
+        latestHistory[nextIdx] = nextBroadcast;
+        await writeEncryptedJsonStore('wp-history.enc.json', latestHistory);
+      }
+    }
+
+    return { broadcast: nextBroadcast, updatedCount, failedCount };
+  };
+
+  const lockPromise = runUpdate().finally(() => {
+    fallbackUpdateLocks.delete(id);
+  });
+  fallbackUpdateLocks.set(id, lockPromise);
+
+  const outcome = await lockPromise;
+
+  return Response.json(
+    {
+      success: outcome.updatedCount > 0,
+      message:
+        outcome.updatedCount > 0
+          ? `Updated ${outcome.updatedCount} WordPress site(s) in place${outcome.failedCount > 0 ? ` (${outcome.failedCount} failed)` : ''} — no duplicate posts created.`
+          : outcome.broadcast.results.find((r) => r.publishError)?.publishError ||
+            'Could not update existing WordPress posts. No duplicate posts were created.',
+      data: outcome.broadcast,
+    },
+    { status: outcome.updatedCount > 0 ? 200 : 400 },
+  );
 }

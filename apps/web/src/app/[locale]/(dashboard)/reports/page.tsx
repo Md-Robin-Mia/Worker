@@ -12,8 +12,164 @@ import {
   Ban,
   AlertCircle,
   X,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import PageHero from '@/components/layout/PageHero';
+
+interface CategoryItem {
+  _id?: string | null;
+  count?: number;
+}
+
+const DEFAULT_VISIBLE_CATEGORIES = 6;
+
+function CategoryBreakdownCard({
+  title,
+  subtitle,
+  icon: Icon,
+  items,
+  loading,
+  emptyText,
+  defaultLabel,
+  unitLabel,
+  countColorClass,
+  barColorClass,
+}: {
+  title: string;
+  subtitle: string;
+  icon: React.ComponentType<{ className?: string }>;
+  items: CategoryItem[];
+  loading: boolean;
+  emptyText: string;
+  defaultLabel: string;
+  unitLabel: string;
+  countColorClass: string;
+  barColorClass: string;
+}) {
+  const [expanded, setExpanded] = useState(false);
+
+  const sortedItems = React.useMemo(
+    () =>
+      [...items].sort((a, b) => Number(b?.count || 0) - Number(a?.count || 0)),
+    [items],
+  );
+
+  const maxCount = Math.max(
+    1,
+    ...sortedItems.map((item) => Number(item?.count || 0)),
+  );
+  const hasOverflow = sortedItems.length > DEFAULT_VISIBLE_CATEGORIES;
+  const visibleItems =
+    expanded || !hasOverflow
+      ? sortedItems
+      : sortedItems.slice(0, DEFAULT_VISIBLE_CATEGORIES);
+
+  return (
+    <section className="overflow-hidden rounded-[22px] border border-white/80 bg-white/75 shadow-[0_18px_40px_-24px_rgba(45,73,216,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-indigo-100/80 backdrop-blur-2xl">
+      <div className="relative overflow-hidden border-b border-white/25 bg-gradient-to-r from-[#172554] via-[#2D49D8] to-[#4E6BFF] px-4 py-3 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.45)] backdrop-blur-xl">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent"
+        />
+        <div className="relative flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/30 bg-white/20 text-white backdrop-blur-md">
+              <Icon className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="truncate text-sm font-extrabold text-white">{title}</h2>
+              <p className="truncate text-[11px] text-blue-100">{subtitle}</p>
+            </div>
+          </div>
+          {!loading && sortedItems.length > 0 && (
+            <span className="shrink-0 rounded-lg border border-white/25 bg-white/15 px-2 py-0.5 text-[11px] font-bold tabular-nums text-white backdrop-blur-md">
+              {sortedItems.length}
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className="bg-gradient-to-b from-[#EEF2FF]/75 via-white/85 to-[#EEF2FF]/50 p-3 text-xs backdrop-blur-xl">
+        {loading ? (
+          <div className="space-y-1.5">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div
+                key={i}
+                className="h-9 animate-pulse rounded-lg border border-white/80 bg-indigo-100/50"
+              />
+            ))}
+          </div>
+        ) : sortedItems.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-indigo-200 bg-white/75 p-5 text-center font-medium text-slate-500">
+            {emptyText}
+          </p>
+        ) : (
+          <>
+            <div
+              className={`space-y-1.5 ${
+                expanded
+                  ? 'max-h-[360px] overflow-y-auto pr-1 print:max-h-none print:overflow-visible'
+                  : ''
+              }`}
+            >
+              {visibleItems.map((item, idx) => {
+                const count = Number(item.count || 0);
+                const pct = Math.max(4, Math.round((count / maxCount) * 100));
+                return (
+                  <div
+                    key={`${item._id || defaultLabel}-${idx}`}
+                    className="rounded-lg border border-white/90 bg-white/90 px-3 py-2 shadow-[0_4px_14px_-10px_rgba(45,73,216,0.2)] backdrop-blur-md"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate font-semibold text-slate-800">
+                        {item._id || defaultLabel}
+                      </span>
+                      <span
+                        className={`shrink-0 font-extrabold tabular-nums ${countColorClass}`}
+                      >
+                        {count.toLocaleString()} {unitLabel}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-indigo-100/80">
+                      <div
+                        className={`h-full rounded-full ${barColorClass}`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {hasOverflow && (
+              <button
+                type="button"
+                onClick={() => setExpanded((prev) => !prev)}
+                className="mt-2.5 flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-indigo-200/80 bg-white/80 px-3 py-1.5 text-[11px] font-bold text-[#2D49D8] transition hover:bg-indigo-50/90 print:hidden"
+              >
+                {expanded ? (
+                  <>
+                    <ChevronUp className="h-3.5 w-3.5" />
+                    <span>Show less</span>
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="h-3.5 w-3.5" />
+                    <span>
+                      Show all {sortedItems.length} categories (+
+                      {sortedItems.length - DEFAULT_VISIBLE_CATEGORIES} more)
+                    </span>
+                  </>
+                )}
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
 
 export default function ReportsPage() {
   const [reportData, setReportData] = useState<any>(null);
@@ -184,96 +340,32 @@ export default function ReportsPage() {
       </div>
 
       {/* Breakdown Tables */}
-      <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-        <section className="overflow-hidden rounded-[26px] border border-white/80 bg-white/75 shadow-[0_20px_50px_-24px_rgba(45,73,216,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-indigo-100/80 backdrop-blur-2xl">
-          <div className="relative overflow-hidden border-b border-white/25 bg-gradient-to-r from-[#172554] via-[#2D49D8] to-[#4E6BFF] px-5 py-4 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.45)] backdrop-blur-xl">
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent"
-            />
-            <div className="relative flex items-center gap-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/30 bg-white/20 text-white backdrop-blur-md">
-                <Newspaper className="h-4 w-4" />
-              </span>
-              <div>
-                <h2 className="text-sm font-extrabold text-white">News Publications by Category</h2>
-                <p className="text-xs text-blue-100">Approved article count per beat</p>
-              </div>
-            </div>
-          </div>
+      <div className="grid grid-cols-1 items-start gap-5 md:grid-cols-2">
+        <CategoryBreakdownCard
+          title="News Publications by Category"
+          subtitle="Approved article count per beat"
+          icon={Newspaper}
+          items={Array.isArray(reportData?.newsByCategory) ? reportData.newsByCategory : []}
+          loading={loading}
+          emptyText="No published news data recorded yet."
+          defaultLabel="General"
+          unitLabel="Articles"
+          countColorClass="text-[#2D49D8]"
+          barColorClass="bg-gradient-to-r from-[#2D49D8] to-[#60A5FA]"
+        />
 
-          <div className="space-y-2.5 bg-gradient-to-b from-[#EEF2FF]/75 via-white/85 to-[#EEF2FF]/50 p-4 text-xs backdrop-blur-xl sm:p-5">
-            {loading ? (
-              Array.from({ length: 3 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="h-11 animate-pulse rounded-xl border border-white/80 bg-indigo-100/50"
-                />
-              ))
-            ) : !reportData?.newsByCategory || reportData.newsByCategory.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-indigo-200 bg-white/75 p-6 text-center font-medium text-slate-500">
-                No published news data recorded yet.
-              </p>
-            ) : (
-              reportData.newsByCategory.map((item: any) => (
-                <div
-                  key={item._id || 'general'}
-                  className="flex items-center justify-between rounded-xl border border-white/90 bg-white/85 px-4 py-3 shadow-[0_8px_20px_-14px_rgba(45,73,216,0.18)] backdrop-blur-md"
-                >
-                  <span className="font-semibold text-slate-800">{item._id || 'General'}</span>
-                  <span className="font-extrabold tabular-nums text-[#2D49D8]">
-                    {Number(item.count || 0).toLocaleString()} Articles
-                  </span>
-                </div>
-              ))
-            )}
-          </div>
-        </section>
-
-        <section className="overflow-hidden rounded-[26px] border border-white/80 bg-white/75 shadow-[0_20px_50px_-24px_rgba(45,73,216,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-indigo-100/80 backdrop-blur-2xl">
-          <div className="relative overflow-hidden border-b border-white/25 bg-gradient-to-r from-[#172554] via-[#2D49D8] to-[#4E6BFF] px-5 py-4 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.45)] backdrop-blur-xl">
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent"
-            />
-            <div className="relative flex items-center gap-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/30 bg-white/20 text-white backdrop-blur-md">
-                <Facebook className="h-4 w-4" />
-              </span>
-              <div>
-                <h2 className="text-sm font-extrabold text-white">Facebook Videos by Category</h2>
-                <p className="text-xs text-blue-100">Approved video count per category</p>
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-2.5 bg-gradient-to-b from-[#EEF2FF]/75 via-white/85 to-[#EEF2FF]/50 p-4 text-xs backdrop-blur-xl sm:p-5">
-            {loading ? (
-              Array.from({ length: 3 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="h-11 animate-pulse rounded-xl border border-white/80 bg-indigo-100/50"
-                />
-              ))
-            ) : !reportData?.videosByCategory || reportData.videosByCategory.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-indigo-200 bg-white/75 p-6 text-center font-medium text-slate-500">
-                No published video data recorded yet.
-              </p>
-            ) : (
-              reportData.videosByCategory.map((item: any) => (
-                <div
-                  key={item._id || 'news'}
-                  className="flex items-center justify-between rounded-xl border border-white/90 bg-white/85 px-4 py-3 shadow-[0_8px_20px_-14px_rgba(45,73,216,0.18)] backdrop-blur-md"
-                >
-                  <span className="font-semibold text-slate-800">{item._id || 'News'}</span>
-                  <span className="font-extrabold tabular-nums text-rose-600">
-                    {Number(item.count || 0).toLocaleString()} Videos
-                  </span>
-                </div>
-              ))
-            )}
-          </div>
-        </section>
+        <CategoryBreakdownCard
+          title="Facebook Videos by Category"
+          subtitle="Approved video count per category"
+          icon={Facebook}
+          items={Array.isArray(reportData?.videosByCategory) ? reportData.videosByCategory : []}
+          loading={loading}
+          emptyText="No published video data recorded yet."
+          defaultLabel="News"
+          unitLabel="Videos"
+          countColorClass="text-rose-600"
+          barColorClass="bg-gradient-to-r from-rose-500 to-pink-400"
+        />
       </div>
     </div>
   );

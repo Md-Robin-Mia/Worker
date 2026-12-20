@@ -1,15 +1,21 @@
 import { Router } from 'express';
-import { UserRole, WordPressBroadcastSchema } from '@newswork/shared';
+import {
+  UserRole,
+  WordPressBroadcastSchema,
+  WordPressBroadcastUpdateSchema,
+} from '@newswork/shared';
 import { authenticate, requireRole } from '../middleware/auth';
 import { validateBody } from '../middleware/validate';
 import {
   createWordPressSites,
   deleteWordPressSite,
+  getWordPressBroadcastById,
   getWordPressHistory,
   listWordPressSites,
   publishWordPressPost,
   syncAllWordPressCategories,
   testWordPressSiteConnection,
+  updateWordPressBroadcastPost,
   updateWordPressSite,
 } from '../controllers/wordpress.controller';
 
@@ -25,5 +31,8 @@ router.delete('/sites/:id', requireRole(UserRole.SUPER_ADMIN, UserRole.MANAGER),
 router.post('/sites/:id/test', requireRole(UserRole.SUPER_ADMIN, UserRole.MANAGER), testWordPressSiteConnection);
 router.post('/publish', validateBody(WordPressBroadcastSchema), publishWordPressPost);
 router.get('/history', getWordPressHistory);
+router.get('/history/:id', getWordPressBroadcastById);
+router.put('/history/:id', validateBody(WordPressBroadcastUpdateSchema), updateWordPressBroadcastPost);
+router.patch('/history/:id', validateBody(WordPressBroadcastUpdateSchema), updateWordPressBroadcastPost);
 
 export default router;

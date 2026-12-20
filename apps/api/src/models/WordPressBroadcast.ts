@@ -3,7 +3,10 @@ import { IWordPressSitePublishResult } from '@newswork/shared';
 
 export interface IWordPressBroadcastDocument extends Document {
   title: string;
+  content?: string;
   category: string;
+  tags?: string[];
+  featuredImageUrl?: string | null;
   status: 'publish' | 'draft';
   autoSubmit: boolean;
   authorId: mongoose.Types.ObjectId;
@@ -15,6 +18,8 @@ export interface IWordPressBroadcastDocument extends Document {
   submittedCount: number;
   failedCount: number;
   idempotencyKey?: string | null;
+  lastEditedByName?: string | null;
+  editCount?: number;
   results: IWordPressSitePublishResult[];
   createdAt: Date;
   updatedAt: Date;
@@ -42,7 +47,10 @@ const WordPressSitePublishResultSchema = new Schema<IWordPressSitePublishResult>
 const WordPressBroadcastSchema = new Schema<IWordPressBroadcastDocument>(
   {
     title: { type: String, required: true, trim: true },
+    content: { type: String, default: '' },
     category: { type: String, required: true, trim: true },
+    tags: { type: [String], default: [] },
+    featuredImageUrl: { type: String, default: null },
     status: { type: String, enum: ['publish', 'draft'], default: 'publish' },
     autoSubmit: { type: Boolean, default: true },
     authorId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
@@ -54,6 +62,8 @@ const WordPressBroadcastSchema = new Schema<IWordPressBroadcastDocument>(
     submittedCount: { type: Number, required: true, default: 0 },
     failedCount: { type: Number, required: true, default: 0 },
     idempotencyKey: { type: String, default: null, index: true },
+    lastEditedByName: { type: String, default: null },
+    editCount: { type: Number, default: 0 },
     results: { type: [WordPressSitePublishResultSchema], default: [] },
   },
   { timestamps: true }

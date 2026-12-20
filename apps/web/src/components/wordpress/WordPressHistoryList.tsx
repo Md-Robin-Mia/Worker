@@ -1,14 +1,22 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { type IWordPressBroadcast } from '@newswork/shared';
-import { Check, ChevronDown, ChevronUp, Copy, ExternalLink, Search } from 'lucide-react';
+import { canUserEditWordPressBroadcast, type IWordPressBroadcast } from '@newswork/shared';
+import { Check, ChevronDown, ChevronUp, Copy, ExternalLink, Pencil, Search } from 'lucide-react';
 
 interface WordPressHistoryListProps {
   history: IWordPressBroadcast[];
+  currentUserId?: string;
+  currentUserRole?: string;
+  onEditBroadcast?: (broadcast: IWordPressBroadcast) => void;
 }
 
-export function WordPressHistoryList({ history }: WordPressHistoryListProps) {
+export function WordPressHistoryList({
+  history,
+  currentUserId,
+  currentUserRole,
+  onEditBroadcast,
+}: WordPressHistoryListProps) {
   const [expandedId, setExpandedId] = useState<string | null>(
     history[0]?._id ?? null,
   );
@@ -116,6 +124,14 @@ export function WordPressHistoryList({ history }: WordPressHistoryListProps) {
                         dateStyle: 'medium',
                         timeStyle: 'short',
                       })}
+                      {(item.editCount || 0) > 0 && (
+                        <>
+                          <span aria-hidden="true"> · </span>
+                          <span className="font-semibold text-[#2D49D8]">
+                            Edited {item.editCount}×
+                          </span>
+                        </>
+                      )}
                     </p>
                   </div>
 
@@ -138,30 +154,47 @@ export function WordPressHistoryList({ history }: WordPressHistoryListProps) {
 
                 {isExpanded && (
                   <div className="border-t border-indigo-100/80 bg-gradient-to-b from-[#EEF2FF]/70 via-white/80 to-[#EEF2FF]/45 px-5 py-4">
-                    {publishedLinksCount > 0 && (
-                      <div className="mb-3 flex items-center justify-between gap-2">
-                        <span className="text-xs font-medium text-slate-600 tabular-nums">
-                          {publishedLinksCount} live URL(s) generated
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyLinks(item)}
-                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-indigo-100 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs hover:bg-indigo-50/50 whitespace-nowrap"
-                        >
-                          {copiedId === item._id ? (
-                            <>
-                              <Check className="h-3.5 w-3.5 text-emerald-600" />
-                              <span>Copied All Links</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="h-3.5 w-3.5 text-[#4E6BFF]" />
-                              <span>Copy All Links</span>
-                            </>
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-slate-600 tabular-nums">
+                        {publishedLinksCount} live URL(s) generated
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {onEditBroadcast &&
+                          item.publishedCount > 0 &&
+                          canUserEditWordPressBroadcast(
+                            { id: currentUserId || '', role: currentUserRole || '' },
+                            item,
+                          ) && (
+                            <button
+                              type="button"
+                              onClick={() => onEditBroadcast(item)}
+                              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#4E6BFF] px-3 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#3D59E8] whitespace-nowrap"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                              <span>Edit &amp; Update</span>
+                            </button>
                           )}
-                        </button>
+                        {publishedLinksCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyLinks(item)}
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-indigo-100 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs hover:bg-indigo-50/50 whitespace-nowrap"
+                          >
+                            {copiedId === item._id ? (
+                              <>
+                                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                                <span>Copied All Links</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3.5 w-3.5 text-[#4E6BFF]" />
+                                <span>Copy All Links</span>
+                              </>
+                            )}
+                          </button>
+                        )}
                       </div>
-                    )}
+                    </div>
 
                     <div className="overflow-x-auto rounded-xl border border-indigo-100/80 bg-white/80">
                       <table className="w-full border-collapse text-left text-xs">

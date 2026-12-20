@@ -38,6 +38,7 @@ export default function WordPressPublisherPage() {
     user?.role === 'SUPER_ADMIN' || user?.role === 'MANAGER';
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('compose');
+  const [editingBroadcast, setEditingBroadcast] = useState<IWordPressBroadcast | null>(null);
   const [sites, setSites] = useState<IWordPressSite[]>([]);
   const [history, setHistory] = useState<IWordPressBroadcast[]>([]);
   const [newspapers, setNewspapers] = useState<any[]>([]);
@@ -161,7 +162,24 @@ export default function WordPressPublisherPage() {
   }, [loadAll]);
 
   const handleBroadcastSuccess = (broadcast: IWordPressBroadcast) => {
-    setHistory((prev) => [broadcast, ...prev]);
+    setHistory((prev) => [broadcast, ...prev.filter((item) => item._id !== broadcast._id)]);
+    void loadAll();
+  };
+
+  const handleEditBroadcast = (broadcast: IWordPressBroadcast) => {
+    setEditingBroadcast(broadcast);
+    setFeedback(null);
+    setActiveTab('compose');
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handleUpdateSuccess = (updated: IWordPressBroadcast) => {
+    setEditingBroadcast(null);
+    setHistory((prev) =>
+      prev.map((item) => (item._id === updated._id ? updated : item)),
+    );
     void loadAll();
   };
 
@@ -381,11 +399,17 @@ export default function WordPressPublisherPage() {
         <WordPressComposer
           sites={sites}
           workers={workers}
+          currentUserId={user?.id}
+          currentUserRole={user?.role}
           isAdminOrManager={isAdminOrManager}
           isSyncingCategories={isSyncingCategories}
+          editingBroadcast={editingBroadcast}
+          onCancelEdit={() => setEditingBroadcast(null)}
+          onEditLatest={handleEditBroadcast}
           onSyncAllCategories={() => syncAllCategories()}
           onManageSites={() => setActiveTab('sites')}
           onBroadcastSuccess={handleBroadcastSuccess}
+          onUpdateSuccess={handleUpdateSuccess}
           onFeedback={setFeedback}
         />
       ) : activeTab === 'sites' ? (
@@ -399,7 +423,12 @@ export default function WordPressPublisherPage() {
           onFeedback={setFeedback}
         />
       ) : (
-        <WordPressHistoryList history={history} />
+        <WordPressHistoryList
+          history={history}
+          currentUserId={user?.id}
+          currentUserRole={user?.role}
+          onEditBroadcast={handleEditBroadcast}
+        />
       )}
     </div>
   );

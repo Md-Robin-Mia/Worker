@@ -281,7 +281,10 @@ export interface IWordPressSitePublishResult {
 export interface IWordPressBroadcast {
   _id: string;
   title: string;
+  content?: string;
   category: string;
+  tags?: string[];
+  featuredImageUrl?: string | null;
   status: 'publish' | 'draft';
   autoSubmit: boolean;
   authorId: string;
@@ -293,6 +296,9 @@ export interface IWordPressBroadcast {
   submittedCount: number;
   failedCount: number;
   results: IWordPressSitePublishResult[];
+  lastEditedByName?: string | null;
+  editCount?: number;
+  updatedAt?: string;
   createdAt: string;
 }
 

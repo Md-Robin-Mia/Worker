@@ -5,6 +5,7 @@ import {
   CreateWordPressSiteSchema,
   UpdateWordPressSiteSchema,
   UserRole,
+  canUserEditWordPressBroadcast,
   deduplicateWordPressSitesByUrl,
   getCanonicalWordPressSiteKey,
   maskSecretHint,
@@ -27,9 +28,11 @@ import {
   publishWordPressBroadcast,
   runWithConcurrency,
   testWordPressConnection,
+  updateWordPressBroadcastResults,
 } from '../services/wordpress.service';
 
 const activeBroadcastLocks = new Map<string, Promise<any>>();
+const activeUpdateLocks = new Map<string, Promise<any>>();
 
 function serializeSite(
   site: any,
@@ -697,7 +700,10 @@ export async function publishWordPressPost(req: AuthRequest, res: Response): Pro
 
       const broadcast = await WordPressBroadcastModel.create({
         title: title.trim(),
+        content,
         category,
+        tags: Array.isArray(tags) ? tags : [],
+        featuredImageUrl: featuredImageUrl?.trim() ? featuredImageUrl.trim() : null,
         status: status || 'publish',
         autoSubmit: autoSubmit ?? true,
         authorId: req.user!._id,
@@ -709,6 +715,8 @@ export async function publishWordPressPost(req: AuthRequest, res: Response): Pro
         submittedCount,
         failedCount,
         idempotencyKey: cleanIdempotencyKey,
+        lastEditedByName: null,
+        editCount: 0,
         results,
       });
 
@@ -778,6 +786,185 @@ export async function getWordPressHistory(req: AuthRequest, res: Response): Prom
     res.json({
       success: true,
       data: items,
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+export async function getWordPressBroadcastById(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    if (!req.user) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
+      return;
+    }
+
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!id || !mongoose.Types.ObjectId.isValid(id)) {
+      res.status(400).json({ success: false, message: 'Invalid broadcast ID' });
+      return;
+    }
+
+    const broadcast = await WordPressBroadcastModel.findById(id);
+    if (!broadcast) {
+      res.status(404).json({ success: false, message: 'Published broadcast not found' });
+      return;
+    }
+
+    const allowed = canUserEditWordPressBroadcast(
+      { id: req.user._id.toString(), role: req.user.role },
+      {
+        authorId: broadcast.authorId?.toString(),
+        creditWorkerId: broadcast.creditWorkerId?.toString() || null,
+      },
+    );
+    if (!allowed) {
+      res.status(403).json({
+        success: false,
+        message: 'Forbidden: You can only view or edit your own published posts.',
+      });
+      return;
+    }
+
+    res.json({ success: true, data: broadcast });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+export async function updateWordPressBroadcastPost(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    if (!req.user) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
+      return;
+    }
+
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!id || !mongoose.Types.ObjectId.isValid(id)) {
+      res.status(400).json({ success: false, message: 'Invalid broadcast ID' });
+      return;
+    }
+
+    const existingLock = activeUpdateLocks.get(id);
+    if (existingLock) {
+      const outcome = await existingLock;
+      res.status(200).json({
+        success: outcome.updatedCount > 0,
+        message:
+          outcome.updatedCount > 0
+            ? `Updated ${outcome.updatedCount} WordPress post(s) in place (duplicate prevented).`
+            : 'Update already in progress completed without modifying any posts.',
+        data: outcome.broadcast,
+      });
+      return;
+    }
+
+    const broadcast = await WordPressBroadcastModel.findById(id);
+    if (!broadcast) {
+      res.status(404).json({ success: false, message: 'Published broadcast not found' });
+      return;
+    }
+
+    const allowed = canUserEditWordPressBroadcast(
+      { id: req.user._id.toString(), role: req.user.role },
+      {
+        authorId: broadcast.authorId?.toString(),
+        creditWorkerId: broadcast.creditWorkerId?.toString() || null,
+      },
+    );
+    if (!allowed) {
+      res.status(403).json({
+        success: false,
+        message: 'Forbidden: You can only edit posts you published.',
+      });
+      return;
+    }
+
+    const {
+      title,
+      content,
+      category,
+      tags,
+      featuredImageUrl,
+      featuredImageData,
+      featuredImageName,
+      removeFeaturedImage,
+      status,
+    } = req.body;
+
+    const updatePromise = (async () => {
+      const originalTitle = broadcast.title;
+      const outcome = await updateWordPressBroadcastResults({
+        results: broadcast.results,
+        originalTitle,
+        title,
+        content,
+        category,
+        tags,
+        featuredImageUrl,
+        featuredImageData,
+        featuredImageName,
+        removeFeaturedImage: Boolean(removeFeaturedImage),
+        status: status || broadcast.status || 'publish',
+      });
+
+      if (outcome.updatedCount > 0) {
+        broadcast.title = title.trim();
+        broadcast.content = content;
+        broadcast.category = category;
+        broadcast.tags = Array.isArray(tags) ? tags : broadcast.tags || [];
+        if (removeFeaturedImage) {
+          broadcast.featuredImageUrl = null;
+        } else if (featuredImageUrl?.trim()) {
+          broadcast.featuredImageUrl = featuredImageUrl.trim();
+        }
+        broadcast.status = status || broadcast.status;
+        broadcast.results = outcome.results;
+        broadcast.lastEditedByName = req.user!.name;
+        broadcast.editCount = (broadcast.editCount || 0) + 1;
+        await broadcast.save();
+
+        await logActivity({
+          userId: req.user!._id,
+          userName: req.user!.name,
+          userRole: req.user!.role,
+          action: ActivityAction.PUBLISH_WORDPRESS_POST,
+          recordId: broadcast._id.toString(),
+          recordType: 'WordPressBroadcast',
+          metadata: {
+            title: broadcast.title,
+            previousTitle: originalTitle,
+            updatedCount: outcome.updatedCount,
+            failedCount: outcome.failedCount,
+            inPlaceUpdate: true,
+          },
+          ipAddress: req.ip,
+          userAgent: req.headers['user-agent'],
+        });
+      } else {
+        broadcast.results = outcome.results;
+      }
+
+      return {
+        broadcast,
+        updatedCount: outcome.updatedCount,
+        failedCount: outcome.failedCount,
+      };
+    })().finally(() => {
+      activeUpdateLocks.delete(id);
+    });
+
+    activeUpdateLocks.set(id, updatePromise);
+    const outcome = await updatePromise;
+
+    res.status(outcome.updatedCount > 0 ? 200 : 400).json({
+      success: outcome.updatedCount > 0,
+      message:
+        outcome.updatedCount > 0
+          ? `Updated ${outcome.updatedCount} WordPress site(s) in place${outcome.failedCount > 0 ? ` (${outcome.failedCount} failed)` : ''} — no duplicate posts created.`
+          : outcome.broadcast.results.find((r: any) => r.publishError)?.publishError ||
+            'Could not update existing WordPress posts. No duplicate posts were created.',
+      data: outcome.broadcast,
     });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });
