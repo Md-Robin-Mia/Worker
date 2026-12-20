@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   MAX_FEATURED_IMAGE_BYTES,
   canUserEditWordPressBroadcast,
+  filterBanglaWordPressCategories,
   mergeUniqueWordPressCategories,
   sanitizeWordPressArticleHtml,
   type IWordPressBroadcast,
@@ -18,6 +19,7 @@ import {
   Eye,
   Image as ImageIcon,
   Loader2,
+  Monitor,
   Pencil,
   RefreshCw,
   RotateCcw,
@@ -25,6 +27,7 @@ import {
   Search,
   Send,
   Settings2,
+  Smartphone,
   Trash2,
   Upload,
   X,
@@ -69,6 +72,13 @@ function formatHealthText(status?: string): string {
   if (status === 'connected') return 'Connected';
   if (status === 'error') return 'Attention';
   return 'Not tested';
+}
+
+function getSiteInitials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return 'WP';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0][0]}${words[1][0]}`.toUpperCase();
 }
 
 function formatFileSize(bytes: number): string {
@@ -210,6 +220,7 @@ export function WordPressComposer({
   const [creditWorkerId, setCreditWorkerId] = useState('');
   const [isPublishing, setIsPublishing] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewDevice, setPreviewDevice] = useState<'desktop' | 'mobile'>('desktop');
   const [latestBroadcast, setLatestBroadcast] = useState<IWordPressBroadcast | null>(null);
   const draftLoadedRef = useRef(false);
   const publishingLockRef = useRef(false);
@@ -343,9 +354,11 @@ export function WordPressComposer({
 
   const availableCategories = useMemo(
     () =>
-      mergeUniqueWordPressCategories(
-        [],
-        sites.map((s) => s.categories),
+      filterBanglaWordPressCategories(
+        mergeUniqueWordPressCategories(
+          [],
+          sites.map((s) => s.categories),
+        ),
       ),
     [sites],
   );
@@ -405,10 +418,32 @@ export function WordPressComposer({
     setSelectedIds(activeSites.map((s) => s._id));
   };
 
+  const selectConnectedOnly = () => {
+    setHasCustomizedSelection(true);
+    setSelectedIds(
+      activeSites.filter((s) => s.lastStatus === 'connected').map((s) => s._id),
+    );
+  };
+
   const clearSelection = () => {
     setHasCustomizedSelection(true);
     setSelectedIds([]);
   };
+
+  const connectedActiveCount = useMemo(
+    () => activeSites.filter((s) => s.lastStatus === 'connected').length,
+    [activeSites],
+  );
+  const selectionPercent =
+    activeSites.length > 0
+      ? Math.round((effectiveSelectedIds.length / activeSites.length) * 100)
+      : 0;
+  const isHeadlineReady = title.trim().length >= 5;
+  const isCategoryReady = Boolean(category.trim());
+  const isBodyReady = charCount >= 10;
+  const isTargetsReady = isEditing
+    ? editingPublishedSites.length > 0
+    : effectiveSelectedIds.length > 0;
 
   const handleSelectedImageFile = async (file: File | null | undefined) => {
     if (!file) return;
@@ -607,29 +642,33 @@ export function WordPressComposer({
         className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start"
       >
         {/* Left: Article Composer */}
-        <section className="overflow-hidden rounded-[26px] border border-white/80 bg-white/75 shadow-[0_20px_50px_-24px_rgba(45,73,216,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-indigo-100/80 backdrop-blur-2xl lg:col-span-7">
-          <div className="relative flex flex-col gap-3 overflow-hidden border-b border-white/25 bg-gradient-to-r from-[#172554] via-[#2D49D8] to-[#4E6BFF] p-5 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.45)] backdrop-blur-xl sm:flex-row sm:items-center sm:justify-between sm:px-6">
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent"
-            />
-            <div className="relative min-w-0">
-              <h2 className="text-base font-extrabold text-white">
-                {isEditing ? 'Edit Published WordPress Post' : 'Single Post Multi-Site Composer'}
-              </h2>
-              <p className="mt-0.5 text-xs text-blue-100/90">
-                {isEditing
-                  ? `Updates ${editingPublishedSites.length} existing WordPress post(s) in place — no duplicate will be created.`
-                  : 'Write once and broadcast to all checked WordPress websites simultaneously.'}
-              </p>
-            </div>
-            <div className="relative flex flex-wrap items-center gap-2 shrink-0">
+        <section className="overflow-hidden rounded-[24px] border border-slate-200/80 bg-white/90 shadow-[0_16px_44px_-24px_rgba(30,64,175,0.18)] backdrop-blur-xl lg:col-span-7">
+          <div className="flex flex-col gap-3 border-b border-slate-200/80 bg-gradient-to-b from-slate-50/90 to-white px-5 py-4 sm:px-6">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base font-extrabold tracking-tight text-slate-950 whitespace-nowrap">
+                    {isEditing ? 'Edit Published WordPress Post' : 'Article Composer'}
+                  </h2>
+                  {isEditing && (
+                    <span className="text-xs font-semibold text-[#2D49D8] whitespace-nowrap">
+                      · In-place update
+                    </span>
+                  )}
+                </div>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  {isEditing
+                    ? `Updates ${editingPublishedSites.length} existing WordPress post(s) in place — zero duplicates.`
+                    : 'Write once and broadcast across your checked WordPress portals.'}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setPreviewOpen(true)}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/30 bg-white/15 px-2.5 py-1.5 text-xs font-semibold text-white backdrop-blur-md transition hover:bg-white/25 whitespace-nowrap shrink-0"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs transition hover:border-indigo-200 hover:bg-indigo-50/40 hover:text-[#2D49D8] whitespace-nowrap shrink-0"
               >
-                <Eye className="h-3.5 w-3.5 text-blue-100" />
+                <Eye className="h-3.5 w-3.5" />
                 <span>Preview</span>
               </button>
               <button
@@ -637,19 +676,19 @@ export function WordPressComposer({
                 onClick={handleResetComposer}
                 aria-label={isEditing ? 'Cancel editing post' : 'Clear composer form'}
                 title={isEditing ? 'Cancel edit' : 'Reset form'}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-white/30 bg-white/15 px-2.5 py-1.5 text-xs font-semibold text-white backdrop-blur-md transition hover:bg-white/25 whitespace-nowrap shrink-0"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50 whitespace-nowrap shrink-0"
               >
                 {isEditing ? <X className="h-3.5 w-3.5" /> : <RotateCcw className="h-3.5 w-3.5" />}
                 <span>{isEditing ? 'Cancel Edit' : 'Reset'}</span>
               </button>
-              <div className="flex w-fit shrink-0 items-center gap-1 rounded-lg border border-white/25 bg-white/15 p-1 backdrop-blur-md">
+              <div className="flex w-fit shrink-0 items-center gap-0.5 rounded-lg border border-slate-200/90 bg-slate-100/90 p-0.5">
                 <button
                   type="button"
                   onClick={() => setPostStatus('publish')}
-                  className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                  className={`cursor-pointer rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                     postStatus === 'publish'
-                      ? 'bg-white text-[#172554] shadow-sm font-bold'
-                      : 'text-white/85 hover:text-white'
+                      ? 'bg-white text-[#172554] shadow-xs font-bold'
+                      : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   Publish Live
@@ -657,14 +696,15 @@ export function WordPressComposer({
                 <button
                   type="button"
                   onClick={() => setPostStatus('draft')}
-                  className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                  className={`cursor-pointer rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                     postStatus === 'draft'
-                      ? 'bg-white text-[#172554] shadow-sm font-bold'
-                      : 'text-white/85 hover:text-white'
+                      ? 'bg-white text-[#172554] shadow-xs font-bold'
+                      : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   Save as Draft
                 </button>
+              </div>
               </div>
             </div>
           </div>
@@ -757,11 +797,11 @@ export function WordPressComposer({
                         ? category
                         : isSyncingCategories
                           ? 'Syncing categories from connected sites...'
-                          : 'No categories synced yet — click Sync from Sites'}
+                          : 'No Bangla categories synced yet — click Sync from Sites'}
                     </option>
                   ) : (
                     <>
-                      {category && !availableCategories.includes(category) && (
+                      {isEditing && category && !availableCategories.includes(category) && (
                         <option value={category}>{category}</option>
                       )}
                       {availableCategories.map((cat) => (
@@ -789,6 +829,11 @@ export function WordPressComposer({
                   placeholder="Bangladesh, Breaking News, Dhaka"
                   className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition focus:border-[#4E6BFF] focus:ring-2 focus:ring-[#4E6BFF]/20"
                 />
+                {parsedTags.length > 0 && (
+                  <p className="mt-1.5 truncate text-[11px] font-medium text-slate-500">
+                    Tags: {parsedTags.join(' · ')}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -995,7 +1040,29 @@ export function WordPressComposer({
               </div>
             )}
 
-            <div className="pt-1">
+            <div className="space-y-3 pt-1">
+              <div
+                aria-label="Publishing readiness"
+                className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-xl border border-slate-200/80 bg-slate-50/80 px-3.5 py-2.5 text-[11px] font-medium"
+              >
+                <span className={isHeadlineReady ? 'text-emerald-700 font-semibold' : 'text-slate-500'}>
+                  {isHeadlineReady ? '✓ Headline ready' : '○ Headline (5+ chars)'}
+                </span>
+                <span className={isCategoryReady ? 'text-emerald-700 font-semibold' : 'text-slate-500'}>
+                  {isCategoryReady ? '✓ Category set' : '○ Pick category'}
+                </span>
+                <span className={isBodyReady ? 'text-emerald-700 font-semibold' : 'text-slate-500'}>
+                  {isBodyReady ? '✓ Body ready' : '○ Article body (10+ chars)'}
+                </span>
+                <span className={isTargetsReady ? 'text-emerald-700 font-semibold' : 'text-slate-500'}>
+                  {isTargetsReady
+                    ? isEditing
+                      ? `✓ ${editingPublishedSites.length} linked post(s)`
+                      : `✓ ${effectiveSelectedIds.length} site(s) selected`
+                    : '○ Select target site'}
+                </span>
+              </div>
+
               <button
                 type="submit"
                 disabled={
@@ -1003,7 +1070,7 @@ export function WordPressComposer({
                   !category.trim() ||
                   (isEditing ? editingPublishedSites.length === 0 : effectiveSelectedIds.length === 0)
                 }
-                className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#4E6BFF] px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#3D59E8] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap"
+                className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#2D49D8] to-[#4E6BFF] px-5 py-3.5 text-sm font-bold text-white shadow-[0_12px_28px_-10px_rgba(45,73,216,0.55)] transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap"
               >
                 {isPublishing ? (
                   <>
@@ -1038,31 +1105,37 @@ export function WordPressComposer({
         </section>
 
         {/* Right: Target Websites Selector */}
-        <aside className="overflow-hidden rounded-[26px] border border-white/80 bg-white/75 shadow-[0_20px_50px_-24px_rgba(45,73,216,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-indigo-100/80 backdrop-blur-2xl lg:col-span-5">
-          <div className="relative flex items-center justify-between gap-2 overflow-hidden border-b border-white/25 bg-gradient-to-r from-[#172554] via-[#2D49D8] to-[#4E6BFF] p-5 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.45)] backdrop-blur-xl sm:px-6">
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent"
-            />
-            <div className="relative">
-              <h2 className="text-base font-extrabold text-white">
-                {isEditing ? 'Linked WordPress Posts' : 'Target WordPress Websites'}
-              </h2>
-              <p className="mt-0.5 text-xs text-blue-100/90 tabular-nums">
-                {isEditing
-                  ? `${editingPublishedSites.length} existing post(s) will be updated in place`
-                  : `${effectiveSelectedIds.length} of ${activeSites.length} active sites selected`}
-              </p>
+        <aside className="overflow-hidden rounded-[24px] border border-slate-200/80 bg-white/90 shadow-[0_16px_44px_-24px_rgba(30,64,175,0.18)] backdrop-blur-xl lg:sticky lg:top-6 lg:col-span-5">
+          <div className="border-b border-slate-200/80 bg-gradient-to-b from-slate-50/90 to-white px-5 py-4 sm:px-6">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-extrabold tracking-tight text-slate-950">
+                  {isEditing ? 'Linked WordPress Posts' : 'Target Websites'}
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+                  {isEditing
+                    ? `${editingPublishedSites.length} existing post(s) locked for update`
+                    : `${effectiveSelectedIds.length} of ${activeSites.length} active sites selected`}
+                </p>
+              </div>
+              {isAdminOrManager && !isEditing && (
+                <button
+                  type="button"
+                  onClick={onManageSites}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs transition hover:border-indigo-200 hover:bg-indigo-50/40 hover:text-[#2D49D8] whitespace-nowrap shrink-0"
+                >
+                  <Settings2 className="h-3.5 w-3.5 shrink-0" />
+                  <span>Manage Sites</span>
+                </button>
+              )}
             </div>
-            {isAdminOrManager && !isEditing && (
-              <button
-                type="button"
-                onClick={onManageSites}
-                className="relative inline-flex items-center gap-1.5 rounded-lg border border-white/30 bg-white/15 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-md transition hover:bg-white/25 whitespace-nowrap shrink-0"
-              >
-                <Settings2 className="h-3.5 w-3.5 shrink-0" />
-                <span>Manage Sites</span>
-              </button>
+            {!isEditing && activeSites.length > 0 && (
+              <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#2D49D8] to-[#4E6BFF] transition-all duration-200"
+                  style={{ width: `${selectionPercent}%` }}
+                />
+              </div>
             )}
           </div>
 
@@ -1163,7 +1236,16 @@ export function WordPressComposer({
                     Needs Check ({activeSites.filter((s) => s.lastStatus !== 'connected').length})
                   </button>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {connectedActiveCount > 0 && connectedActiveCount < activeSites.length && (
+                    <button
+                      type="button"
+                      onClick={selectConnectedOnly}
+                      className="cursor-pointer rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 whitespace-nowrap shrink-0"
+                    >
+                      Connected Only
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={selectAllActive}
@@ -1189,31 +1271,41 @@ export function WordPressComposer({
                   value={siteSearch}
                   onChange={(e) => setSiteSearch(e.target.value)}
                   placeholder="Filter websites by name or domain..."
-                  className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-800 outline-none focus:border-[#4E6BFF]"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/60 py-2 pl-9 pr-3 text-xs text-slate-800 outline-none transition focus:border-[#4E6BFF] focus:bg-white focus:ring-2 focus:ring-[#4E6BFF]/15"
                 />
               </div>
 
-              <div className="max-h-[470px] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
+              <div className="max-h-[480px] divide-y divide-slate-100 overflow-y-auto rounded-2xl border border-slate-200/80 bg-white">
                 {filteredActiveSites.map((site) => {
                   const checked = effectiveSelectedIds.includes(site._id);
                   const checkboxId = `target-wp-site-${site._id}`;
-                  const catCount = Array.isArray(site.categories) ? site.categories.length : 0;
+                  const catCount = filterBanglaWordPressCategories(site.categories).length;
                   return (
                     <label
                       key={site._id}
                       htmlFor={checkboxId}
                       className={`flex cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5 transition-colors ${
-                        checked ? 'bg-blue-50/45' : 'bg-white hover:bg-slate-50'
+                        checked ? 'bg-indigo-50/55 hover:bg-indigo-50/75' : 'bg-white hover:bg-slate-50/90'
                       }`}
                     >
-                      <div className="flex min-w-0 items-center gap-3">
+                      <div className="flex min-w-0 items-center gap-2.5">
                         <input
                           id={checkboxId}
                           type="checkbox"
                           checked={checked}
                           onChange={() => toggleSite(site._id)}
-                          className="h-4 w-4 shrink-0 rounded border-slate-300 text-[#4E6BFF] focus:ring-[#4E6BFF]"
+                          className="h-4 w-4 shrink-0 rounded border-slate-300 text-[#2D49D8] focus:ring-[#4E6BFF]"
                         />
+                        <span
+                          aria-hidden="true"
+                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold ${
+                            checked
+                              ? 'bg-[#2D49D8] text-white'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {getSiteInitials(site.name)}
+                        </span>
                         <div className="min-w-0">
                           <p className="truncate text-xs font-bold text-slate-900">
                             {site.name}
@@ -1224,9 +1316,9 @@ export function WordPressComposer({
                             <span
                               className={
                                 site.lastStatus === 'connected'
-                                  ? 'text-emerald-700 font-medium'
+                                  ? 'text-emerald-700 font-semibold'
                                   : site.lastStatus === 'error'
-                                    ? 'text-rose-700 font-medium'
+                                    ? 'text-rose-700 font-semibold'
                                     : 'text-slate-500'
                               }
                             >
@@ -1235,13 +1327,13 @@ export function WordPressComposer({
                             {catCount > 0 && (
                               <>
                                 <span aria-hidden="true"> · </span>
-                                <span>{catCount} categories</span>
+                                <span>{catCount} cat.</span>
                               </>
                             )}
                           </p>
                         </div>
                       </div>
-                      <span className="shrink-0 text-[11px] font-medium text-slate-500">
+                      <span className="hidden shrink-0 truncate max-w-[110px] text-[11px] font-medium text-slate-400 2xl:inline">
                         {site.linkedNewspaperName || 'Auto portal'}
                       </span>
                     </label>
@@ -1263,26 +1355,26 @@ export function WordPressComposer({
       {latestBroadcast && (
         <section
           aria-label="Latest broadcast results"
-          className="overflow-hidden rounded-[26px] border border-white/80 bg-white/75 shadow-[0_20px_50px_-24px_rgba(45,73,216,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-indigo-100/80 backdrop-blur-2xl"
+          className="overflow-hidden rounded-[24px] border border-slate-200/80 bg-white/90 shadow-[0_16px_44px_-24px_rgba(30,64,175,0.18)] backdrop-blur-xl"
         >
-          <div className="relative flex flex-wrap items-center justify-between gap-4 overflow-hidden border-b border-white/25 bg-gradient-to-r from-[#172554] via-[#2D49D8] to-[#4E6BFF] p-5 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.45)] backdrop-blur-xl sm:px-6">
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent"
-            />
-            <div className="relative">
-              <h3 className="text-base font-extrabold text-white">
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200/80 bg-gradient-to-b from-slate-50/90 to-white px-5 py-4 sm:px-6">
+            <div>
+              <h3 className="text-base font-extrabold tracking-tight text-slate-950">
                 Broadcast Results: {latestBroadcast.title}
               </h3>
-              <p className="mt-0.5 text-xs text-blue-100/90 tabular-nums">
+              <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
                 {latestBroadcast.publishedCount} of {latestBroadcast.totalSites} published
                 <span aria-hidden="true"> · </span>
-                {latestBroadcast.submittedCount} auto-submitted to NewsWork
+                <span className="font-semibold text-emerald-700">
+                  {latestBroadcast.submittedCount} auto-submitted
+                </span>
                 <span aria-hidden="true"> · </span>
-                {latestBroadcast.failedCount} failed
+                <span className={latestBroadcast.failedCount > 0 ? 'font-semibold text-rose-700' : ''}>
+                  {latestBroadcast.failedCount} failed
+                </span>
               </p>
             </div>
-            <div className="relative flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               {onEditLatest &&
                 latestBroadcast.publishedCount > 0 &&
                 canUserEditWordPressBroadcast(
@@ -1292,7 +1384,7 @@ export function WordPressComposer({
                   <button
                     type="button"
                     onClick={() => onEditLatest(latestBroadcast)}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/35 bg-white/15 px-3.5 py-2 text-xs font-bold text-white backdrop-blur-md transition hover:bg-white/25 whitespace-nowrap shrink-0"
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-bold text-[#2D49D8] transition hover:bg-indigo-100/70 whitespace-nowrap shrink-0"
                   >
                     <Pencil className="h-3.5 w-3.5 shrink-0" />
                     <span>Edit This Post</span>
@@ -1300,7 +1392,7 @@ export function WordPressComposer({
                 )}
               <Link
                 href="/submissions/news"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/35 bg-white/95 px-3.5 py-2 text-xs font-bold text-[#172554] shadow-sm transition hover:bg-white whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#2D49D8] to-[#4E6BFF] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:opacity-95 whitespace-nowrap shrink-0"
               >
                 <span>View News Submissions</span>
                 <ExternalLink className="h-3.5 w-3.5 shrink-0" />
@@ -1308,20 +1400,20 @@ export function WordPressComposer({
             </div>
           </div>
 
-          <div className="overflow-x-auto bg-gradient-to-b from-[#EEF2FF]/75 via-white/85 to-[#EEF2FF]/50 backdrop-blur-xl">
+          <div className="overflow-x-auto bg-white">
             <table className="w-full border-collapse text-left text-xs">
               <thead>
-                <tr className="bg-gradient-to-r from-[#314EE0] via-[#4664F9] to-[#5B78FF] text-[11px] font-bold uppercase tracking-[0.06em] text-white">
-                  <th className="py-3 pl-5 pr-4 font-semibold sm:pl-6">WordPress Site</th>
-                  <th className="py-3 pr-4 font-semibold">WordPress Status</th>
-                  <th className="py-3 pr-4 font-semibold">Published Post Link</th>
-                  <th className="py-3 pr-5 font-semibold sm:pr-6">NewsWork Auto-Submit</th>
+                <tr className="border-b border-slate-200/80 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-[0.05em] text-slate-500">
+                  <th className="py-3 pl-5 pr-4 sm:pl-6">WordPress Site</th>
+                  <th className="py-3 pr-4">WordPress Status</th>
+                  <th className="py-3 pr-4">Published Post Link</th>
+                  <th className="py-3 pr-5 sm:pr-6">NewsWork Auto-Submit</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {latestBroadcast.results.map((item) => (
                   <tr key={item.siteId} className="hover:bg-slate-50/70">
-                    <td className="py-3 pr-4 font-semibold text-slate-900">
+                    <td className="py-3 pl-5 pr-4 font-semibold text-slate-900 sm:pl-6">
                       {item.siteName}
                     </td>
                     <td className="py-3 pr-4">
@@ -1352,7 +1444,7 @@ export function WordPressComposer({
                         <span className="text-slate-400">—</span>
                       )}
                     </td>
-                    <td className="py-3">
+                    <td className="py-3 pr-5 sm:pr-6">
                       {item.submitSuccess ? (
                         <span className="font-semibold text-emerald-700">
                           {item.submitMessage || 'Submitted'}
@@ -1381,18 +1473,14 @@ export function WordPressComposer({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-[26px] border border-white/80 bg-white/95 shadow-[0_32px_90px_-18px_rgba(15,23,42,0.5)] backdrop-blur-2xl"
+            className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-[26px] border border-slate-200/90 bg-white shadow-[0_32px_90px_-18px_rgba(15,23,42,0.45)]"
           >
-            <div className="relative flex items-center justify-between overflow-hidden border-b border-white/25 bg-gradient-to-r from-[#172554] via-[#2D49D8] to-[#4E6BFF] px-6 py-4 text-white">
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent"
-              />
-              <div className="relative">
-                <h3 id="wp-preview-modal-title" className="text-base font-extrabold text-white">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 bg-slate-50/90 px-6 py-4">
+              <div>
+                <h3 id="wp-preview-modal-title" className="text-base font-extrabold text-slate-950">
                   Article Broadcast Preview
                 </h3>
-                <p className="mt-0.5 text-xs text-blue-100/90 tabular-nums">
+                <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
                   {category || 'No category'}
                   <span aria-hidden="true"> · </span>
                   {effectiveSelectedIds.length} target sites
@@ -1400,31 +1488,71 @@ export function WordPressComposer({
                   {wordCount} words
                 </p>
               </div>
-              <button
-                type="button"
-                aria-label="Close article preview"
-                onClick={() => setPreviewOpen(false)}
-                className="relative flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-white/25 bg-white/15 text-white transition hover:bg-white/25"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <div className="flex items-center gap-2">
+                <div className="flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white p-0.5">
+                  <button
+                    type="button"
+                    aria-label="Desktop preview"
+                    onClick={() => setPreviewDevice('desktop')}
+                    className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+                      previewDevice === 'desktop'
+                        ? 'bg-[#2D49D8] text-white'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Monitor className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Desktop</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Mobile preview"
+                    onClick={() => setPreviewDevice('mobile')}
+                    className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+                      previewDevice === 'mobile'
+                        ? 'bg-[#2D49D8] text-white'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Smartphone className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Mobile</span>
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close article preview"
+                  onClick={() => setPreviewOpen(false)}
+                  className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
             </div>
 
-            <div className="overflow-y-auto px-6 py-5 space-y-4">
-              <div className="space-y-1.5">
-                <p className="text-xs font-medium text-slate-500">
-                  {category || 'Uncategorized'}
-                  {parsedTags.length > 0 && (
-                    <>
-                      <span aria-hidden="true"> · </span>
-                      <span>Tags: {parsedTags.join(', ')}</span>
-                    </>
-                  )}
-                </p>
-                <h2 className="text-2xl font-extrabold leading-tight text-slate-950 [text-wrap:balance]">
-                  {title.trim() || 'Untitled News Article'}
-                </h2>
-              </div>
+            <div className="overflow-y-auto bg-slate-100/70 px-4 py-6 sm:px-6">
+              <div
+                className={`mx-auto space-y-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs transition-all duration-200 sm:p-6 ${
+                  previewDevice === 'mobile' ? 'max-w-[390px]' : 'max-w-full'
+                }`}
+              >
+                <div className="space-y-1.5">
+                  <p className="text-xs font-semibold text-[#2D49D8]">
+                    {category || 'Uncategorized'}
+                    {parsedTags.length > 0 && (
+                      <span className="font-medium text-slate-500">
+                        <span aria-hidden="true"> · </span>
+                        {parsedTags.join(', ')}
+                      </span>
+                    )}
+                  </p>
+                  <h2 className="text-2xl font-extrabold leading-tight text-slate-950 [text-wrap:balance]">
+                    {title.trim() || 'Untitled News Article'}
+                  </h2>
+                  <p className="text-xs text-slate-500 tabular-nums">
+                    ~{Math.max(1, Math.ceil(wordCount / 200))} min read
+                    <span aria-hidden="true"> · </span>
+                    {postStatus === 'publish' ? 'Live broadcast' : 'Draft preview'}
+                  </p>
+                </div>
 
               {(featuredImageData || featuredImageUrl.trim()) && (
                 <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
@@ -1449,6 +1577,7 @@ export function WordPressComposer({
                   Start writing article content to preview formatted output.
                 </p>
               )}
+              </div>
             </div>
           </div>
         </div>

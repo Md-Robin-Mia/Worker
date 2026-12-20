@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  filterBanglaWordPressCategories,
   mergeUniqueWordPressCategories,
   type IWordPressBroadcast,
   type IWordPressSite,
@@ -186,9 +187,11 @@ export default function WordPressPublisherPage() {
   const overviewStats = useMemo(() => {
     const activeCount = sites.filter((s) => s.active).length;
     const connectedCount = sites.filter((s) => s.lastStatus === 'connected').length;
-    const uniqueCategoryCount = mergeUniqueWordPressCategories(
-      [],
-      sites.map((s) => s.categories),
+    const uniqueCategoryCount = filterBanglaWordPressCategories(
+      mergeUniqueWordPressCategories(
+        [],
+        sites.map((s) => s.categories),
+      ),
     ).length;
     const totalSubmittedLinks = history.reduce(
       (sum, item) => sum + (item.submittedCount || 0),
@@ -257,7 +260,11 @@ export default function WordPressPublisherPage() {
           aria-label="Publishing overview"
           className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4"
         >
-          <div className="group relative flex flex-col justify-between overflow-hidden rounded-[22px] border border-white/35 bg-gradient-to-br from-[#172554]/95 via-[#24418C]/95 to-[#4E6BFF]/95 p-4 text-white shadow-[0_14px_34px_-12px_rgba(36,65,140,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)] backdrop-blur-xl transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_18px_38px_-12px_rgba(36,65,140,0.7),inset_0_1px_1px_rgba(255,255,255,0.6)] sm:p-5">
+          <button
+            type="button"
+            onClick={() => setActiveTab('sites')}
+            className="group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-[22px] border border-white/35 bg-gradient-to-br from-[#172554]/95 via-[#24418C]/95 to-[#4E6BFF]/95 p-4 text-left text-white shadow-[0_14px_34px_-12px_rgba(36,65,140,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)] backdrop-blur-xl transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_18px_38px_-12px_rgba(36,65,140,0.7),inset_0_1px_1px_rgba(255,255,255,0.6)] sm:p-5"
+          >
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 via-white/[0.06] to-transparent"
@@ -270,21 +277,32 @@ export default function WordPressPublisherPage() {
               aria-hidden="true"
               className="pointer-events-none absolute -bottom-7 -left-5 h-16 w-16 rounded-full bg-black/15 blur-xl"
             />
-            <div className="relative flex items-center justify-between gap-2">
-              <p className="text-xs font-bold text-white/95">Connected Portals</p>
+            <div className="relative flex w-full items-center justify-between gap-2">
+              <p className="text-xs font-bold text-white/95">Active Portals</p>
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/35 bg-white/20 text-white shadow-inner backdrop-blur-md transition-transform duration-200 group-hover:scale-105">
                 <Globe className="h-4 w-4" />
               </span>
             </div>
-            <p className="relative mt-3 text-3xl font-black leading-none tracking-tight text-white tabular-nums">
-              {overviewStats.activeCount}{' '}
-              <span className="text-xs font-semibold tracking-normal text-white/85">
-                / {sites.length} total
-              </span>
-            </p>
-          </div>
+            <div className="relative mt-3">
+              <p className="text-3xl font-black leading-none tracking-tight text-white tabular-nums">
+                {overviewStats.activeCount}{' '}
+                <span className="text-xs font-semibold tracking-normal text-white/80">
+                  / {sites.length}
+                </span>
+              </p>
+              <p className="mt-1.5 text-xs font-medium text-white/85 tabular-nums">
+                {sites.length - overviewStats.activeCount > 0
+                  ? `${sites.length - overviewStats.activeCount} paused · Click to manage`
+                  : 'All portals active'}
+              </p>
+            </div>
+          </button>
 
-          <div className="group relative flex flex-col justify-between overflow-hidden rounded-[22px] border border-white/35 bg-gradient-to-br from-[#10B981]/95 via-[#059669]/95 to-[#047857]/95 p-4 text-white shadow-[0_14px_34px_-12px_rgba(16,185,129,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)] backdrop-blur-xl transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_18px_38px_-12px_rgba(16,185,129,0.7),inset_0_1px_1px_rgba(255,255,255,0.6)] sm:p-5">
+          <button
+            type="button"
+            onClick={() => setActiveTab('sites')}
+            className="group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-[22px] border border-white/35 bg-gradient-to-br from-[#10B981]/95 via-[#059669]/95 to-[#047857]/95 p-4 text-left text-white shadow-[0_14px_34px_-12px_rgba(16,185,129,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)] backdrop-blur-xl transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_18px_38px_-12px_rgba(16,185,129,0.7),inset_0_1px_1px_rgba(255,255,255,0.6)] sm:p-5"
+          >
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 via-white/[0.06] to-transparent"
@@ -297,19 +315,30 @@ export default function WordPressPublisherPage() {
               aria-hidden="true"
               className="pointer-events-none absolute -bottom-7 -left-5 h-16 w-16 rounded-full bg-black/15 blur-xl"
             />
-            <div className="relative flex items-center justify-between gap-2">
+            <div className="relative flex w-full items-center justify-between gap-2">
               <p className="text-xs font-bold text-white/95">Healthy Connections</p>
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/35 bg-white/20 text-white shadow-inner backdrop-blur-md transition-transform duration-200 group-hover:scale-105">
                 <CheckCircle2 className="h-4 w-4" />
               </span>
             </div>
-            <p className="relative mt-3 text-3xl font-black leading-none tracking-tight text-white tabular-nums">
-              {overviewStats.connectedCount}{' '}
-              <span className="text-xs font-semibold tracking-normal text-white/85">verified</span>
-            </p>
-          </div>
+            <div className="relative mt-3">
+              <p className="text-3xl font-black leading-none tracking-tight text-white tabular-nums">
+                {overviewStats.connectedCount}{' '}
+                <span className="text-xs font-semibold tracking-normal text-white/85">
+                  verified
+                </span>
+              </p>
+              <p className="mt-1.5 text-xs font-medium text-white/85 tabular-nums">
+                {sites.filter((s) => s.lastStatus === 'error').length > 0
+                  ? `${sites.filter((s) => s.lastStatus === 'error').length} need attention`
+                  : sites.length > 0
+                    ? 'No API connection errors'
+                    : 'Add sites to verify'}
+              </p>
+            </div>
+          </button>
 
-          <div className="group relative flex flex-col justify-between overflow-hidden rounded-[22px] border border-white/35 bg-gradient-to-br from-[#8B5CF6]/95 via-[#7C3AED]/95 to-[#5B21B6]/95 p-4 text-white shadow-[0_14px_34px_-12px_rgba(124,58,237,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)] backdrop-blur-xl transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_18px_38px_-12px_rgba(124,58,237,0.7),inset_0_1px_1px_rgba(255,255,255,0.6)] sm:p-5">
+          <div className="group relative flex flex-col justify-between overflow-hidden rounded-[22px] border border-white/35 bg-gradient-to-br from-[#8B5CF6]/95 via-[#7C3AED]/95 to-[#5B21B6]/95 p-4 text-left text-white shadow-[0_14px_34px_-12px_rgba(124,58,237,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)] backdrop-blur-xl transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_18px_38px_-12px_rgba(124,58,237,0.7),inset_0_1px_1px_rgba(255,255,255,0.6)] sm:p-5">
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 via-white/[0.06] to-transparent"
@@ -322,19 +351,30 @@ export default function WordPressPublisherPage() {
               aria-hidden="true"
               className="pointer-events-none absolute -bottom-7 -left-5 h-16 w-16 rounded-full bg-black/15 blur-xl"
             />
-            <div className="relative flex items-center justify-between gap-2">
+            <div className="relative flex w-full items-center justify-between gap-2">
               <p className="text-xs font-bold text-white/95">Synced Categories</p>
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/35 bg-white/20 text-white shadow-inner backdrop-blur-md transition-transform duration-200 group-hover:scale-105">
                 <Tags className="h-4 w-4" />
               </span>
             </div>
-            <p className="relative mt-3 text-3xl font-black leading-none tracking-tight text-white tabular-nums">
-              {overviewStats.uniqueCategoryCount}{' '}
-              <span className="text-xs font-semibold tracking-normal text-white/85">unique</span>
-            </p>
+            <div className="relative mt-3">
+              <p className="text-3xl font-black leading-none tracking-tight text-white tabular-nums">
+                {overviewStats.uniqueCategoryCount}{' '}
+                <span className="text-xs font-semibold tracking-normal text-white/85">
+                  unique
+                </span>
+              </p>
+              <p className="mt-1.5 text-xs font-medium text-white/85">
+                Bangla categories only
+              </p>
+            </div>
           </div>
 
-          <div className="group relative flex flex-col justify-between overflow-hidden rounded-[22px] border border-white/35 bg-gradient-to-br from-[#F43F5E]/95 via-[#E11D48]/95 to-[#BE123C]/95 p-4 text-white shadow-[0_14px_34px_-12px_rgba(244,63,94,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)] backdrop-blur-xl transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_18px_38px_-12px_rgba(244,63,94,0.7),inset_0_1px_1px_rgba(255,255,255,0.6)] sm:p-5">
+          <button
+            type="button"
+            onClick={() => setActiveTab('history')}
+            className="group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-[22px] border border-white/35 bg-gradient-to-br from-[#F43F5E]/95 via-[#E11D48]/95 to-[#BE123C]/95 p-4 text-left text-white shadow-[0_14px_34px_-12px_rgba(244,63,94,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)] backdrop-blur-xl transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_18px_38px_-12px_rgba(244,63,94,0.7),inset_0_1px_1px_rgba(255,255,255,0.6)] sm:p-5"
+          >
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 via-white/[0.06] to-transparent"
@@ -347,43 +387,45 @@ export default function WordPressPublisherPage() {
               aria-hidden="true"
               className="pointer-events-none absolute -bottom-7 -left-5 h-16 w-16 rounded-full bg-black/15 blur-xl"
             />
-            <div className="relative flex items-center justify-between gap-2">
+            <div className="relative flex w-full items-center justify-between gap-2">
               <p className="text-xs font-bold text-white/95">Auto-Submitted Links</p>
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/35 bg-white/20 text-white shadow-inner backdrop-blur-md transition-transform duration-200 group-hover:scale-105">
                 <Link2 className="h-4 w-4" />
               </span>
             </div>
-            <p className="relative mt-3 text-3xl font-black leading-none tracking-tight text-white tabular-nums">
-              {overviewStats.totalSubmittedLinks}{' '}
-              <span className="text-xs font-semibold tracking-normal text-white/85">
-                across {history.length} posts
-              </span>
-            </p>
-          </div>
+            <div className="relative mt-3">
+              <p className="text-3xl font-black leading-none tracking-tight text-white tabular-nums">
+                {overviewStats.totalSubmittedLinks}
+              </p>
+              <p className="mt-1.5 text-xs font-medium text-white/85 tabular-nums">
+                Across {history.length} broadcast{history.length === 1 ? '' : 's'}
+              </p>
+            </div>
+          </button>
         </section>
       )}
 
       {feedback && (
         <div
           role={feedback.type === 'error' ? 'alert' : 'status'}
-          className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs font-semibold ${
+          className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs font-semibold shadow-sm backdrop-blur-xl ${
             feedback.type === 'success'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              : 'border-rose-200 bg-rose-50 text-rose-800'
+              ? 'border-emerald-200/90 bg-emerald-50/90 text-emerald-900'
+              : 'border-rose-200/90 bg-rose-50/90 text-rose-900'
           }`}
         >
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             {feedback.type === 'success' ? (
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
             ) : (
-              <AlertCircle className="h-4 w-4 shrink-0" />
+              <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
             )}
             <span>{feedback.message}</span>
           </div>
           <button
             type="button"
             onClick={() => setFeedback(null)}
-            className="text-xs font-bold underline"
+            className="cursor-pointer rounded-lg px-2 py-1 text-xs font-bold transition hover:bg-black/5 whitespace-nowrap"
           >
             Dismiss
           </button>
@@ -391,9 +433,19 @@ export default function WordPressPublisherPage() {
       )}
 
       {loading ? (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <div className="h-96 animate-pulse rounded-2xl border border-slate-200 bg-white lg:col-span-7" />
-          <div className="h-96 animate-pulse rounded-2xl border border-slate-200 bg-white lg:col-span-5" />
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+            {[0, 1, 2, 3].map((idx) => (
+              <div
+                key={idx}
+                className="h-28 animate-pulse rounded-[22px] border border-slate-200/80 bg-white/75"
+              />
+            ))}
+          </div>
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div className="h-[520px] animate-pulse rounded-[24px] border border-slate-200/80 bg-white/75 lg:col-span-7" />
+            <div className="h-[520px] animate-pulse rounded-[24px] border border-slate-200/80 bg-white/75 lg:col-span-5" />
+          </div>
         </div>
       ) : activeTab === 'compose' ? (
         <WordPressComposer

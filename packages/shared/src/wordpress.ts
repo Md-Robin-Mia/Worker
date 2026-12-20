@@ -471,6 +471,22 @@ export function normalizeWordPressCategoryKey(value: string): string {
     .replace(/\s+/g, ' ');
 }
 
+const BANGLA_CHAR_REGEX = /[\u0980-\u09FF]/;
+const LATIN_LETTER_REGEX = /[A-Za-z]/;
+
+export function isBanglaWordPressCategory(value: string): boolean {
+  const clean = decodeBasicHtmlEntities(String(value || '')).trim();
+  if (!clean) return false;
+  return BANGLA_CHAR_REGEX.test(clean) && !LATIN_LETTER_REGEX.test(clean);
+}
+
+export function filterBanglaWordPressCategories(
+  categories: ReadonlyArray<string> | undefined | null,
+): string[] {
+  if (!Array.isArray(categories) || categories.length === 0) return [];
+  return categories.filter((cat) => isBanglaWordPressCategory(cat));
+}
+
 export function extractWordPressCategoryNames(
   wpCategories: ReadonlyArray<{ id?: number; name?: string; slug?: string }>,
 ): string[] {

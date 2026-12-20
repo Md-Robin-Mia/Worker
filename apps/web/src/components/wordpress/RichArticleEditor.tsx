@@ -272,12 +272,12 @@ export function RichArticleEditor({
         </span>
       </div>
 
-      <div className="overflow-visible rounded-xl border border-slate-200 bg-white focus-within:border-[#4E6BFF] focus-within:ring-2 focus-within:ring-[#4E6BFF]/20">
+      <div className="overflow-visible rounded-2xl border border-slate-200/90 bg-white shadow-xs transition focus-within:border-[#4E6BFF] focus-within:ring-2 focus-within:ring-[#4E6BFF]/15">
         {/* Rich Formatting Toolbar */}
         <div
           role="toolbar"
           aria-label="Article formatting toolbar"
-          className="flex flex-wrap items-center justify-between gap-1.5 border-b border-slate-200 bg-slate-50/80 px-2.5 py-2 rounded-t-xl"
+          className="flex flex-wrap items-center justify-between gap-1.5 rounded-t-2xl border-b border-slate-200/80 bg-slate-50/90 px-2.5 py-2"
         >
           <div className="flex flex-wrap items-center gap-1">
             {/* Block / Headline Selector */}
@@ -718,9 +718,23 @@ export function RichArticleEditor({
               onChange(e.target.value);
             }}
             placeholder="<h2>Headline</h2><p><strong>Bold lead</strong> article text...</p>"
-            className="w-full rounded-b-xl bg-slate-950 px-4 py-3.5 font-mono text-xs leading-6 text-slate-100 outline-none"
+            className="w-full bg-slate-950 px-4 py-3.5 font-mono text-xs leading-6 text-slate-100 outline-none"
           />
         )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-b-2xl border-t border-slate-100 bg-slate-50/70 px-4 py-2 text-[11px] font-medium text-slate-500 tabular-nums">
+          <span>
+            {mode === 'visual' ? 'Visual editor' : 'HTML source mode'}
+            <span aria-hidden="true"> · </span>
+            Paste rich text safely
+          </span>
+          <span>
+            {wordCount} words
+            <span aria-hidden="true"> · </span>
+            {charCount} chars
+            {wordCount > 0 ? ` · ~${readingMinutes} min read` : ''}
+          </span>
+        </div>
       </div>
     </div>
   );
