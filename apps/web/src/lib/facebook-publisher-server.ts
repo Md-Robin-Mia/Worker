@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { openAsBlob } from 'node:fs';
+import { existsSync, openAsBlob } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { NextRequest } from 'next/server';
@@ -18,6 +18,7 @@ import {
   isFacebookVideoAlreadyDeletedError,
   maskFacebookTokenHint,
   matchFacebookPageRecord,
+  matchSubmittedItemsToExistingPages,
   normalizeFacebookPageId,
   normalizeFacebookPageUrl,
   normalizeFacebookPostTitle,
@@ -89,6 +90,14 @@ interface StoredFacebookPublisherPage {
 const memoryFallbackFiles = new Map<string, string>();
 let cachedLocalKeyBytes: Buffer | null = null;
 
+function resolveWebDataRootDir(): string {
+  const cwd = process.cwd();
+  if (existsSync(path.join(cwd, 'apps', 'web', 'package.json'))) {
+    return path.join(cwd, 'apps', 'web', '.data');
+  }
+  return path.join(cwd, '.data');
+}
+
 async function getPersistentEncryptionKeyBytes(): Promise<Buffer> {
   const configured = (
     process.env.FB_ENCRYPTION_KEY ||
@@ -102,7 +111,7 @@ async function getPersistentEncryptionKeyBytes(): Promise<Buffer> {
   if (cachedLocalKeyBytes) return cachedLocalKeyBytes;
 
   const keyFileCandidates = [
-    path.join(process.cwd(), '.data', '.fb-local-key'),
+    path.join(resolveWebDataRootDir(), '.fb-local-key'),
     path.join('/tmp', 'newswork-fb-data', '.fb-local-key'),
   ];
   for (const keyPath of keyFileCandidates) {
@@ -156,7 +165,7 @@ async function decryptToken(payload: string): Promise<string> {
 
 async function resolveStoragePath(filename: string): Promise<string> {
   const candidates = [
-    path.join(process.cwd(), '.data', filename),
+    path.join(resolveWebDataRootDir(), filename),
     path.join('/tmp', 'newswork-fb-data', filename),
   ];
   for (const candidate of candidates) {
@@ -334,17 +343,23 @@ export async function enrichUpstreamPagesWithLocalWatermarks(
 ): Promise<IFacebookPublisherPage[]> {
   if (!Array.isArray(upstreamPages) || upstreamPages.length === 0) return upstreamPages;
   const localPages = await readStore<StoredFacebookPublisherPage[]>('fb-pages.enc.json', []);
-  if (localPages.length === 0) return upstreamPages;
-
   const byId = new Map(localPages.map((p) => [p._id, p]));
   const byFbId = new Map(localPages.map((p) => [p.fbPageId, p]));
 
   return upstreamPages.map((u) => {
     const local = byId.get(u._id) || byFbId.get(u.fbPageId);
-    if (!local) return u;
+    const localUploadSynced = Boolean(local?.encryptedAccessToken);
+    if (!local) {
+      return {
+        ...u,
+        localUploadSynced: false,
+      };
+    }
     const wmLogo = u.watermarkLogoDataUrl ?? local.watermarkLogoDataUrl ?? null;
     return {
       ...u,
+      tokenHint: u.tokenHint || local.tokenHint,
+      localUploadSynced,
       watermarkLogoDataUrl: wmLogo,
       hasWatermarkLogo: Boolean(wmLogo),
       watermarkPosition: u.watermarkPosition || local.watermarkPosition || 'top-right',
@@ -360,12 +375,19 @@ export async function enrichUpstreamPagesWithLocalWatermarks(
           : typeof local.watermarkOpacity === 'number'
             ? local.watermarkOpacity
             : 92,
+      lastStatus:
+        local.lastStatus && local.lastStatus !== 'untested' && (!u.lastStatus || u.lastStatus === 'untested')
+          ? local.lastStatus
+          : u.lastStatus,
+      lastError: u.lastError ?? local.lastError ?? null,
+      followerCount: u.followerCount ?? local.followerCount ?? null,
     };
   });
 }
 
 export async function shadowSyncPagesAfterUpstreamMutation(options: {
   req: NextRequest;
+  upstreamPages?: IFacebookPublisherPage[];
   submittedItems: Array<{
     _id?: string;
     name?: string;
@@ -380,10 +402,17 @@ export async function shadowSyncPagesAfterUpstreamMutation(options: {
     watermarkScalePct?: number;
     watermarkOpacity?: number;
     active?: boolean;
+    lastCheckedAt?: string | null;
+    lastStatus?: 'connected' | 'error' | 'untested';
+    lastError?: string | null;
+    followerCount?: number | null;
   }>;
 }): Promise<void> {
   if (options.submittedItems.length === 0) return;
-  const upstreamPages = await fetchUpstreamFbPublisherPages(options.req);
+  const upstreamPages =
+    options.upstreamPages && options.upstreamPages.length > 0
+      ? options.upstreamPages
+      : await fetchUpstreamFbPublisherPages(options.req);
   const upstreamById = new Map(upstreamPages.map((p) => [p._id, p]));
   const upstreamByFbId = new Map(upstreamPages.map((p) => [p.fbPageId, p]));
 
@@ -403,16 +432,16 @@ export async function shadowSyncPagesAfterUpstreamMutation(options: {
       (item._id ? upstreamById.get(item._id) : undefined) ||
       (cleanFbId ? upstreamByFbId.get(cleanFbId) : undefined);
 
-    const resolvedId = item._id || upstream?._id;
-    if (!resolvedId) continue;
-
     const resolvedFbId = cleanFbId || upstream?.fbPageId || '';
-    if (!resolvedFbId) continue;
-
     const existingIdx = localPages.findIndex(
-      (p) => p._id === resolvedId || p.fbPageId === resolvedFbId,
+      (p) =>
+        (item._id && p._id === item._id) ||
+        (upstream?._id && p._id === upstream._id) ||
+        (resolvedFbId && p.fbPageId === resolvedFbId),
     );
     const existing = existingIdx >= 0 ? localPages[existingIdx] : null;
+    const resolvedId = item._id || upstream?._id || existing?._id || (resolvedFbId ? `fb_${resolvedFbId}` : '');
+    if (!resolvedId || !resolvedFbId) continue;
 
     let cleanTokenEncrypted = existing?.encryptedAccessToken || '';
     let tokenHint = existing?.tokenHint || upstream?.tokenHint || '••••••';
@@ -422,7 +451,7 @@ export async function shadowSyncPagesAfterUpstreamMutation(options: {
       tokenHint = maskFacebookTokenHint(cleanToken);
     }
 
-    let nextLogo: string | null = existing?.watermarkLogoDataUrl ?? null;
+    let nextLogo: string | null = existing?.watermarkLogoDataUrl ?? upstream?.watermarkLogoDataUrl ?? null;
     if (item.watermarkLogoDataUrl !== undefined) {
       if (item.watermarkLogoDataUrl && item.watermarkLogoDataUrl.trim()) {
         try {
@@ -454,21 +483,21 @@ export async function shadowSyncPagesAfterUpstreamMutation(options: {
       watermarkScalePct:
         typeof item.watermarkScalePct === 'number'
           ? item.watermarkScalePct
-          : existing?.watermarkScalePct ?? 14,
+          : existing?.watermarkScalePct ?? upstream?.watermarkScalePct ?? 14,
       watermarkOpacity:
         typeof item.watermarkOpacity === 'number'
           ? item.watermarkOpacity
-          : existing?.watermarkOpacity ?? 92,
+          : existing?.watermarkOpacity ?? upstream?.watermarkOpacity ?? 92,
       active:
         item.active !== undefined
           ? item.active
           : upstream?.active !== undefined
             ? upstream.active
             : existing?.active ?? true,
-      lastCheckedAt: upstream?.lastCheckedAt ?? existing?.lastCheckedAt ?? null,
-      lastStatus: upstream?.lastStatus ?? existing?.lastStatus ?? 'untested',
-      lastError: upstream?.lastError ?? existing?.lastError ?? null,
-      followerCount: upstream?.followerCount ?? existing?.followerCount ?? null,
+      lastCheckedAt: item.lastCheckedAt ?? upstream?.lastCheckedAt ?? existing?.lastCheckedAt ?? null,
+      lastStatus: item.lastStatus ?? upstream?.lastStatus ?? existing?.lastStatus ?? 'untested',
+      lastError: item.lastError !== undefined ? item.lastError : upstream?.lastError ?? existing?.lastError ?? null,
+      followerCount: item.followerCount ?? upstream?.followerCount ?? existing?.followerCount ?? null,
       createdBy: existing?.createdBy || 'upstream-sync',
       createdAt: upstream?.createdAt || existing?.createdAt || now,
       updatedAt: now,
@@ -540,6 +569,7 @@ function serializePage(
     category: page.category || 'National',
     tokenHint: includeAdminFields ? page.tokenHint : undefined,
     hasAccessToken: includeAdminFields ? true : undefined,
+    localUploadSynced: Boolean(page.encryptedAccessToken),
     defaultStatus: page.defaultStatus || 'publish',
     linkedFacebookPageId: page.linkedFacebookPageId || null,
     linkedFacebookPageName: page.linkedFacebookPageId
@@ -1264,7 +1294,8 @@ export async function fallbackPublishVideoBroadcast(
     return Response.json(
       {
         success: false,
-        message: `Direct video upload & per-page logo watermarking needs each page's Access Token synced once here (${sampleNames}${targetPages.length > 3 ? ` +${targetPages.length - 3} more` : ''}). Open Connected Pages → Edit each page, paste its Page Access Token, and click Save Changes (or use Video URL mode).`,
+        needsTokenSync: true,
+        message: `Direct video upload & per-page logo watermarking needs each page's Access Token synced once here (${sampleNames}${targetPages.length > 3 ? ` +${targetPages.length - 3} more` : ''}). Click "Sync Page Tokens" to paste all tokens in one step (or switch to Video URL mode).`,
       },
       { status: 400 },
     );
@@ -2039,7 +2070,8 @@ export async function startMetaResumableVideoSessions(
     return Response.json(
       {
         success: false,
-        message: `Direct video upload needs each page's Access Token synced once here (${sampleNames}${targetPages.length > 3 ? ` +${targetPages.length - 3} more` : ''}). Open Connected Pages → Edit each page, paste its Page Access Token, and click Save Changes (or use Video URL mode).`,
+        needsTokenSync: true,
+        message: `Direct video upload needs each page's Access Token synced once here (${sampleNames}${targetPages.length > 3 ? ` +${targetPages.length - 3} more` : ''}). Click "Sync Page Tokens" to paste all tokens in one step (or switch to Video URL mode).`,
       },
       { status: 400 },
     );
@@ -2612,6 +2644,235 @@ export async function finishMetaResumableBroadcast(
       data: broadcast,
     },
     { status: 201 },
+  );
+}
+
+export interface SyncPageTokenInputItem {
+  pageId?: string;
+  fbPageId?: string;
+  name?: string;
+  pageUrl?: string;
+  category?: string;
+  defaultStatus?: 'publish' | 'draft';
+  accessToken: string;
+}
+
+export interface SyncPageTokenOutcome {
+  syncedCount: number;
+  failedCount: number;
+  results: Array<{
+    pageId: string;
+    pageName: string;
+    fbPageId: string;
+    success: boolean;
+    error?: string;
+  }>;
+  message: string;
+}
+
+/**
+ * Verifies submitted Page Access Tokens against Meta Graph API, updates upstream
+ * Render pages (when present), and encrypts tokens in this server's .data store
+ * so direct MP4 uploads and per-page FFmpeg watermarking work across all pages.
+ */
+export async function syncFacebookPageTokensCore(options: {
+  req: NextRequest;
+  items: SyncPageTokenInputItem[];
+  upstreamPages?: IFacebookPublisherPage[];
+}): Promise<SyncPageTokenOutcome> {
+  const cleanInputs = options.items
+    .map((item) => ({
+      ...item,
+      accessToken: String(item.accessToken || '').trim(),
+    }))
+    .filter((item) => item.accessToken.length > 0);
+
+  if (cleanInputs.length === 0) {
+    return {
+      syncedCount: 0,
+      failedCount: 0,
+      results: [],
+      message: 'Paste at least one Page Access Token to sync.',
+    };
+  }
+
+  const [localPages, fetchedUpstream] = await Promise.all([
+    readStore<StoredFacebookPublisherPage[]>('fb-pages.enc.json', []),
+    options.upstreamPages ? Promise.resolve(options.upstreamPages) : fetchUpstreamFbPublisherPages(options.req),
+  ]);
+
+  const combinedById = new Map<string, { _id: string; fbPageId: string; name: string; isUpstream: boolean }>();
+  for (const l of localPages) {
+    combinedById.set(l._id, { _id: l._id, fbPageId: l.fbPageId, name: l.name, isUpstream: false });
+  }
+  for (const u of fetchedUpstream) {
+    combinedById.set(u._id, { _id: u._id, fbPageId: u.fbPageId, name: u.name, isUpstream: true });
+  }
+  const combinedList = Array.from(combinedById.values());
+  const upstreamIdSet = new Set(fetchedUpstream.map((u) => u._id));
+
+  const { matchedExisting, unmatched } = matchSubmittedItemsToExistingPages(cleanInputs, combinedList);
+  const results: SyncPageTokenOutcome['results'] = [];
+  const shadowItems: Parameters<typeof shadowSyncPagesAfterUpstreamMutation>[0]['submittedItems'] = [];
+  const authHeaders = extractAuthHeaders(options.req);
+
+  await runWithConcurrency(matchedExisting, 3, async (match) => {
+    const cleanToken = match.item.accessToken;
+    if (cleanToken.length < 10) {
+      results.push({
+        pageId: match.pageId,
+        pageName: match.pageName,
+        fbPageId: match.fbPageId,
+        success: false,
+        error: 'Page Access Token appears too short.',
+      });
+      return;
+    }
+
+    const check = await testGraphPageToken(match.fbPageId, cleanToken).catch((err: any) => ({
+      connected: false as const,
+      followerCount: null as number | null,
+      error: err?.message || 'Unable to verify token with Meta Graph API',
+    }));
+
+    if (!check.connected) {
+      results.push({
+        pageId: match.pageId,
+        pageName: match.pageName,
+        fbPageId: match.fbPageId,
+        success: false,
+        error: check.error || 'Meta Graph API rejected this token.',
+      });
+      return;
+    }
+
+    if (upstreamIdSet.has(match.pageId)) {
+      await fetch(
+        `${getBackendOrigin()}/api/facebook-publisher/pages/${encodeURIComponent(match.pageId)}`,
+        {
+          method: 'PUT',
+          headers: { ...authHeaders, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ accessToken: cleanToken }),
+          signal: AbortSignal.timeout(12000),
+        },
+      ).catch(() => null);
+    }
+
+    const nowIso = new Date().toISOString();
+    shadowItems.push({
+      _id: match.pageId,
+      name: match.item.name || match.pageName,
+      fbPageId: match.fbPageId,
+      pageUrl: match.item.pageUrl,
+      category: match.item.category,
+      defaultStatus: match.item.defaultStatus,
+      accessToken: cleanToken,
+      active: true,
+      lastCheckedAt: nowIso,
+      lastStatus: 'connected',
+      lastError: null,
+      followerCount:
+        'followerCount' in check && typeof check.followerCount === 'number'
+          ? check.followerCount
+          : undefined,
+    });
+
+    results.push({
+      pageId: match.pageId,
+      pageName: match.pageName,
+      fbPageId: match.fbPageId,
+      success: true,
+    });
+  });
+
+  for (const item of unmatched) {
+    results.push({
+      pageId: item.pageId || '',
+      pageName: item.name || item.fbPageId || 'Unknown Page',
+      fbPageId: item.fbPageId || '',
+      success: false,
+      error: 'No matching connected Facebook Page found for this entry.',
+    });
+  }
+
+  if (shadowItems.length > 0) {
+    await shadowSyncPagesAfterUpstreamMutation({
+      req: options.req,
+      upstreamPages: fetchedUpstream,
+      submittedItems: shadowItems,
+    });
+  }
+
+  const syncedCount = results.filter((r) => r.success).length;
+  const failedCount = results.filter((r) => !r.success).length;
+  const firstError = results.find((r) => !r.success)?.error;
+
+  const message =
+    syncedCount > 0
+      ? `Synced & verified Access Token${syncedCount === 1 ? '' : 's'} for ${syncedCount} Facebook page(s)${failedCount > 0 ? ` (${failedCount} failed: ${firstError})` : ''}.`
+      : firstError || 'Could not verify any of the submitted Page Access Tokens.';
+
+  return { syncedCount, failedCount, results, message };
+}
+
+export async function syncFacebookPageTokens(
+  req: NextRequest,
+  user: SessionUser,
+  body: { items?: SyncPageTokenInputItem[]; bulkText?: string },
+) {
+  if (user.role !== UserRole.SUPER_ADMIN && user.role !== UserRole.MANAGER) {
+    return Response.json(
+      { success: false, message: 'Forbidden: Admin or Manager permission required' },
+      { status: 403 },
+    );
+  }
+
+  let items: SyncPageTokenInputItem[] = [];
+  if (typeof body?.bulkText === 'string' && body.bulkText.trim()) {
+    const parsedBulk = parseBulkFacebookPagesText(body.bulkText);
+    if (parsedBulk.errors.length > 0 && parsedBulk.pages.length === 0) {
+      return Response.json(
+        { success: false, message: parsedBulk.errors[0].error, errors: parsedBulk.errors },
+        { status: 400 },
+      );
+    }
+    items = parsedBulk.pages.map((p) => ({
+      fbPageId: p.fbPageId,
+      name: p.name,
+      pageUrl: p.pageUrl,
+      category: p.category,
+      defaultStatus: p.defaultStatus,
+      accessToken: p.accessToken,
+    }));
+  } else if (Array.isArray(body?.items)) {
+    items = body.items
+      .filter((item) => item && typeof item.accessToken === 'string' && item.accessToken.trim().length > 0)
+      .map((item) => ({
+        pageId: item.pageId ? String(item.pageId).trim() : undefined,
+        fbPageId: item.fbPageId ? String(item.fbPageId).trim() : undefined,
+        accessToken: String(item.accessToken).trim(),
+      }));
+  }
+
+  if (items.length === 0) {
+    return Response.json(
+      { success: false, message: 'Paste at least one Page Access Token to sync.' },
+      { status: 400 },
+    );
+  }
+
+  const outcome = await syncFacebookPageTokensCore({ req, items });
+  return Response.json(
+    {
+      success: outcome.syncedCount > 0,
+      message: outcome.message,
+      data: {
+        syncedCount: outcome.syncedCount,
+        failedCount: outcome.failedCount,
+        results: outcome.results,
+      },
+    },
+    { status: outcome.syncedCount > 0 ? 200 : 400 },
   );
 }
 

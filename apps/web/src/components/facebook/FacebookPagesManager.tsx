@@ -7,6 +7,7 @@ import {
   MAX_FACEBOOK_WATERMARK_LOGO_BYTES,
   parseBulkFacebookPagesText,
   parseWatermarkLogoDataUrl,
+  summarizeLocalTokenSyncReadiness,
   type FacebookWatermarkPosition,
   type IFacebookPublisherPage,
 } from '@newswork/shared';
@@ -16,6 +17,7 @@ import {
   CheckCircle2,
   ExternalLink,
   ImagePlus,
+  KeyRound,
   Layers,
   Loader2,
   Pencil,
@@ -40,6 +42,7 @@ interface FacebookPagesManagerProps {
   isAdminOrManager: boolean;
   isTestingAll?: boolean;
   onTestAllPages?: () => Promise<void>;
+  onOpenSyncTokens?: () => void;
   onRefresh: () => Promise<void>;
   onFeedback: (feedback: { type: 'success' | 'error'; message: string } | null) => void;
 }
@@ -61,6 +64,7 @@ export function FacebookPagesManager({
   isAdminOrManager,
   isTestingAll = false,
   onTestAllPages,
+  onOpenSyncTokens,
   onRefresh,
   onFeedback,
 }: FacebookPagesManagerProps) {
@@ -101,7 +105,8 @@ export function FacebookPagesManager({
     const paused = pages.length - active;
     const connected = pages.filter((p) => p.lastStatus === 'connected').length;
     const attention = pages.filter((p) => p.lastStatus === 'error').length;
-    return { active, paused, connected, attention };
+    const syncSummary = summarizeLocalTokenSyncReadiness(pages);
+    return { active, paused, connected, attention, unsynced: syncSummary.unsyncedCount };
   }, [pages]);
 
   const filteredPages = useMemo(() => {
@@ -396,6 +401,22 @@ export function FacebookPagesManager({
                 <span>{isTestingAll ? 'Testing Pages...' : 'Test All'}</span>
               </button>
             )}
+            {onOpenSyncTokens && pages.length > 0 && (
+              <button
+                type="button"
+                onClick={onOpenSyncTokens}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition whitespace-nowrap ${
+                  counts.unsynced > 0
+                    ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100/80'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <KeyRound className="h-3.5 w-3.5" />
+                <span>
+                  {counts.unsynced > 0 ? `Sync Upload Tokens (${counts.unsynced})` : 'Sync Upload Tokens'}
+                </span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -520,6 +541,11 @@ export function FacebookPagesManager({
                   placeholder="EAAG..."
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-900 outline-none focus:border-[#1877F2] focus:bg-white"
                 />
+                {editingPage?.localUploadSynced === false && (
+                  <p className="mt-1 text-[11px] font-semibold text-amber-700">
+                    Direct MP4 upload &amp; logo watermarking is not synced here yet — paste this page&apos;s token once and click Save Changes.
+                  </p>
+                )}
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-700">Default Category</label>
@@ -965,6 +991,11 @@ export function FacebookPagesManager({
                           </div>
                         ) : (
                           <span className="font-medium text-slate-500">Not tested</span>
+                        )}
+                        {page.active && page.localUploadSynced === false && (
+                          <p className="mt-0.5 text-[11px] font-semibold text-amber-700">
+                            Sync token for MP4 upload
+                          </p>
                         )}
                       </td>
                       <td className="py-3 pr-4">

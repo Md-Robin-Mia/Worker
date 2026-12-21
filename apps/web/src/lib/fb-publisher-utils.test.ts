@@ -14,12 +14,14 @@ import {
   isFacebookVideoAlreadyDeletedError,
   maskFacebookTokenHint,
   matchFacebookPageRecord,
+  matchSubmittedItemsToExistingPages,
   normalizeFacebookPageId,
   normalizeFacebookPageUrl,
   parseBulkFacebookPagesText,
   parseWatermarkLogoDataUrl,
   suggestTitleFromFilename,
   summarizeFacebookVideoDeleteOutcome,
+  summarizeLocalTokenSyncReadiness,
 } from '@newswork/shared';
 import {
   FB_UPLOAD_CHUNK_BYTES,
@@ -460,4 +462,40 @@ describe('Facebook Multi-Page Video Auto-Post helpers', () => {
       await cleanupUploadSession(recoveryUploadId);
     }
   });
+
+  it('summarizes local token sync readiness across active and paused pages', () => {
+    const summary = summarizeLocalTokenSyncReadiness([
+      { _id: 'p1', name: 'Page One', fbPageId: '100001', active: true, localUploadSynced: false },
+      { _id: 'p2', name: 'Page Two', fbPageId: '100002', active: true, localUploadSynced: true },
+      { _id: 'p3', name: 'Paused', fbPageId: '100003', active: false, localUploadSynced: false },
+      { _id: 'p4', name: 'Default Synced', fbPageId: '100004', active: true },
+    ]);
+    assert.equal(summary.totalActive, 3);
+    assert.equal(summary.syncedCount, 2);
+    assert.equal(summary.unsyncedCount, 1);
+    assert.deepEqual(summary.unsyncedPages, [
+      { _id: 'p1', name: 'Page One', fbPageId: '100001' },
+    ]);
+  });
+
+  it('matches submitted token sync items to existing connected pages by ID or normalized fbPageId', () => {
+    const existing = [
+      { _id: 'cfg-1', fbPageId: '102938475612341', name: 'Page A' },
+      { _id: 'cfg-2', fbPageId: '102938475612342', name: 'Page B' },
+    ];
+    const outcome = matchSubmittedItemsToExistingPages(
+      [
+        { pageId: 'cfg-1', accessToken: 'EAABtoken111111' },
+        { fbPageId: 'https://www.facebook.com/profile.php?id=102938475612342', accessToken: 'EAABtoken222222' },
+        { fbPageId: '999999999999999', accessToken: 'EAABtoken333333' },
+      ],
+      existing,
+    );
+    assert.equal(outcome.matchedExisting.length, 2);
+    assert.equal(outcome.matchedExisting[0].pageId, 'cfg-1');
+    assert.equal(outcome.matchedExisting[1].pageId, 'cfg-2');
+    assert.equal(outcome.unmatched.length, 1);
+    assert.equal(outcome.unmatched[0].fbPageId, '999999999999999');
+  });
 });
+

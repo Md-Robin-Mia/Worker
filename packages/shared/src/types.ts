@@ -358,6 +358,7 @@ export interface IFacebookPublisherPage {
   category: string;
   tokenHint?: string;
   hasAccessToken?: boolean;
+  localUploadSynced?: boolean;
   defaultStatus: 'publish' | 'draft';
   linkedFacebookPageId?: string | null;
   linkedFacebookPageName?: string | null;

@@ -6,6 +6,7 @@ import {
   fallbackListFbPages,
   proxyFacebookPublisherUpstream,
   shadowSyncPagesAfterUpstreamMutation,
+  syncFacebookPageTokensCore,
   verifySessionUser,
 } from '@/lib/facebook-publisher-server';
 
@@ -55,18 +56,23 @@ export async function POST(req: NextRequest) {
       payload = null;
     }
 
-    // Shadow-sync valid submitted page tokens & watermark settings locally so direct MP4 upload
-    // and FFmpeg per-page watermarking work seamlessly alongside the upstream database.
-    try {
-      if (typeof parsedBody?.bulkText === 'string') {
-        const bulk = parseBulkFacebookPagesText(
-          parsedBody.bulkText,
-          parsedBody.defaultCategory || 'National',
+    if (typeof parsedBody?.bulkText === 'string') {
+      const bulk = parseBulkFacebookPagesText(
+        parsedBody.bulkText,
+        parsedBody.defaultCategory || 'National',
+      );
+      if (bulk.pages.length > 0) {
+        const createdList = Array.isArray(payload?.data?.created) ? payload.data.created : [];
+        const createdFbIds = new Set<string>(
+          createdList.map((c: any) => String(c?.fbPageId || '')),
         );
-        if (bulk.pages.length > 0) {
+        const createdBulkItems = bulk.pages.filter((p) => createdFbIds.has(p.fbPageId));
+        const existingBulkItems = bulk.pages.filter((p) => !createdFbIds.has(p.fbPageId));
+
+        if (createdBulkItems.length > 0) {
           await shadowSyncPagesAfterUpstreamMutation({
             req,
-            submittedItems: bulk.pages.map((p) => ({
+            submittedItems: createdBulkItems.map((p) => ({
               name: p.name,
               fbPageId: p.fbPageId,
               pageUrl: p.pageUrl,
@@ -75,33 +81,68 @@ export async function POST(req: NextRequest) {
               defaultStatus: p.defaultStatus,
               active: true,
             })),
-          });
+          }).catch(() => null);
         }
-      } else if (proxied.ok && parsedBody?.fbPageId && parsedBody?.accessToken) {
-        const createdList = Array.isArray(payload?.data?.created) ? payload.data.created : [];
-        await shadowSyncPagesAfterUpstreamMutation({
-          req,
-          submittedItems: [
-            {
-              _id: createdList[0]?._id ? String(createdList[0]._id) : undefined,
-              name: parsedBody.name,
-              fbPageId: parsedBody.fbPageId,
-              pageUrl: parsedBody.pageUrl,
-              accessToken: parsedBody.accessToken,
-              category: parsedBody.category,
-              defaultStatus: parsedBody.defaultStatus,
-              linkedFacebookPageId: parsedBody.linkedFacebookPageId,
-              watermarkLogoDataUrl: parsedBody.watermarkLogoDataUrl,
-              watermarkPosition: parsedBody.watermarkPosition,
-              watermarkScalePct: parsedBody.watermarkScalePct,
-              watermarkOpacity: parsedBody.watermarkOpacity,
-              active: true,
-            },
-          ],
-        });
+
+        if (existingBulkItems.length > 0) {
+          const syncOutcome = await syncFacebookPageTokensCore({
+            req,
+            items: existingBulkItems.map((p) => ({
+              fbPageId: p.fbPageId,
+              name: p.name,
+              pageUrl: p.pageUrl,
+              category: p.category,
+              defaultStatus: p.defaultStatus,
+              accessToken: p.accessToken,
+            })),
+          }).catch(() => null);
+
+          if (syncOutcome && (syncOutcome.syncedCount > 0 || createdList.length > 0)) {
+            const parts: string[] = [];
+            if (createdList.length > 0) {
+              parts.push(`Connected ${createdList.length} new page(s)`);
+            }
+            if (syncOutcome.syncedCount > 0) {
+              parts.push(`Synced & verified ${syncOutcome.syncedCount} existing page(s)`);
+            }
+            return Response.json(
+              {
+                success: true,
+                message: `${parts.join(' and ')}.${syncOutcome.failedCount > 0 ? ` (${syncOutcome.failedCount} failed verification)` : ''}`,
+                data: {
+                  created: createdList,
+                  syncedCount: syncOutcome.syncedCount,
+                  failedCount: syncOutcome.failedCount,
+                  syncResults: syncOutcome.results,
+                },
+              },
+              { status: 200 },
+            );
+          }
+        }
       }
-    } catch {
-      // Non-fatal local shadow sync failure
+    } else if (proxied.ok && parsedBody?.fbPageId && parsedBody?.accessToken) {
+      const createdList = Array.isArray(payload?.data?.created) ? payload.data.created : [];
+      await shadowSyncPagesAfterUpstreamMutation({
+        req,
+        submittedItems: [
+          {
+            _id: createdList[0]?._id ? String(createdList[0]._id) : undefined,
+            name: parsedBody.name,
+            fbPageId: parsedBody.fbPageId,
+            pageUrl: parsedBody.pageUrl,
+            accessToken: parsedBody.accessToken,
+            category: parsedBody.category,
+            defaultStatus: parsedBody.defaultStatus,
+            linkedFacebookPageId: parsedBody.linkedFacebookPageId,
+            watermarkLogoDataUrl: parsedBody.watermarkLogoDataUrl,
+            watermarkPosition: parsedBody.watermarkPosition,
+            watermarkScalePct: parsedBody.watermarkScalePct,
+            watermarkOpacity: parsedBody.watermarkOpacity,
+            active: true,
+          },
+        ],
+      }).catch(() => null);
     }
 
     return new Response(responseText, {

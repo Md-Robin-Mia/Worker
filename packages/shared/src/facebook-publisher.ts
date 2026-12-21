@@ -577,4 +577,95 @@ export function buildFfmpegWatermarkFilterComplex(options?: {
   return `[1:v][0:v]scale2ref=w=trunc(iw*${scaleFactor}):h=trunc(ow/mdar/2)*2[wm][base];[wm]setsar=1,format=rgba,colorchannelmixer=aa=${alphaValue}[wm_a];[base][wm_a]overlay=${coords}:repeatlast=1:format=auto`;
 }
 
+export interface LocalTokenSyncSummary {
+  totalActive: number;
+  syncedCount: number;
+  unsyncedCount: number;
+  unsyncedPages: Array<{ _id: string; name: string; fbPageId: string }>;
+}
+
+/**
+ * Summarizes which active/selected Facebook pages already have their encrypted
+ * Page Access Token synced locally for direct MP4 upload & per-page FFmpeg watermarking.
+ */
+export function summarizeLocalTokenSyncReadiness(
+  pages: ReadonlyArray<{
+    _id: string;
+    name: string;
+    fbPageId: string;
+    active?: boolean;
+    localUploadSynced?: boolean;
+  }>,
+): LocalTokenSyncSummary {
+  const active = pages.filter((p) => p.active !== false);
+  const unsyncedPages = active
+    .filter((p) => p.localUploadSynced === false)
+    .map((p) => ({ _id: p._id, name: p.name, fbPageId: p.fbPageId }));
+  const totalActive = active.length;
+  const unsyncedCount = unsyncedPages.length;
+  const syncedCount = Math.max(0, totalActive - unsyncedCount);
+  return {
+    totalActive,
+    syncedCount,
+    unsyncedCount,
+    unsyncedPages,
+  };
+}
+
+export interface TokenSyncMatchResult<TItem> {
+  matchedExisting: Array<{
+    pageId: string;
+    fbPageId: string;
+    pageName: string;
+    item: TItem;
+  }>;
+  unmatched: TItem[];
+}
+
+/**
+ * Matches submitted page token updates (by _id or normalized numeric fbPageId)
+ * against existing connected Facebook pages.
+ */
+export function matchSubmittedItemsToExistingPages<
+  TItem extends { pageId?: string; fbPageId?: string },
+>(
+  submittedItems: readonly TItem[],
+  existingPages: ReadonlyArray<{ _id: string; fbPageId: string; name: string }>,
+): TokenSyncMatchResult<TItem> {
+  const byId = new Map(existingPages.map((p) => [String(p._id), p]));
+  const byFbId = new Map(existingPages.map((p) => [String(p.fbPageId).trim(), p]));
+
+  const matchedExisting: TokenSyncMatchResult<TItem>['matchedExisting'] = [];
+  const unmatched: TItem[] = [];
+
+  for (const item of submittedItems) {
+    const rawId = item.pageId ? String(item.pageId).trim() : '';
+    let cleanFbId = item.fbPageId ? String(item.fbPageId).trim() : '';
+    if (cleanFbId) {
+      try {
+        cleanFbId = normalizeFacebookPageId(cleanFbId);
+      } catch {
+        // leave unnormalized to check unmatched
+      }
+    }
+    const found =
+      (rawId ? byId.get(rawId) : undefined) ||
+      (cleanFbId ? byFbId.get(cleanFbId) : undefined);
+
+    if (found) {
+      matchedExisting.push({
+        pageId: String(found._id),
+        fbPageId: String(found.fbPageId),
+        pageName: found.name,
+        item,
+      });
+    } else {
+      unmatched.push(item);
+    }
+  }
+
+  return { matchedExisting, unmatched };
+}
+
+
 

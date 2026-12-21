@@ -10,6 +10,7 @@ import { FacebookVideoComposer } from '@/components/facebook/FacebookVideoCompos
 import { FacebookPagesManager } from '@/components/facebook/FacebookPagesManager';
 import { FacebookVideoHistoryList } from '@/components/facebook/FacebookVideoHistoryList';
 import { DeleteFacebookVideoModal } from '@/components/facebook/DeleteFacebookVideoModal';
+import { SyncPageTokensModal } from '@/components/facebook/SyncPageTokensModal';
 import { apiRequest } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import {
@@ -18,6 +19,7 @@ import {
   Clapperboard,
   Facebook,
   History,
+  KeyRound,
   Link2,
   Send,
   Upload,
@@ -42,6 +44,7 @@ export default function FacebookPublisherPage() {
     nonce: number;
   } | null>(null);
   const [isTestingAll, setIsTestingAll] = useState(false);
+  const [syncTokensModalOpen, setSyncTokensModalOpen] = useState(false);
 
   const [pages, setPages] = useState<IFacebookPublisherPage[]>([]);
   const [history, setHistory] = useState<IFacebookVideoBroadcast[]>([]);
@@ -451,13 +454,27 @@ export default function FacebookPublisherPage() {
             )}
             <span>{feedback.message}</span>
           </div>
-          <button
-            type="button"
-            onClick={() => setFeedback(null)}
-            className="cursor-pointer rounded-lg px-2 py-1 text-xs font-bold transition hover:bg-black/5 whitespace-nowrap"
-          >
-            Dismiss
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            {feedback.type === 'error' &&
+              isAdminOrManager &&
+              /access token synced once here|sync page tokens/i.test(feedback.message) && (
+                <button
+                  type="button"
+                  onClick={() => setSyncTokensModalOpen(true)}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-rose-700 whitespace-nowrap"
+                >
+                  <KeyRound className="h-3 w-3" />
+                  <span>Sync Page Tokens</span>
+                </button>
+              )}
+            <button
+              type="button"
+              onClick={() => setFeedback(null)}
+              className="cursor-pointer rounded-lg px-2 py-1 text-xs font-bold transition hover:bg-black/5 whitespace-nowrap"
+            >
+              Dismiss
+            </button>
+          </div>
         </div>
       )}
 
@@ -490,6 +507,9 @@ export default function FacebookPublisherPage() {
           onEditLatest={handleEditBroadcast}
           onDeleteLatest={handleRequestDelete}
           onManagePages={() => setActiveTab('pages')}
+          onOpenSyncTokens={
+            isAdminOrManager ? () => setSyncTokensModalOpen(true) : undefined
+          }
           onBroadcastSuccess={handleBroadcastSuccess}
           onUpdateSuccess={handleUpdateSuccess}
           onFeedback={setFeedback}
@@ -501,6 +521,9 @@ export default function FacebookPublisherPage() {
           isAdminOrManager={isAdminOrManager}
           isTestingAll={isTestingAll}
           onTestAllPages={handleTestAllPages}
+          onOpenSyncTokens={
+            isAdminOrManager ? () => setSyncTokensModalOpen(true) : undefined
+          }
           onRefresh={loadAll}
           onFeedback={setFeedback}
         />
@@ -514,6 +537,14 @@ export default function FacebookPublisherPage() {
           onDeleteBroadcast={handleRequestDelete}
         />
       )}
+
+      <SyncPageTokensModal
+        open={syncTokensModalOpen}
+        pages={pages}
+        onClose={() => setSyncTokensModalOpen(false)}
+        onSynced={loadAll}
+        onFeedback={setFeedback}
+      />
 
       <DeleteFacebookVideoModal
         broadcast={pendingDeleteBroadcast}

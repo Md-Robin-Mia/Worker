@@ -9,6 +9,7 @@ import {
   formatVideoDuration,
   isAllowedFacebookVideoFile,
   suggestTitleFromFilename,
+  summarizeLocalTokenSyncReadiness,
   type IFacebookPublisherPage,
   type IFacebookVideoBroadcast,
 } from '@newswork/shared';
@@ -16,6 +17,7 @@ import { Link } from '@/i18n/routing';
 import { apiRequest } from '@/lib/api';
 import { FacebookFeedPreviewModal } from './FacebookFeedPreviewModal';
 import {
+  AlertTriangle,
   Check,
   CheckCircle2,
   Copy,
@@ -23,6 +25,7 @@ import {
   ExternalLink,
   Eye,
   Film,
+  KeyRound,
   Layers,
   Link2,
   Loader2,
@@ -67,6 +70,7 @@ interface FacebookVideoComposerProps {
   onEditLatest?: (broadcast: IFacebookVideoBroadcast) => void;
   onDeleteLatest?: (broadcast: IFacebookVideoBroadcast) => void;
   onManagePages: () => void;
+  onOpenSyncTokens?: () => void;
   onBroadcastSuccess: (broadcast: IFacebookVideoBroadcast) => void;
   onUpdateSuccess?: (broadcast: IFacebookVideoBroadcast) => void;
   onFeedback: (feedback: { type: 'success' | 'error'; message: string } | null) => void;
@@ -555,6 +559,7 @@ export function FacebookVideoComposer({
   onEditLatest,
   onDeleteLatest,
   onManagePages,
+  onOpenSyncTokens,
   onBroadcastSuccess,
   onUpdateSuccess,
   onFeedback,
@@ -887,6 +892,19 @@ export function FacebookVideoComposer({
     return selectedPagesObjects.filter((p) => Boolean(p.hasWatermarkLogo || p.watermarkLogoDataUrl)).length;
   }, [selectedPagesObjects]);
 
+  const tokenSyncSummary = useMemo(
+    () => summarizeLocalTokenSyncReadiness(selectedPagesObjects),
+    [selectedPagesObjects],
+  );
+
+  const needsDirectUploadTokens =
+    !isEditing &&
+    selectedPagesObjects.length > 0 &&
+    tokenSyncSummary.unsyncedCount > 0 &&
+    (sourceMode === 'upload' ||
+      (sourceMode === 'per-page' &&
+        selectedPagesObjects.some((p) => Boolean(pageVideoFiles[p._id]))));
+
   const readiness = useMemo(() => {
     if (isEditing) {
       return {
@@ -989,6 +1007,29 @@ export function FacebookVideoComposer({
     }
     if (!readiness.hasPages) {
       onFeedback({ type: 'error', message: 'Select at least one active Facebook page.' });
+      return;
+    }
+
+    const hasAnyUploadFile =
+      (sourceMode === 'upload' && Boolean(videoFile)) ||
+      (sourceMode === 'per-page' && selectedPagesObjects.some((p) => Boolean(pageVideoFiles[p._id])));
+
+    if (
+      hasAnyUploadFile &&
+      tokenSyncSummary.totalActive > 0 &&
+      tokenSyncSummary.syncedCount === 0
+    ) {
+      const sampleNames = tokenSyncSummary.unsyncedPages
+        .slice(0, 3)
+        .map((p) => p.name)
+        .join(', ');
+      onFeedback({
+        type: 'error',
+        message: `Direct video upload needs each page's Access Token synced once here (${sampleNames}${tokenSyncSummary.unsyncedCount > 3 ? ` +${tokenSyncSummary.unsyncedCount - 3} more` : ''}). Click "Sync Page Tokens" to paste them in one step (or switch to Video URL mode).`,
+      });
+      if (isAdminOrManager && onOpenSyncTokens) {
+        onOpenSyncTokens();
+      }
       return;
     }
 
@@ -1984,12 +2025,15 @@ export function FacebookVideoComposer({
                   <div className="max-h-[430px] space-y-2 overflow-y-auto pr-1">
                     {filteredPages.map((page) => {
                       const checked = effectiveSelectedIds.includes(page._id);
+                      const needsSync = page.localUploadSynced === false;
                       const statusColor =
-                        page.lastStatus === 'connected'
-                          ? 'text-emerald-700'
-                          : page.lastStatus === 'error'
-                            ? 'text-rose-700'
-                            : 'text-slate-500';
+                        needsSync
+                          ? 'text-amber-700'
+                          : page.lastStatus === 'connected'
+                            ? 'text-emerald-700'
+                            : page.lastStatus === 'error'
+                              ? 'text-rose-700'
+                              : 'text-slate-500';
                       return (
                         <label
                           key={page._id}
@@ -2035,15 +2079,46 @@ export function FacebookVideoComposer({
                             </div>
                           </div>
                           <span className={`shrink-0 text-[11px] font-semibold ${statusColor}`}>
-                            {page.lastStatus === 'connected'
-                              ? 'Ready'
-                              : page.lastStatus === 'error'
-                                ? 'Check token'
-                                : 'Untested'}
+                            {needsSync
+                              ? 'Sync token'
+                              : page.lastStatus === 'connected'
+                                ? 'Ready'
+                                : page.lastStatus === 'error'
+                                  ? 'Check token'
+                                  : 'Untested'}
                           </span>
                         </label>
                       );
                     })}
+                  </div>
+                )}
+
+                {needsDirectUploadTokens && (
+                  <div className="rounded-2xl border border-amber-300/90 bg-amber-50/85 p-3 text-xs text-amber-950">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                      <div className="flex-1 space-y-2">
+                        <p className="font-bold">
+                          {tokenSyncSummary.unsyncedCount} of {tokenSyncSummary.totalActive} selected page
+                          {tokenSyncSummary.totalActive === 1 ? '' : 's'} need token sync for direct upload
+                        </p>
+                        <p className="text-[11px] leading-relaxed text-amber-900/90">
+                          {isAdminOrManager
+                            ? 'Paste each page’s Access Token once here so direct MP4 upload & logo watermarking run smoothly.'
+                            : 'Ask an Admin or Manager to sync page tokens once, or switch to Video URL mode.'}
+                        </p>
+                        {isAdminOrManager && onOpenSyncTokens && (
+                          <button
+                            type="button"
+                            onClick={onOpenSyncTokens}
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-amber-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-xs transition hover:bg-amber-700"
+                          >
+                            <KeyRound className="h-3.5 w-3.5" />
+                            <span>Sync Page Tokens ({tokenSyncSummary.unsyncedCount})</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 )}
               </>
