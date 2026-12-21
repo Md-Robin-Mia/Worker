@@ -235,6 +235,11 @@ export async function appendUploadChunk(params: {
   chunkIndex: number;
   totalChunks: number;
   chunkBytes: Uint8Array;
+  initFileFallback?: {
+    fileName: string;
+    mimeType: string;
+    expectedSize: number;
+  };
 }): Promise<{ field: string; chunkIndex: number; receivedBytes: number; complete: boolean }> {
   const cleanField = params.field.trim();
   if (!isValidUploadFieldKey(cleanField)) {
@@ -244,8 +249,92 @@ export async function appendUploadChunk(params: {
     throw new Error('Upload chunk size is out of allowed bounds.');
   }
 
-  const { sessionDir, manifest } = await readManifest(params.uploadId, params.userId);
-  const fileEntry = manifest.files[cleanField];
+  let sessionDir: string;
+  let manifest: UploadSessionManifest;
+  try {
+    ({ sessionDir, manifest } = await readManifest(params.uploadId, params.userId));
+  } catch (err: any) {
+    if (
+      params.chunkIndex === 0 &&
+      params.initFileFallback &&
+      isValidUploadSessionId(params.uploadId)
+    ) {
+      const [validated] = validateChunkUploadInitFiles(
+        [
+          {
+            field: cleanField,
+            name: params.initFileFallback.fileName,
+            mime: params.initFileFallback.mimeType,
+            size: params.initFileFallback.expectedSize,
+          },
+        ],
+        FB_UPLOAD_CHUNK_BYTES,
+      );
+      sessionDir = getSessionDir(params.uploadId);
+      await fs.mkdir(sessionDir, { recursive: true, mode: 0o700 });
+      const now = new Date().toISOString();
+      const totalChunks = Math.ceil(validated.size / FB_UPLOAD_CHUNK_BYTES);
+      const storedFileName = toSafeStoredFileName(cleanField);
+      await fs.writeFile(ensureConfinedPath(sessionDir, storedFileName), Buffer.alloc(0), {
+        mode: 0o600,
+      });
+      manifest = {
+        uploadId: params.uploadId.trim(),
+        userId: params.userId,
+        createdAt: now,
+        updatedAt: now,
+        files: {
+          [cleanField]: {
+            field: cleanField,
+            fileName: validated.name,
+            mimeType: validated.mime,
+            expectedSize: validated.size,
+            receivedBytes: 0,
+            totalChunks,
+            nextChunkIndex: 0,
+            storedFileName,
+          },
+        },
+      };
+      await fs.writeFile(
+        ensureConfinedPath(sessionDir, 'manifest.json'),
+        JSON.stringify(manifest),
+        { encoding: 'utf8', mode: 0o600 },
+      );
+    } else {
+      throw err;
+    }
+  }
+
+  let fileEntry = manifest.files[cleanField];
+  if (!fileEntry && params.chunkIndex === 0 && params.initFileFallback) {
+    const [validated] = validateChunkUploadInitFiles(
+      [
+        {
+          field: cleanField,
+          name: params.initFileFallback.fileName,
+          mime: params.initFileFallback.mimeType,
+          size: params.initFileFallback.expectedSize,
+        },
+      ],
+      FB_UPLOAD_CHUNK_BYTES,
+    );
+    const storedFileName = toSafeStoredFileName(cleanField);
+    await fs.writeFile(ensureConfinedPath(sessionDir, storedFileName), Buffer.alloc(0), {
+      mode: 0o600,
+    });
+    fileEntry = {
+      field: cleanField,
+      fileName: validated.name,
+      mimeType: validated.mime,
+      expectedSize: validated.size,
+      receivedBytes: 0,
+      totalChunks: Math.ceil(validated.size / FB_UPLOAD_CHUNK_BYTES),
+      nextChunkIndex: 0,
+      storedFileName,
+    };
+    manifest.files[cleanField] = fileEntry;
+  }
   if (!fileEntry) {
     throw new Error(`Unknown upload field "${cleanField}".`);
   }

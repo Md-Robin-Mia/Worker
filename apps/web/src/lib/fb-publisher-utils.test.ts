@@ -431,4 +431,33 @@ describe('Facebook Multi-Page Video Auto-Post helpers', () => {
       await cleanupUploadSession(session.uploadId);
     }
   });
+
+  it('auto-recovers missing upload session on chunk 0 when initFileFallback metadata is supplied', async () => {
+    const recoveryUploadId = '11111111-2222-4333-8444-555555555555';
+    const payload = Buffer.alloc(2048, 0x33);
+
+    try {
+      const res = await appendUploadChunk({
+        uploadId: recoveryUploadId,
+        userId: 'user-recover',
+        field: 'master',
+        chunkIndex: 0,
+        totalChunks: 1,
+        chunkBytes: payload,
+        initFileFallback: {
+          fileName: 'recovered.mp4',
+          mimeType: 'video/mp4',
+          expectedSize: payload.length,
+        },
+      });
+      assert.equal(res.complete, true);
+      assert.equal(res.receivedBytes, payload.length);
+
+      const resolved = await resolveUploadSessionFiles(recoveryUploadId, 'user-recover');
+      assert.equal(resolved.masterFile?.fileName, 'recovered.mp4');
+      assert.equal(resolved.masterFile?.size, payload.length);
+    } finally {
+      await cleanupUploadSession(recoveryUploadId);
+    }
+  });
 });

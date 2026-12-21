@@ -27,6 +27,18 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const fileNameHeader = (req.headers.get('x-file-name') || '').trim();
+  const fileMimeHeader = (req.headers.get('x-file-mime') || '').trim();
+  const fileSizeHeader = Number(req.headers.get('x-file-size') || '0');
+  const initFileFallback =
+    chunkIndex === 0 && Number.isInteger(fileSizeHeader) && fileSizeHeader > 0
+      ? {
+          fileName: decodeURIComponent(fileNameHeader || 'video.mp4'),
+          mimeType: fileMimeHeader || 'video/mp4',
+          expectedSize: fileSizeHeader,
+        }
+      : undefined;
+
   try {
     const buf = await req.arrayBuffer();
     const result = await appendUploadChunk({
@@ -36,6 +48,7 @@ export async function POST(req: NextRequest) {
       chunkIndex,
       totalChunks,
       chunkBytes: new Uint8Array(buf),
+      initFileFallback,
     });
 
     return Response.json({

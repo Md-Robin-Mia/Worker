@@ -2,6 +2,7 @@ import type { NextRequest } from 'next/server';
 import { cleanupUploadSession, resolveUploadSessionFiles } from '@/lib/fb-chunk-upload';
 import {
   fallbackPublishVideoBroadcast,
+  finishMetaResumableBroadcast,
   proxyFacebookPublisherUpstream,
   shouldPublishLocallyForUrlRequest,
   verifySessionUser,
@@ -78,6 +79,29 @@ export async function POST(req: NextRequest) {
     body = bodyText ? JSON.parse(bodyText) : {};
   } catch {
     return Response.json({ success: false, message: 'Invalid JSON request body' }, { status: 400 });
+  }
+
+  if (Array.isArray(body.metaReadyTargets) && body.metaReadyTargets.length > 0) {
+    const user = await verifySessionUser(req);
+    if (!user) {
+      return Response.json({ success: false, message: 'Authentication required' }, { status: 401 });
+    }
+    return finishMetaResumableBroadcast(req, user, {
+      title: String(body.title || ''),
+      description: String(body.description || ''),
+      category: String(body.category || 'National'),
+      thumbnailUrl: String(body.thumbnailUrl || ''),
+      status: body.status === 'draft' ? 'draft' : 'publish',
+      pageConfigIds: Array.isArray(body.pageConfigIds) ? body.pageConfigIds.map(String) : [],
+      pageVideoUrls:
+        body.pageVideoUrls && typeof body.pageVideoUrls === 'object' ? body.pageVideoUrls : {},
+      autoSubmit: body.autoSubmit !== false,
+      creditWorkerId: typeof body.creditWorkerId === 'string' ? body.creditWorkerId : null,
+      idempotencyKey: typeof body.idempotencyKey === 'string' ? body.idempotencyKey : undefined,
+      metaReadyTargets: body.metaReadyTargets,
+      metaFailedTargets: Array.isArray(body.metaFailedTargets) ? body.metaFailedTargets : [],
+      sourceMode: body.sourceMode === 'per-page' ? 'per-page' : 'upload',
+    });
   }
 
   const uploadSessionId =

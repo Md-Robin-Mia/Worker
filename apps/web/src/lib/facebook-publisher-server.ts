@@ -1882,4 +1882,737 @@ export async function fallbackDeleteFbBroadcast(user: SessionUser, id: string) {
   );
 }
 
+const MAX_META_PROXY_CHUNK_BYTES = Math.floor(3.5 * 1024 * 1024);
+
+export interface MetaResumableTargetSession {
+  field: string;
+  pageConfigId: string;
+  pageName: string;
+  fbPageId: string;
+  pageUrl: string;
+  linkedFacebookPageId: string | null;
+  uploadSessionId: string;
+  videoId: string;
+  fileName: string;
+  fileSize: number;
+  startOffset: number;
+  endOffset: number;
+}
+
+export interface MetaResumableFailedTarget {
+  pageConfigId: string;
+  pageName: string;
+  fbPageId: string;
+  pageUrl: string;
+  linkedFacebookPageId: string | null;
+  error: string;
+}
+
+async function resolveSelectedPublisherPages(
+  req: NextRequest,
+  pageConfigIds: string[],
+): Promise<{
+  allPages: StoredFacebookPublisherPage[];
+  targetPages: StoredFacebookPublisherPage[];
+}> {
+  const [allPages, upstreamPages] = await Promise.all([
+    readStore<StoredFacebookPublisherPage[]>('fb-pages.enc.json', []),
+    fetchUpstreamFbPublisherPages(req),
+  ]);
+  const selectedSet = new Set(pageConfigIds);
+  const localById = new Map(allPages.map((p) => [p._id, p]));
+  const localByFbId = new Map(allPages.map((p) => [p.fbPageId, p]));
+
+  const resolvedTargetMap = new Map<string, StoredFacebookPublisherPage>();
+  for (const p of allPages) {
+    if (selectedSet.has(p._id) && p.active) {
+      resolvedTargetMap.set(p._id, p);
+    }
+  }
+  for (const up of upstreamPages) {
+    if (!selectedSet.has(up._id) || !up.active) continue;
+    if (resolvedTargetMap.has(up._id)) continue;
+    const localMatch = localById.get(up._id) || localByFbId.get(up.fbPageId);
+    if (localMatch) {
+      resolvedTargetMap.set(up._id, {
+        ...localMatch,
+        _id: up._id,
+        name: up.name || localMatch.name,
+        fbPageId: up.fbPageId || localMatch.fbPageId,
+        pageUrl: up.pageUrl || localMatch.pageUrl,
+        category: up.category || localMatch.category,
+        linkedFacebookPageId: up.linkedFacebookPageId ?? localMatch.linkedFacebookPageId ?? null,
+        active: true,
+      });
+    } else {
+      resolvedTargetMap.set(up._id, {
+        _id: up._id,
+        name: up.name,
+        fbPageId: up.fbPageId,
+        pageUrl: up.pageUrl,
+        category: up.category || 'National',
+        encryptedAccessToken: '',
+        tokenHint: up.tokenHint || '••••••',
+        defaultStatus: up.defaultStatus || 'publish',
+        linkedFacebookPageId: up.linkedFacebookPageId || null,
+        watermarkLogoDataUrl: up.watermarkLogoDataUrl || null,
+        watermarkPosition: up.watermarkPosition || 'top-right',
+        watermarkScalePct: up.watermarkScalePct ?? 14,
+        watermarkOpacity: up.watermarkOpacity ?? 92,
+        active: true,
+        lastCheckedAt: up.lastCheckedAt || null,
+        lastStatus: up.lastStatus || 'untested',
+        lastError: up.lastError || null,
+        followerCount: up.followerCount ?? null,
+        createdBy: 'upstream',
+        createdAt: up.createdAt,
+        updatedAt: up.updatedAt,
+      });
+    }
+  }
+
+  return {
+    allPages,
+    targetPages: Array.from(resolvedTargetMap.values()),
+  };
+}
+
+export async function startMetaResumableVideoSessions(
+  req: NextRequest,
+  _user: SessionUser,
+  options: {
+    pageConfigIds: string[];
+    files: Array<{ field: string; name: string; mime: string; size: number }>;
+  },
+) {
+  if (!Array.isArray(options.pageConfigIds) || options.pageConfigIds.length === 0) {
+    return Response.json(
+      { success: false, message: 'Select at least one active Facebook page.' },
+      { status: 400 },
+    );
+  }
+  if (!Array.isArray(options.files) || options.files.length === 0) {
+    return Response.json(
+      { success: false, message: 'At least one video file descriptor is required.' },
+      { status: 400 },
+    );
+  }
+
+  const fileByField = new Map<
+    string,
+    { field: string; name: string; mime: string; size: number }
+  >();
+  for (const f of options.files) {
+    const field = String(f.field || '').trim();
+    const name = String(f.name || 'video.mp4').trim();
+    const mime = String(f.mime || 'video/mp4').split(';')[0].trim().toLowerCase() || 'video/mp4';
+    const size = Number(f.size);
+    if (!isAllowedFacebookVideoFile(mime, name)) {
+      return Response.json(
+        { success: false, message: `Unsupported video format for "${name}". Upload MP4, MOV, WebM, AVI, or 3GP.` },
+        { status: 400 },
+      );
+    }
+    if (!Number.isInteger(size) || size <= 0 || size > MAX_FACEBOOK_VIDEO_UPLOAD_BYTES) {
+      return Response.json(
+        { success: false, message: `"${name}" must be 200 MB or smaller.` },
+        { status: 400 },
+      );
+    }
+    fileByField.set(field, { field, name, mime, size });
+  }
+
+  const { targetPages } = await resolveSelectedPublisherPages(req, options.pageConfigIds);
+  if (targetPages.length === 0) {
+    return Response.json(
+      { success: false, message: 'No active Facebook pages matched your selection.' },
+      { status: 400 },
+    );
+  }
+
+  const pagesWithLocalToken = targetPages.filter((p) => Boolean(p.encryptedAccessToken));
+  if (pagesWithLocalToken.length === 0) {
+    const sampleNames = targetPages
+      .slice(0, 3)
+      .map((p) => p.name)
+      .join(', ');
+    return Response.json(
+      {
+        success: false,
+        message: `Direct video upload needs each page's Access Token synced once here (${sampleNames}${targetPages.length > 3 ? ` +${targetPages.length - 3} more` : ''}). Open Connected Pages → Edit each page, paste its Page Access Token, and click Save Changes (or use Video URL mode).`,
+      },
+      { status: 400 },
+    );
+  }
+
+  const masterFile = fileByField.get('master') || null;
+  const readyTargets: MetaResumableTargetSession[] = [];
+  const failedTargets: MetaResumableFailedTarget[] = [];
+
+  await runWithConcurrency(targetPages, 3, async (page) => {
+    const fileDesc = fileByField.get(`page:${page._id}`) || masterFile;
+    if (!fileDesc) return;
+
+    const cleanId = normalizeFacebookPageId(page.fbPageId);
+    if (!page.encryptedAccessToken) {
+      failedTargets.push({
+        pageConfigId: page._id,
+        pageName: page.name,
+        fbPageId: cleanId,
+        pageUrl: page.pageUrl,
+        linkedFacebookPageId: page.linkedFacebookPageId || null,
+        error:
+          'Page Access Token not synced for direct upload yet. Edit this page in Connected Pages and save its token once.',
+      });
+      return;
+    }
+
+    try {
+      const token = await decryptToken(page.encryptedAccessToken);
+      const endpoint = `https://graph-video.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/${encodeURIComponent(cleanId)}/videos`;
+      const params = new URLSearchParams();
+      params.set('access_token', token);
+      params.set('upload_phase', 'start');
+      params.set('file_size', String(fileDesc.size));
+
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+        body: params.toString(),
+        signal: AbortSignal.timeout(30000),
+      });
+      const text = await res.text();
+      if (!res.ok) {
+        failedTargets.push({
+          pageConfigId: page._id,
+          pageName: page.name,
+          fbPageId: cleanId,
+          pageUrl: page.pageUrl,
+          linkedFacebookPageId: page.linkedFacebookPageId || null,
+          error: formatGraphError(res.status, text),
+        });
+        return;
+      }
+
+      const data = JSON.parse(text) as {
+        upload_session_id?: string;
+        video_id?: string;
+        start_offset?: string | number;
+        end_offset?: string | number;
+      };
+      if (!data.upload_session_id) {
+        throw new Error('Facebook did not return an upload session ID.');
+      }
+      readyTargets.push({
+        field: fileDesc.field,
+        pageConfigId: page._id,
+        pageName: page.name,
+        fbPageId: cleanId,
+        pageUrl: page.pageUrl,
+        linkedFacebookPageId: page.linkedFacebookPageId || null,
+        uploadSessionId: String(data.upload_session_id),
+        videoId: String(data.video_id || ''),
+        fileName: fileDesc.name,
+        fileSize: fileDesc.size,
+        startOffset: Number(data.start_offset ?? 0),
+        endOffset: Number(data.end_offset ?? Math.min(fileDesc.size, MAX_META_PROXY_CHUNK_BYTES)),
+      });
+    } catch (err: any) {
+      failedTargets.push({
+        pageConfigId: page._id,
+        pageName: page.name,
+        fbPageId: cleanId,
+        pageUrl: page.pageUrl,
+        linkedFacebookPageId: page.linkedFacebookPageId || null,
+        error: err?.message || 'Could not start Facebook video upload session.',
+      });
+    }
+  });
+
+  if (readyTargets.length === 0) {
+    return Response.json(
+      {
+        success: false,
+        message: failedTargets[0]?.error || 'Could not start Facebook video upload session.',
+      },
+      { status: 400 },
+    );
+  }
+
+  return Response.json({
+    success: true,
+    data: {
+      readyTargets,
+      failedTargets,
+      maxChunkBytes: MAX_META_PROXY_CHUNK_BYTES,
+    },
+  });
+}
+
+export async function transferMetaResumableChunk(
+  req: NextRequest,
+  _user: SessionUser,
+  options: {
+    targets: MetaResumableTargetSession[];
+    offset: number;
+    chunkBytes: ArrayBuffer;
+  },
+) {
+  if (!Array.isArray(options.targets) || options.targets.length === 0) {
+    return Response.json(
+      { success: false, message: 'No target upload sessions provided.' },
+      { status: 400 },
+    );
+  }
+  if (
+    options.chunkBytes.byteLength <= 0 ||
+    options.chunkBytes.byteLength > 4 * 1024 * 1024
+  ) {
+    return Response.json(
+      { success: false, message: 'Chunk size must be between 1 byte and 4 MB.' },
+      { status: 400 },
+    );
+  }
+
+  const pageIds = options.targets.map((t) => t.pageConfigId);
+  const { targetPages } = await resolveSelectedPublisherPages(req, pageIds);
+  const pageById = new Map(targetPages.map((p) => [p._id, p]));
+  const pageByFbId = new Map(targetPages.map((p) => [p.fbPageId, p]));
+
+  const updatedTargets: MetaResumableTargetSession[] = [];
+  const failedTargets: MetaResumableFailedTarget[] = [];
+
+  await runWithConcurrency(options.targets, 3, async (target) => {
+    const page = pageById.get(target.pageConfigId) || pageByFbId.get(target.fbPageId);
+    if (!page || !page.encryptedAccessToken) {
+      failedTargets.push({
+        pageConfigId: target.pageConfigId,
+        pageName: target.pageName,
+        fbPageId: target.fbPageId,
+        pageUrl: target.pageUrl,
+        linkedFacebookPageId: target.linkedFacebookPageId || null,
+        error: 'Page Access Token missing or page inactive.',
+      });
+      return;
+    }
+
+    try {
+      const token = await decryptToken(page.encryptedAccessToken);
+      const endpoint = `https://graph-video.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/${encodeURIComponent(target.fbPageId)}/videos`;
+      const form = new FormData();
+      form.append('access_token', token);
+      form.append('upload_phase', 'transfer');
+      form.append('upload_session_id', target.uploadSessionId);
+      form.append('start_offset', String(options.offset));
+      form.append(
+        'video_file_chunk',
+        new Blob([options.chunkBytes], { type: 'application/octet-stream' }),
+        'chunk.bin',
+      );
+
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        body: form,
+        signal: AbortSignal.timeout(90000),
+      });
+      const text = await res.text();
+      if (!res.ok) {
+        failedTargets.push({
+          pageConfigId: target.pageConfigId,
+          pageName: target.pageName,
+          fbPageId: target.fbPageId,
+          pageUrl: target.pageUrl,
+          linkedFacebookPageId: target.linkedFacebookPageId || null,
+          error: formatGraphError(res.status, text),
+        });
+        return;
+      }
+
+      const data = JSON.parse(text) as {
+        start_offset?: string | number;
+        end_offset?: string | number;
+      };
+      const expectedNext = options.offset + options.chunkBytes.byteLength;
+      updatedTargets.push({
+        ...target,
+        startOffset: Number(data.start_offset ?? expectedNext),
+        endOffset: Number(data.end_offset ?? Math.min(target.fileSize, expectedNext + MAX_META_PROXY_CHUNK_BYTES)),
+      });
+    } catch (err: any) {
+      failedTargets.push({
+        pageConfigId: target.pageConfigId,
+        pageName: target.pageName,
+        fbPageId: target.fbPageId,
+        pageUrl: target.pageUrl,
+        linkedFacebookPageId: target.linkedFacebookPageId || null,
+        error: err?.message || 'Chunk upload to Facebook failed.',
+      });
+    }
+  });
+
+  if (updatedTargets.length === 0) {
+    return Response.json(
+      {
+        success: false,
+        message: failedTargets[0]?.error || 'All Facebook chunk uploads failed.',
+      },
+      { status: 400 },
+    );
+  }
+
+  return Response.json({
+    success: true,
+    data: {
+      updatedTargets,
+      failedTargets,
+    },
+  });
+}
+
+export async function finishMetaResumableBroadcast(
+  req: NextRequest,
+  user: SessionUser,
+  options: {
+    title: string;
+    description: string;
+    category: string;
+    thumbnailUrl?: string;
+    status: 'publish' | 'draft';
+    pageConfigIds: string[];
+    pageVideoUrls?: Record<string, string>;
+    autoSubmit: boolean;
+    creditWorkerId?: string | null;
+    idempotencyKey?: string;
+    metaReadyTargets: MetaResumableTargetSession[];
+    metaFailedTargets?: MetaResumableFailedTarget[];
+    sourceMode?: 'upload' | 'per-page';
+  },
+) {
+  const sanitizedPageVideoUrls: Record<string, string> = {};
+  if (options.pageVideoUrls && typeof options.pageVideoUrls === 'object') {
+    for (const [k, raw] of Object.entries(options.pageVideoUrls)) {
+      if (typeof raw === 'string' && raw.trim()) {
+        try {
+          sanitizedPageVideoUrls[k] = assertSafeExternalVideoUrl(raw.trim());
+        } catch (err: any) {
+          return Response.json(
+            { success: false, message: err?.message || 'Invalid page video URL' },
+            { status: 400 },
+          );
+        }
+      }
+    }
+  }
+
+  const parsedMeta = FacebookVideoBroadcastSchema.safeParse({
+    title: options.title,
+    description: options.description,
+    category: options.category,
+    thumbnailUrl: options.thumbnailUrl || undefined,
+    status: options.status,
+    pageConfigIds: options.pageConfigIds,
+    autoSubmit: options.autoSubmit,
+    applyPageWatermarks: false,
+    pageVideoUrls: sanitizedPageVideoUrls,
+    creditWorkerId: options.creditWorkerId || null,
+    idempotencyKey: options.idempotencyKey,
+  });
+  if (!parsedMeta.success) {
+    return Response.json(
+      { success: false, message: parsedMeta.error.errors[0]?.message || 'Validation failed' },
+      { status: 400 },
+    );
+  }
+
+  const { allPages, targetPages } = await resolveSelectedPublisherPages(
+    req,
+    parsedMeta.data.pageConfigIds,
+  );
+  if (targetPages.length === 0) {
+    return Response.json(
+      { success: false, message: 'No active Facebook pages matched your selection.' },
+      { status: 400 },
+    );
+  }
+
+  const lockKey = parsedMeta.data.idempotencyKey
+    ? `idem:${user.id}:${parsedMeta.data.idempotencyKey}`
+    : `meta-fp:${user.id}::${normalizeFacebookPostTitle(parsedMeta.data.title)}::${targetPages.map((p) => p._id).sort().join(',')}`;
+
+  const existingLock = fallbackBroadcastLocks.get(lockKey);
+  if (existingLock) {
+    const shared = await existingLock;
+    return Response.json({
+      success: shared.publishedCount > 0,
+      message: `Published video to ${shared.publishedCount}/${shared.totalPages} Facebook page(s) (duplicate prevented).`,
+      data: shared,
+    });
+  }
+
+  const readyMap = new Map((options.metaReadyTargets || []).map((t) => [t.pageConfigId, t]));
+  const preFailedMap = new Map(
+    (options.metaFailedTargets || []).map((f) => [f.pageConfigId, f]),
+  );
+  const authHeaders = extractAuthHeaders(req);
+  const backendFbPages = await fetchBackendFacebookPages(authHeaders);
+
+  const runBroadcast = async (): Promise<IFacebookVideoBroadcast> => {
+    const results = await runWithConcurrency<
+      StoredFacebookPublisherPage,
+      IFacebookVideoPublishResult
+    >(targetPages, CONCURRENCY, async (page) => {
+      const ready = readyMap.get(page._id);
+      const preFailed = preFailedMap.get(page._id);
+      const customUrl = sanitizedPageVideoUrls[page._id] || '';
+      const isPerPage = options.sourceMode === 'per-page';
+
+      const item: IFacebookVideoPublishResult = {
+        pageConfigId: page._id,
+        pageName: page.name,
+        fbPageId: page.fbPageId,
+        pageUrl: page.pageUrl,
+        publishSuccess: false,
+        fbVideoId: null,
+        publishedUrl: null,
+        fbStatus: null,
+        publishError: null,
+        logoApplied: false,
+        usedCustomPageVideo: isPerPage,
+        autoSubmitAttempted: false,
+        submitSuccess: false,
+        submissionId: null,
+        linkedFacebookPageId: page.linkedFacebookPageId || null,
+        submitMessage: null,
+      };
+
+      if (preFailed && !ready && !customUrl) {
+        item.publishError = preFailed.error;
+        page.lastStatus = 'error';
+        page.lastError = preFailed.error;
+        page.lastCheckedAt = new Date().toISOString();
+        return item;
+      }
+
+      try {
+        if (!page.encryptedAccessToken) {
+          throw new Error(
+            'Page Access Token not synced for direct upload yet. Edit this page in Connected Pages and save its token once.',
+          );
+        }
+        const cleanId = normalizeFacebookPageId(page.fbPageId);
+        const token = await decryptToken(page.encryptedAccessToken);
+        const endpoint = `https://graph-video.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/${encodeURIComponent(cleanId)}/videos`;
+
+        let fbVideoId = ready?.videoId || '';
+        if (ready) {
+          const params = new URLSearchParams();
+          params.set('access_token', token);
+          params.set('upload_phase', 'finish');
+          params.set('upload_session_id', ready.uploadSessionId);
+          params.set('title', parsedMeta.data.title.trim());
+          if (parsedMeta.data.description.trim()) {
+            params.set('description', parsedMeta.data.description.trim());
+          }
+          if (parsedMeta.data.thumbnailUrl?.trim()) {
+            params.set('thumb', assertSafeExternalVideoUrl(parsedMeta.data.thumbnailUrl.trim()));
+          }
+          if (parsedMeta.data.status === 'draft') {
+            params.set('published', 'false');
+            params.set('unpublished_content_type', 'DRAFT');
+          } else {
+            params.set('published', 'true');
+          }
+
+          const res = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+            body: params.toString(),
+            signal: AbortSignal.timeout(60000),
+          });
+          const text = await res.text();
+          if (!res.ok) {
+            const errMsg = formatGraphError(res.status, text);
+            item.publishError = errMsg;
+            page.lastStatus = 'error';
+            page.lastError = errMsg;
+            page.lastCheckedAt = new Date().toISOString();
+            return item;
+          }
+          const finishJson = JSON.parse(text) as { success?: boolean; id?: string };
+          if (finishJson.id) fbVideoId = String(finishJson.id);
+        } else if (customUrl) {
+          const params = new URLSearchParams();
+          params.set('access_token', token);
+          params.set('file_url', customUrl);
+          params.set('title', parsedMeta.data.title.trim());
+          if (parsedMeta.data.description.trim()) {
+            params.set('description', parsedMeta.data.description.trim());
+          }
+          if (parsedMeta.data.thumbnailUrl?.trim()) {
+            params.set('thumb', assertSafeExternalVideoUrl(parsedMeta.data.thumbnailUrl.trim()));
+          }
+          if (parsedMeta.data.status === 'draft') {
+            params.set('published', 'false');
+            params.set('unpublished_content_type', 'DRAFT');
+          } else {
+            params.set('published', 'true');
+          }
+          const res = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+            body: params.toString(),
+            signal: AbortSignal.timeout(GRAPH_VIDEO_TIMEOUT_MS),
+          });
+          const text = await res.text();
+          if (!res.ok) {
+            const errMsg = formatGraphError(res.status, text);
+            item.publishError = errMsg;
+            page.lastStatus = 'error';
+            page.lastError = errMsg;
+            page.lastCheckedAt = new Date().toISOString();
+            return item;
+          }
+          const data = JSON.parse(text) as { id?: string };
+          fbVideoId = data?.id ? String(data.id) : '';
+        } else {
+          throw new Error('No uploaded video session or custom video URL provided for this page.');
+        }
+
+        if (!fbVideoId) {
+          throw new Error('Facebook accepted the upload without returning a video ID.');
+        }
+
+        const permalink = await fetchVideoPermalink(fbVideoId, token);
+        const publishedUrl = buildFacebookVideoUrl(cleanId, fbVideoId, permalink);
+
+        item.publishSuccess = true;
+        item.fbVideoId = fbVideoId;
+        item.publishedUrl = publishedUrl;
+        item.fbStatus = parsedMeta.data.status;
+
+        page.lastStatus = 'connected';
+        page.lastError = null;
+        page.lastCheckedAt = new Date().toISOString();
+
+        if (parsedMeta.data.autoSubmit && parsedMeta.data.status === 'publish') {
+          item.autoSubmitAttempted = true;
+          const linkedPage = await resolveOrCreateFbSubmissionPage(
+            authHeaders,
+            user.role,
+            backendFbPages,
+            page,
+            parsedMeta.data.category,
+          );
+          if (!linkedPage) {
+            item.submitMessage = 'Posted to Facebook, but no matching Facebook Page entry was found in NewsWork.';
+          } else {
+            item.linkedFacebookPageId = linkedPage._id;
+            const subRes = await fetch(`${getBackendOrigin()}/api/submissions/videos`, {
+              method: 'POST',
+              headers: { ...authHeaders, 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                facebookPageId: linkedPage._id,
+                title: parsedMeta.data.title.trim(),
+                videoUrl: publishedUrl,
+                category: parsedMeta.data.category,
+                uploadedAt: new Date().toISOString(),
+                notes: `Auto-published via Facebook Video Auto-Post (${page.name})`,
+              }),
+              signal: AbortSignal.timeout(10000),
+            });
+            const subJson = await subRes.json().catch(() => null);
+            if (subRes.ok && subJson?.success) {
+              item.submitSuccess = true;
+              item.submissionId = subJson.data?._id ? String(subJson.data._id) : null;
+              item.submitMessage = `Auto-submitted to ${linkedPage.name}`;
+            } else if (subRes.status === 403) {
+              item.submitMessage =
+                'Posted to Facebook. Auto-submit for Admin requires deploying the latest backend API or posting as a Worker.';
+            } else {
+              item.submitMessage =
+                subJson?.message || 'Posted to Facebook, but auto-submit failed';
+            }
+          }
+        } else if (parsedMeta.data.autoSubmit && parsedMeta.data.status === 'draft') {
+          item.submitMessage = 'Saved as draft on Facebook';
+        }
+      } catch (err: any) {
+        const msg = err?.message || 'Failed to finalize Facebook video upload';
+        item.publishError = msg;
+        page.lastStatus = 'error';
+        page.lastError = msg;
+        page.lastCheckedAt = new Date().toISOString();
+      }
+
+      return item;
+    });
+
+    const updatedMap = new Map(targetPages.map((p) => [p._id, p]));
+    const updatedByFbId = new Map(targetPages.map((p) => [p.fbPageId, p]));
+    await writeStore(
+      'fb-pages.enc.json',
+      allPages.map((p) => {
+        const next = updatedMap.get(p._id) || updatedByFbId.get(p.fbPageId);
+        if (!next) return p;
+        return {
+          ...next,
+          encryptedAccessToken: next.encryptedAccessToken || p.encryptedAccessToken,
+        };
+      }),
+    );
+
+    const nowIso = new Date().toISOString();
+    const firstFileName = options.metaReadyTargets[0]?.fileName || null;
+    const broadcast: IFacebookVideoBroadcast = {
+      _id: crypto.randomUUID(),
+      title: parsedMeta.data.title.trim(),
+      description: parsedMeta.data.description || '',
+      category: parsedMeta.data.category,
+      videoSourceType: options.sourceMode === 'per-page' ? 'per-page' : 'upload',
+      videoUrl: null,
+      videoFileName: firstFileName,
+      thumbnailUrl: parsedMeta.data.thumbnailUrl?.trim() || null,
+      applyPageWatermarks: false,
+      status: parsedMeta.data.status,
+      autoSubmit: parsedMeta.data.autoSubmit,
+      authorId: user.id,
+      authorName: user.name,
+      creditWorkerId: parsedMeta.data.creditWorkerId || user.id,
+      creditWorkerName: user.name,
+      totalPages: results.length,
+      publishedCount: results.filter((r) => r.publishSuccess).length,
+      submittedCount: results.filter((r) => r.submitSuccess).length,
+      failedCount: results.filter((r) => !r.publishSuccess).length,
+      lastEditedByName: null,
+      editCount: 0,
+      results,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    const history = await readStore<IFacebookVideoBroadcast[]>('fb-history.enc.json', []);
+    history.unshift(broadcast);
+    await writeStore('fb-history.enc.json', history.slice(0, 100));
+    return broadcast;
+  };
+
+  const lockPromise = runBroadcast().finally(() => {
+    fallbackBroadcastLocks.delete(lockKey);
+  });
+  fallbackBroadcastLocks.set(lockKey, lockPromise);
+  const broadcast = await lockPromise;
+
+  return Response.json(
+    {
+      success: broadcast.publishedCount > 0,
+      message:
+        broadcast.publishedCount > 0
+          ? `Published video to ${broadcast.publishedCount}/${broadcast.totalPages} Facebook page(s)${broadcast.autoSubmit ? ` and auto-submitted ${broadcast.submittedCount} video link(s)` : ''}.`
+          : 'Failed to publish video to selected Facebook pages. Check individual page errors below.',
+      data: broadcast,
+    },
+    { status: 201 },
+  );
+}
+
 export { verifySessionUser };

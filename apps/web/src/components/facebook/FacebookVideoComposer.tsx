@@ -106,13 +106,73 @@ function createIdempotencyKey(): string {
   return `fb-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+const DIRECT_MULTIPART_LIMIT_BYTES = 25 * 1024 * 1024;
+
+function uploadDirectMultipartWithProgress(
+  formData: FormData,
+  token: string | null,
+  onProgress: (info: { loaded: number; total: number; percent: number }) => void,
+): Promise<{ success: boolean; data?: IFacebookVideoBroadcast; message?: string }> {
+  return new Promise((resolve) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/facebook-publisher/publish', true);
+    xhr.withCredentials = true;
+    if (token) {
+      xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    }
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) {
+        const percent = Math.min(100, Math.round((event.loaded / event.total) * 100));
+        onProgress({ loaded: event.loaded, total: event.total, percent });
+      }
+    };
+
+    xhr.onload = () => {
+      try {
+        const parsed = JSON.parse(xhr.responseText || '{}');
+        if (parsed && typeof parsed === 'object') {
+          resolve(parsed);
+          return;
+        }
+      } catch {
+        // Non-JSON response
+      }
+      resolve({
+        success: false,
+        message:
+          xhr.status === 413
+            ? 'Upload exceeded proxy limit (HTTP 413).'
+            : `Upload failed with status ${xhr.status || 500}`,
+      });
+    };
+
+    xhr.onerror = () => {
+      resolve({
+        success: false,
+        message: 'Network connection interrupted while uploading video.',
+      });
+    };
+
+    xhr.ontimeout = () => {
+      resolve({
+        success: false,
+        message: 'Upload timed out. Try a smaller file or paste a Video URL.',
+      });
+    };
+
+    xhr.timeout = 300000;
+    xhr.send(formData);
+  });
+}
+
 function uploadChunkViaXhr(params: {
   url: string;
   chunk: Blob;
   token: string | null;
   headers: Record<string, string>;
   onChunkProgress: (loadedBytes: number) => void;
-}): Promise<{ ok: boolean; status: number; message?: string }> {
+}): Promise<{ ok: boolean; status: number; data?: any; message?: string }> {
   return new Promise((resolve) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', params.url, true);
@@ -139,7 +199,7 @@ function uploadChunkViaXhr(params: {
         parsed = null;
       }
       if (xhr.status >= 200 && xhr.status < 300 && parsed?.success) {
-        resolve({ ok: true, status: xhr.status });
+        resolve({ ok: true, status: xhr.status, data: parsed.data });
         return;
       }
       resolve({
@@ -174,9 +234,11 @@ function uploadChunkViaXhr(params: {
   });
 }
 
-async function uploadFilesAndPublishChunked(params: {
+async function uploadViaMetaResumableAndPublish(params: {
   files: Array<{ field: string; file: File }>;
+  pageConfigIds: string[];
   payload: Record<string, unknown>;
+  sourceMode: 'upload' | 'per-page';
   token: string | null;
   onProgress: (info: { loaded: number; total: number; percent: number }) => void;
 }): Promise<{ success: boolean; data?: IFacebookVideoBroadcast; message?: string }> {
@@ -189,7 +251,162 @@ async function uploadFilesAndPublishChunked(params: {
     authHeaders['Authorization'] = `Bearer ${params.token}`;
   }
 
-  // 1. Initialize upload session on same-origin Next.js API
+  // 1. Initialize stateless resumable upload sessions directly with Meta Graph API
+  const startRes = await fetch('/api/facebook-publisher/upload/meta-start', {
+    method: 'POST',
+    credentials: 'include',
+    headers: authHeaders,
+    body: JSON.stringify({
+      pageConfigIds: params.pageConfigIds,
+      files: params.files.map((item) => ({
+        field: item.field,
+        name: item.file.name || 'video.mp4',
+        mime: item.file.type || 'video/mp4',
+        size: item.file.size,
+      })),
+    }),
+  });
+  const startJson = await startRes.json().catch(() => null);
+  if (!startRes.ok || !startJson?.success || !Array.isArray(startJson?.data?.readyTargets)) {
+    return {
+      success: false,
+      message: startJson?.message || `Could not start video upload (HTTP ${startRes.status}).`,
+    };
+  }
+
+  const maxChunkBytes = Number(startJson.data.maxChunkBytes) || Math.floor(3.5 * 1024 * 1024);
+  const allFailedTargets: any[] = Array.isArray(startJson.data.failedTargets)
+    ? [...startJson.data.failedTargets]
+    : [];
+  const allReadyTargets: any[] = startJson.data.readyTargets;
+  const finalReadyTargets: any[] = [];
+
+  let uploadedPriorBytes = 0;
+
+  // 2. Upload <= 3.5 MB chunks statelessly per file (works across any number of server instances)
+  for (const { field, file } of params.files) {
+    let activeTargets = allReadyTargets.filter((t) => t.field === field);
+    if (activeTargets.length === 0) {
+      uploadedPriorBytes += file.size;
+      continue;
+    }
+
+    let offset = 0;
+    while (offset < file.size && activeTargets.length > 0) {
+      const minWindow = Math.min(
+        ...activeTargets.map((t) =>
+          Math.max(262144, Number(t.endOffset || file.size) - Number(t.startOffset || 0)),
+        ),
+      );
+      const stepSize = Math.min(maxChunkBytes, minWindow, file.size - offset);
+      const chunk = file.slice(offset, offset + stepSize);
+
+      const compactTargets = activeTargets.map((t) => ({
+        field: t.field,
+        pageConfigId: t.pageConfigId,
+        pageName: t.pageName,
+        fbPageId: t.fbPageId,
+        pageUrl: t.pageUrl,
+        linkedFacebookPageId: t.linkedFacebookPageId || null,
+        uploadSessionId: t.uploadSessionId,
+        videoId: t.videoId,
+        fileName: t.fileName,
+        fileSize: t.fileSize,
+        startOffset: t.startOffset,
+        endOffset: t.endOffset,
+      }));
+
+      let attempt = 0;
+      let chunkResult: { ok: boolean; status: number; data?: any; message?: string };
+      while (true) {
+        chunkResult = await uploadChunkViaXhr({
+          url: '/api/facebook-publisher/upload/meta-chunk',
+          chunk,
+          token: params.token,
+          headers: {
+            'x-meta-offset': String(offset),
+            'x-meta-targets': encodeURIComponent(JSON.stringify(compactTargets)),
+          },
+          onChunkProgress: (loadedInChunk) => {
+            const loaded = Math.min(totalBytes, uploadedPriorBytes + loadedInChunk);
+            const percent = Math.min(99, Math.round((loaded / totalBytes) * 100));
+            params.onProgress({ loaded, total: totalBytes, percent });
+          },
+        });
+        if (chunkResult.ok || attempt >= 1 || (chunkResult.status !== 0 && chunkResult.status < 502)) {
+          break;
+        }
+        attempt += 1;
+        await new Promise((r) => setTimeout(r, 700));
+      }
+
+      if (!chunkResult.ok) {
+        return {
+          success: false,
+          message: chunkResult.message || 'Failed while uploading video chunk to Facebook.',
+        };
+      }
+
+      if (Array.isArray(chunkResult.data?.failedTargets)) {
+        allFailedTargets.push(...chunkResult.data.failedTargets);
+      }
+      activeTargets = Array.isArray(chunkResult.data?.updatedTargets)
+        ? chunkResult.data.updatedTargets
+        : [];
+      offset += stepSize;
+      uploadedPriorBytes += chunk.size;
+
+      const percent =
+        uploadedPriorBytes >= totalBytes
+          ? 100
+          : Math.min(99, Math.round((uploadedPriorBytes / totalBytes) * 100));
+      params.onProgress({
+        loaded: Math.min(totalBytes, uploadedPriorBytes),
+        total: totalBytes,
+        percent,
+      });
+    }
+
+    finalReadyTargets.push(...activeTargets);
+  }
+
+  // 3. Finalize Meta upload_phase=finish + auto-submit + history
+  const publishRes = await fetch('/api/facebook-publisher/publish', {
+    method: 'POST',
+    credentials: 'include',
+    headers: authHeaders,
+    body: JSON.stringify({
+      ...params.payload,
+      sourceMode: params.sourceMode,
+      metaReadyTargets: finalReadyTargets,
+      metaFailedTargets: allFailedTargets,
+    }),
+  });
+  const publishJson = await publishRes.json().catch(() => null);
+  if (publishJson && typeof publishJson === 'object') {
+    return publishJson;
+  }
+  return {
+    success: false,
+    message: `Publish failed with status ${publishRes.status || 500}`,
+  };
+}
+
+async function runSingleServerChunkAttempt(params: {
+  files: Array<{ field: string; file: File }>;
+  payload: Record<string, unknown>;
+  token: string | null;
+  onProgress: (info: { loaded: number; total: number; percent: number }) => void;
+}): Promise<{ success: boolean; data?: IFacebookVideoBroadcast; message?: string; sessionExpired?: boolean }> {
+  const totalBytes = Math.max(
+    1,
+    params.files.reduce((sum, item) => sum + item.file.size, 0),
+  );
+  const authHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (params.token) {
+    authHeaders['Authorization'] = `Bearer ${params.token}`;
+  }
+
   const initRes = await fetch('/api/facebook-publisher/upload/init', {
     method: 'POST',
     credentials: 'include',
@@ -214,7 +431,6 @@ async function uploadFilesAndPublishChunked(params: {
   const uploadId = String(initJson.data.uploadId);
   const chunkSizeBytes = Number(initJson.data.chunkSizeBytes) || 4 * 1024 * 1024;
 
-  // 2. Upload each file sequentially in <= 4 MB slices (avoids Cloud Run 32 MiB 413 limit)
   let uploadedPriorBytes = 0;
   for (const { field, file } of params.files) {
     const totalChunks = Math.max(1, Math.ceil(file.size / chunkSizeBytes));
@@ -223,6 +439,18 @@ async function uploadFilesAndPublishChunked(params: {
       const end = Math.min(file.size, start + chunkSizeBytes);
       const chunk = file.slice(start, end);
 
+      const headers: Record<string, string> = {
+        'x-upload-id': uploadId,
+        'x-upload-field': field,
+        'x-chunk-index': String(chunkIndex),
+        'x-total-chunks': String(totalChunks),
+      };
+      if (chunkIndex === 0) {
+        headers['x-file-name'] = encodeURIComponent(file.name || 'video.mp4');
+        headers['x-file-mime'] = file.type || 'video/mp4';
+        headers['x-file-size'] = String(file.size);
+      }
+
       let attempt = 0;
       let chunkResult: { ok: boolean; status: number; message?: string };
       while (true) {
@@ -230,12 +458,7 @@ async function uploadFilesAndPublishChunked(params: {
           url: '/api/facebook-publisher/upload/chunk',
           chunk,
           token: params.token,
-          headers: {
-            'x-upload-id': uploadId,
-            'x-upload-field': field,
-            'x-chunk-index': String(chunkIndex),
-            'x-total-chunks': String(totalChunks),
-          },
+          headers,
           onChunkProgress: (loadedInChunk) => {
             const loaded = Math.min(totalBytes, uploadedPriorBytes + loadedInChunk);
             const percent = Math.min(99, Math.round((loaded / totalBytes) * 100));
@@ -250,10 +473,9 @@ async function uploadFilesAndPublishChunked(params: {
       }
 
       if (!chunkResult.ok) {
-        return {
-          success: false,
-          message: chunkResult.message || 'Failed while uploading video chunk.',
-        };
+        const msg = chunkResult.message || 'Failed while uploading video chunk.';
+        const sessionExpired = /session expired or not found/i.test(msg);
+        return { success: false, message: msg, sessionExpired };
       }
 
       uploadedPriorBytes += chunk.size;
@@ -269,7 +491,6 @@ async function uploadFilesAndPublishChunked(params: {
     }
   }
 
-  // 3. Finalize & publish via tiny JSON payload referencing uploadSessionId
   const publishRes = await fetch('/api/facebook-publisher/publish', {
     method: 'POST',
     credentials: 'include',
@@ -281,12 +502,44 @@ async function uploadFilesAndPublishChunked(params: {
   });
   const publishJson = await publishRes.json().catch(() => null);
   if (publishJson && typeof publishJson === 'object') {
+    const msg = String(publishJson.message || '');
+    if (!publishJson.success && /session expired or not found/i.test(msg)) {
+      return { ...publishJson, sessionExpired: true };
+    }
     return publishJson;
   }
   return {
     success: false,
     message: `Publish failed with status ${publishRes.status || 500}`,
   };
+}
+
+async function uploadFilesAndPublishChunked(params: {
+  files: Array<{ field: string; file: File }>;
+  payload: Record<string, unknown>;
+  token: string | null;
+  onProgress: (info: { loaded: number; total: number; percent: number }) => void;
+}): Promise<{ success: boolean; data?: IFacebookVideoBroadcast; message?: string }> {
+  const first = await runSingleServerChunkAttempt(params);
+  if (first.success || !first.sessionExpired) {
+    return first;
+  }
+
+  // Retry once automatically if server restarted mid-session
+  params.onProgress({
+    loaded: 0,
+    total: Math.max(1, params.files.reduce((sum, item) => sum + item.file.size, 0)),
+    percent: 0,
+  });
+  const retry = await runSingleServerChunkAttempt(params);
+  if (!retry.success && retry.sessionExpired) {
+    return {
+      success: false,
+      message:
+        'Server load-balancing cleared the temporary watermark session (>25 MB). Turn off "Apply per-page logo watermarks" for 200 MB stateless upload, or upload a video 25 MB or smaller.',
+    };
+  }
+  return retry;
 }
 
 export function FacebookVideoComposer({
@@ -774,26 +1027,51 @@ export function FacebookVideoComposer({
 
           const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
           setUploadProgress({ loaded: 0, total: Math.max(1, totalUploadBytes), percent: 0 });
-          res = await uploadFilesAndPublishChunked({
-            files: uploadFiles,
-            payload: {
-              title: title.trim(),
-              description: description.trim(),
-              category,
-              thumbnailUrl: thumbnailUrl.trim() || '',
-              status: postStatus,
-              pageConfigIds: effectiveSelectedIds,
-              pageVideoUrls: urlsMap,
-              applyPageWatermarks: false,
-              autoSubmit,
-              creditWorkerId: creditWorkerId || null,
-              idempotencyKey: idempotencyKeyRef.current,
-            },
-            token,
-            onProgress: (progress) => {
+
+          if (totalUploadBytes <= DIRECT_MULTIPART_LIMIT_BYTES) {
+            const formData = new FormData();
+            formData.append('title', title.trim());
+            formData.append('description', description.trim());
+            formData.append('category', category);
+            formData.append('status', postStatus);
+            formData.append('autoSubmit', String(autoSubmit));
+            formData.append('applyPageWatermarks', 'false');
+            formData.append('pageConfigIds', JSON.stringify(effectiveSelectedIds));
+            formData.append('pageVideoUrls', JSON.stringify(urlsMap));
+            formData.append('idempotencyKey', idempotencyKeyRef.current);
+            if (creditWorkerId) formData.append('creditWorkerId', creditWorkerId);
+            for (const p of selectedPagesObjects) {
+              const f = pageVideoFiles[p._id];
+              if (f) {
+                formData.append(`videoFile_${p._id}`, f);
+              }
+            }
+            res = await uploadDirectMultipartWithProgress(formData, token, (progress) => {
               setUploadProgress(progress);
-            },
-          });
+            });
+          } else {
+            res = await uploadViaMetaResumableAndPublish({
+              files: uploadFiles,
+              pageConfigIds: effectiveSelectedIds,
+              sourceMode: 'per-page',
+              payload: {
+                title: title.trim(),
+                description: description.trim(),
+                category,
+                thumbnailUrl: thumbnailUrl.trim() || '',
+                status: postStatus,
+                pageConfigIds: effectiveSelectedIds,
+                pageVideoUrls: urlsMap,
+                autoSubmit,
+                creditWorkerId: creditWorkerId || null,
+                idempotencyKey: idempotencyKeyRef.current,
+              },
+              token,
+              onProgress: (progress) => {
+                setUploadProgress(progress);
+              },
+            });
+          }
         } else {
           res = await apiRequest<IFacebookVideoBroadcast>('/facebook-publisher/publish', {
             method: 'POST',
@@ -815,25 +1093,65 @@ export function FacebookVideoComposer({
       } else if (sourceMode === 'upload' && videoFile) {
         const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
         setUploadProgress({ loaded: 0, total: videoFile.size, percent: 0 });
-        res = await uploadFilesAndPublishChunked({
-          files: [{ field: 'master', file: videoFile }],
-          payload: {
-            title: title.trim(),
-            description: description.trim(),
-            category,
-            thumbnailUrl: thumbnailUrl.trim() || '',
-            status: postStatus,
-            pageConfigIds: effectiveSelectedIds,
-            applyPageWatermarks,
-            autoSubmit,
-            creditWorkerId: creditWorkerId || null,
-            idempotencyKey: idempotencyKeyRef.current,
-          },
-          token,
-          onProgress: (progress) => {
+        const needsServerWatermark = applyPageWatermarks && selectedWithLogosCount > 0;
+
+        if (videoFile.size <= DIRECT_MULTIPART_LIMIT_BYTES) {
+          const formData = new FormData();
+          formData.append('title', title.trim());
+          formData.append('description', description.trim());
+          formData.append('category', category);
+          formData.append('status', postStatus);
+          formData.append('autoSubmit', String(autoSubmit));
+          formData.append('applyPageWatermarks', String(applyPageWatermarks));
+          formData.append('pageConfigIds', JSON.stringify(effectiveSelectedIds));
+          formData.append('idempotencyKey', idempotencyKeyRef.current);
+          if (creditWorkerId) formData.append('creditWorkerId', creditWorkerId);
+          formData.append('videoFile', videoFile);
+          res = await uploadDirectMultipartWithProgress(formData, token, (progress) => {
             setUploadProgress(progress);
-          },
-        });
+          });
+        } else if (!needsServerWatermark) {
+          res = await uploadViaMetaResumableAndPublish({
+            files: [{ field: 'master', file: videoFile }],
+            pageConfigIds: effectiveSelectedIds,
+            sourceMode: 'upload',
+            payload: {
+              title: title.trim(),
+              description: description.trim(),
+              category,
+              thumbnailUrl: thumbnailUrl.trim() || '',
+              status: postStatus,
+              pageConfigIds: effectiveSelectedIds,
+              autoSubmit,
+              creditWorkerId: creditWorkerId || null,
+              idempotencyKey: idempotencyKeyRef.current,
+            },
+            token,
+            onProgress: (progress) => {
+              setUploadProgress(progress);
+            },
+          });
+        } else {
+          res = await uploadFilesAndPublishChunked({
+            files: [{ field: 'master', file: videoFile }],
+            payload: {
+              title: title.trim(),
+              description: description.trim(),
+              category,
+              thumbnailUrl: thumbnailUrl.trim() || '',
+              status: postStatus,
+              pageConfigIds: effectiveSelectedIds,
+              applyPageWatermarks,
+              autoSubmit,
+              creditWorkerId: creditWorkerId || null,
+              idempotencyKey: idempotencyKeyRef.current,
+            },
+            token,
+            onProgress: (progress) => {
+              setUploadProgress(progress);
+            },
+          });
+        }
       } else {
         res = await apiRequest<IFacebookVideoBroadcast>('/facebook-publisher/publish', {
           method: 'POST',
