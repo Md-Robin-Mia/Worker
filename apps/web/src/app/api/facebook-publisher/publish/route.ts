@@ -1,7 +1,9 @@
 import type { NextRequest } from 'next/server';
+import { cleanupUploadSession, resolveUploadSessionFiles } from '@/lib/fb-chunk-upload';
 import {
   fallbackPublishVideoBroadcast,
   proxyFacebookPublisherUpstream,
+  shouldPublishLocallyForUrlRequest,
   verifySessionUser,
 } from '@/lib/facebook-publisher-server';
 
@@ -12,7 +14,7 @@ export const maxDuration = 300;
 export async function POST(req: NextRequest) {
   const contentType = req.headers.get('content-type') || '';
 
-  // Multipart video file upload path (supports single master file, per-page files, and page watermarks)
+  // Multipart video file upload path (legacy / small files < 4 MB)
   if (contentType.includes('multipart/form-data')) {
     const user = await verifySessionUser(req);
     if (!user) {
@@ -69,24 +71,71 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  // JSON video URL publish path (proxies upstream Express API if deployed)
+  // JSON video URL or chunked uploadSessionId publish path
   const bodyText = await req.text();
-  const proxied = await proxyFacebookPublisherUpstream(req, '/publish', bodyText, {
-    timeoutMs: 300000,
-    fallbackOnlyOn404: true,
-  });
-  if (proxied) return proxied;
-
-  const user = await verifySessionUser(req);
-  if (!user) {
-    return Response.json({ success: false, message: 'Authentication required' }, { status: 401 });
-  }
-
   let body: any = {};
   try {
     body = bodyText ? JSON.parse(bodyText) : {};
   } catch {
     return Response.json({ success: false, message: 'Invalid JSON request body' }, { status: 400 });
+  }
+
+  const uploadSessionId =
+    typeof body.uploadSessionId === 'string' && body.uploadSessionId.trim()
+      ? body.uploadSessionId.trim()
+      : '';
+
+  if (uploadSessionId) {
+    const user = await verifySessionUser(req);
+    if (!user) {
+      return Response.json({ success: false, message: 'Authentication required' }, { status: 401 });
+    }
+    try {
+      const sessionFiles = await resolveUploadSessionFiles(uploadSessionId, user.id);
+      return await fallbackPublishVideoBroadcast(req, user, {
+        title: String(body.title || ''),
+        description: String(body.description || ''),
+        category: String(body.category || 'National'),
+        videoUrl: String(body.videoUrl || '') || undefined,
+        videoDiskFile: sessionFiles.masterFile,
+        pageVideoDiskFiles: sessionFiles.pageFiles,
+        pageVideoUrls:
+          body.pageVideoUrls && typeof body.pageVideoUrls === 'object' ? body.pageVideoUrls : {},
+        applyPageWatermarks: body.applyPageWatermarks !== false,
+        thumbnailUrl: String(body.thumbnailUrl || ''),
+        status: body.status === 'draft' ? 'draft' : 'publish',
+        pageConfigIds: Array.isArray(body.pageConfigIds) ? body.pageConfigIds.map(String) : [],
+        autoSubmit: body.autoSubmit !== false,
+        creditWorkerId: typeof body.creditWorkerId === 'string' ? body.creditWorkerId : null,
+        idempotencyKey: typeof body.idempotencyKey === 'string' ? body.idempotencyKey : undefined,
+      });
+    } catch (err: any) {
+      return Response.json(
+        { success: false, message: err?.message || 'Could not publish uploaded video.' },
+        { status: 400 },
+      );
+    } finally {
+      await cleanupUploadSession(uploadSessionId);
+    }
+  }
+
+  // If FFmpeg per-page watermarking or per-page custom URL overrides are active and synced locally,
+  // process via Next.js engine so per-page branded videos are stamped before posting.
+  const runLocalForWatermarksOrPerPage = await shouldPublishLocallyForUrlRequest(req, body).catch(
+    () => false,
+  );
+
+  if (!runLocalForWatermarksOrPerPage) {
+    const proxied = await proxyFacebookPublisherUpstream(req, '/publish', bodyText, {
+      timeoutMs: 300000,
+      fallbackOnlyOn404: true,
+    });
+    if (proxied) return proxied;
+  }
+
+  const user = await verifySessionUser(req);
+  if (!user) {
+    return Response.json({ success: false, message: 'Authentication required' }, { status: 401 });
   }
 
   return fallbackPublishVideoBroadcast(req, user, {

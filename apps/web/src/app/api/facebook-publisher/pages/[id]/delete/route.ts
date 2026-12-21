@@ -2,6 +2,7 @@ import type { NextRequest } from 'next/server';
 import {
   fallbackDeleteFbPage,
   proxyFacebookPublisherUpstream,
+  shadowRemovePageFromLocalStore,
   verifySessionUser,
 } from '@/lib/facebook-publisher-server';
 
@@ -22,7 +23,12 @@ export async function POST(
     '',
     { fallbackOnlyOn404: true },
   );
-  if (proxied) return proxied;
+  if (proxied) {
+    if (proxied.ok) {
+      await shadowRemovePageFromLocalStore(id).catch(() => null);
+    }
+    return proxied;
+  }
 
   const user = await verifySessionUser(req);
   if (!user) {

@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server';
 import {
+  enrichUpstreamPagesWithLocalWatermarks,
   fallbackTestAllFbPages,
   proxyFacebookPublisherUpstream,
   verifySessionUser,
@@ -13,7 +14,18 @@ export async function POST(req: NextRequest) {
     timeoutMs: 60000,
     fallbackOnlyOn404: true,
   });
-  if (proxied) return proxied;
+  if (proxied) {
+    if (!proxied.ok) return proxied;
+    try {
+      const payload = await proxied.json();
+      if (payload?.data && Array.isArray(payload.data.pages)) {
+        payload.data.pages = await enrichUpstreamPagesWithLocalWatermarks(payload.data.pages);
+      }
+      return Response.json(payload, { status: proxied.status });
+    } catch {
+      return proxied;
+    }
+  }
 
   const user = await verifySessionUser(req);
   if (!user) {

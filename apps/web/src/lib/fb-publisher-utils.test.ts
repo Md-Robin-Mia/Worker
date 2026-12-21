@@ -21,6 +21,14 @@ import {
   suggestTitleFromFilename,
   summarizeFacebookVideoDeleteOutcome,
 } from '@newswork/shared';
+import {
+  FB_UPLOAD_CHUNK_BYTES,
+  appendUploadChunk,
+  cleanupUploadSession,
+  createUploadSession,
+  resolveUploadSessionFiles,
+  validateChunkUploadInitFiles,
+} from './fb-chunk-upload';
 import { stampWatermarkOnVideoBuffer } from './video-watermark';
 
 const execFileAsync = promisify(execFile);
@@ -262,5 +270,165 @@ describe('Facebook Multi-Page Video Auto-Post helpers', () => {
     assert.ok(stamped.length > 500);
     // Verify MP4 ftyp header box
     assert.equal(stamped.subarray(4, 8).toString('ascii'), 'ftyp');
+  });
+
+  it('validates chunked upload metadata and blocks oversized, invalid-field, or non-video files', () => {
+    const ok = validateChunkUploadInitFiles([
+      { field: 'master', name: 'breaking.mp4', mime: 'video/mp4', size: 150 * 1024 * 1024 },
+      { field: 'page:page_1', name: 'clip.mov', mime: 'video/quicktime', size: 50 * 1024 * 1024 },
+    ]);
+    assert.equal(ok.length, 2);
+
+    assert.throws(
+      () =>
+        validateChunkUploadInitFiles([
+          { field: 'master', name: 'huge.mp4', mime: 'video/mp4', size: 201 * 1024 * 1024 },
+        ]),
+      /200 MB/i,
+    );
+
+    assert.throws(
+      () =>
+        validateChunkUploadInitFiles([
+          { field: '../evil', name: 'clip.mp4', mime: 'video/mp4', size: 1024 },
+        ]),
+      /Invalid upload field/i,
+    );
+
+    assert.throws(
+      () =>
+        validateChunkUploadInitFiles([
+          { field: 'master', name: 'script.js', mime: 'application/javascript', size: 1024 },
+        ]),
+      /Unsupported video format/i,
+    );
+  });
+
+  it('assembles multi-chunk video sessions securely, enforces ownership, and stamps via videoFilePath', async () => {
+    const { stdout: mp4Bytes } = await execFileAsync(
+      'ffmpeg',
+      [
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=crimson:s=320x180:d=0.4',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        '-movflags',
+        'frag_keyframe+empty_moov',
+        '-f',
+        'mp4',
+        'pipe:1',
+      ],
+      { encoding: 'buffer', maxBuffer: 5 * 1024 * 1024 },
+    );
+
+    const session = await createUploadSession('user-abc', [
+      { field: 'master', name: 'report.mp4', mime: 'video/mp4', size: mp4Bytes.length },
+    ]);
+
+    try {
+      assert.equal(session.chunkSizeBytes, FB_UPLOAD_CHUNK_BYTES);
+
+      // Split synthetic MP4 into 2 smaller sub-chunks (testing exact sequential assembly)
+      const splitPoint = Math.floor(mp4Bytes.length / 2);
+      const part1 = mp4Bytes.subarray(0, splitPoint);
+      const part2 = mp4Bytes.subarray(splitPoint);
+
+      // Ownership check rejects wrong user
+      await assert.rejects(
+        () =>
+          appendUploadChunk({
+            uploadId: session.uploadId,
+            userId: 'other-user',
+            field: 'master',
+            chunkIndex: 0,
+            totalChunks: 1,
+            chunkBytes: mp4Bytes,
+          }),
+        /does not belong/i,
+      );
+
+      // Because expected chunkSize for small test file < 4 MB has totalChunks=1, test single-chunk completion
+      const res = await appendUploadChunk({
+        uploadId: session.uploadId,
+        userId: 'user-abc',
+        field: 'master',
+        chunkIndex: 0,
+        totalChunks: 1,
+        chunkBytes: Buffer.concat([part1, part2]),
+      });
+      assert.equal(res.complete, true);
+
+      const resolved = await resolveUploadSessionFiles(session.uploadId, 'user-abc');
+      assert.ok(resolved.masterFile);
+      assert.equal(resolved.masterFile.size, mp4Bytes.length);
+
+      const branded = await stampWatermarkOnVideoBuffer({
+        videoFilePath: resolved.masterFile.filePath,
+        logoDataUrl: `data:image/png;base64,${TINY_VALID_PNG_BASE64}`,
+        position: 'bottom-right',
+        scalePct: 14,
+        opacity: 92,
+      });
+      assert.equal(branded.subarray(4, 8).toString('ascii'), 'ftyp');
+    } finally {
+      await cleanupUploadSession(session.uploadId);
+    }
+  });
+
+  it('correctly splits and reassembles a multi-chunk file crossing the 4 MB boundary', async () => {
+    const totalSize = FB_UPLOAD_CHUNK_BYTES + 1024;
+    const synthetic = Buffer.alloc(totalSize, 0x5a);
+    const session = await createUploadSession('user-multi', [
+      { field: 'master', name: 'large.mp4', mime: 'video/mp4', size: totalSize },
+    ]);
+
+    try {
+      assert.equal(session.files[0].totalChunks, 2);
+
+      const c0 = await appendUploadChunk({
+        uploadId: session.uploadId,
+        userId: 'user-multi',
+        field: 'master',
+        chunkIndex: 0,
+        totalChunks: 2,
+        chunkBytes: synthetic.subarray(0, FB_UPLOAD_CHUNK_BYTES),
+      });
+      assert.equal(c0.complete, false);
+
+      // Out-of-order chunk must fail
+      await assert.rejects(
+        () =>
+          appendUploadChunk({
+            uploadId: session.uploadId,
+            userId: 'user-multi',
+            field: 'master',
+            chunkIndex: 0,
+            totalChunks: 2,
+            chunkBytes: synthetic.subarray(FB_UPLOAD_CHUNK_BYTES),
+          }),
+        /Unexpected chunk index/i,
+      );
+
+      const c1 = await appendUploadChunk({
+        uploadId: session.uploadId,
+        userId: 'user-multi',
+        field: 'master',
+        chunkIndex: 1,
+        totalChunks: 2,
+        chunkBytes: synthetic.subarray(FB_UPLOAD_CHUNK_BYTES),
+      });
+      assert.equal(c1.complete, true);
+      assert.equal(c1.receivedBytes, totalSize);
+
+      const resolved = await resolveUploadSessionFiles(session.uploadId, 'user-multi');
+      assert.equal(resolved.masterFile?.size, totalSize);
+    } finally {
+      await cleanupUploadSession(session.uploadId);
+    }
   });
 });

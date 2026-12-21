@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { openAsBlob } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { NextRequest } from 'next/server';
@@ -38,6 +39,7 @@ import {
   downloadSafeExternalVideoBuffer,
   stampWatermarkOnVideoBuffer,
 } from './video-watermark';
+import type { ResolvedSessionVideoFile } from './fb-chunk-upload';
 
 const GRAPH_TIMEOUT_MS = 20000;
 const GRAPH_VIDEO_TIMEOUT_MS = 300000;
@@ -84,10 +86,10 @@ interface StoredFacebookPublisherPage {
   updatedAt: string;
 }
 
-let ephemeralKeyBytes: Buffer | null = null;
 const memoryFallbackFiles = new Map<string, string>();
+let cachedLocalKeyBytes: Buffer | null = null;
 
-function getEncryptionKeyBytes(): Buffer {
+async function getPersistentEncryptionKeyBytes(): Promise<Buffer> {
   const configured = (
     process.env.FB_ENCRYPTION_KEY ||
     process.env.WP_ENCRYPTION_KEY ||
@@ -97,14 +99,40 @@ function getEncryptionKeyBytes(): Buffer {
   if (configured) {
     return crypto.createHash('sha256').update(configured).digest();
   }
-  if (!ephemeralKeyBytes) {
-    ephemeralKeyBytes = crypto.randomBytes(32);
+  if (cachedLocalKeyBytes) return cachedLocalKeyBytes;
+
+  const keyFileCandidates = [
+    path.join(process.cwd(), '.data', '.fb-local-key'),
+    path.join('/tmp', 'newswork-fb-data', '.fb-local-key'),
+  ];
+  for (const keyPath of keyFileCandidates) {
+    try {
+      const hex = (await fs.readFile(keyPath, 'utf8')).trim();
+      if (/^[0-9a-f]{64}$/i.test(hex)) {
+        cachedLocalKeyBytes = Buffer.from(hex, 'hex');
+        return cachedLocalKeyBytes;
+      }
+    } catch {
+      // Key file not created yet
+    }
   }
-  return ephemeralKeyBytes;
+
+  const generated = crypto.randomBytes(32);
+  cachedLocalKeyBytes = generated;
+  for (const keyPath of keyFileCandidates) {
+    try {
+      await fs.mkdir(path.dirname(keyPath), { recursive: true });
+      await fs.writeFile(keyPath, generated.toString('hex'), { encoding: 'utf8', mode: 0o600 });
+      break;
+    } catch {
+      continue;
+    }
+  }
+  return cachedLocalKeyBytes;
 }
 
-function encryptToken(plaintext: string): string {
-  const key = getEncryptionKeyBytes();
+async function encryptToken(plaintext: string): Promise<string> {
+  const key = await getPersistentEncryptionKeyBytes();
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
   const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
@@ -112,12 +140,12 @@ function encryptToken(plaintext: string): string {
   return `v1:${iv.toString('base64')}:${tag.toString('base64')}:${encrypted.toString('base64')}`;
 }
 
-function decryptToken(payload: string): string {
+async function decryptToken(payload: string): Promise<string> {
   const parts = payload.split(':');
   if (parts.length !== 4 || parts[0] !== 'v1') {
     throw new Error('Invalid encrypted token');
   }
-  const key = getEncryptionKeyBytes();
+  const key = await getPersistentEncryptionKeyBytes();
   const iv = Buffer.from(parts[1], 'base64');
   const tag = Buffer.from(parts[2], 'base64');
   const ciphertext = Buffer.from(parts[3], 'base64');
@@ -156,7 +184,7 @@ async function readStore<T>(filename: string, fallback: T): Promise<T> {
   try {
     const parsed = JSON.parse(raw) as { payload?: string };
     if (!parsed?.payload) return fallback;
-    return JSON.parse(decryptToken(parsed.payload)) as T;
+    return JSON.parse(await decryptToken(parsed.payload)) as T;
   } catch {
     return fallback;
   }
@@ -167,7 +195,7 @@ async function writeStore<T>(filename: string, value: T): Promise<void> {
   const envelope = JSON.stringify({
     v: 1,
     updatedAt: new Date().toISOString(),
-    payload: encryptToken(JSON.stringify(value)),
+    payload: await encryptToken(JSON.stringify(value)),
   });
   memoryFallbackFiles.set(filePath, envelope);
   try {
@@ -282,6 +310,221 @@ async function fetchBackendFacebookPages(
   } catch {
     return [];
   }
+}
+
+export async function fetchUpstreamFbPublisherPages(
+  req: NextRequest,
+): Promise<IFacebookPublisherPage[]> {
+  try {
+    const res = await fetch(`${getBackendOrigin()}/api/facebook-publisher/pages`, {
+      method: 'GET',
+      headers: extractAuthHeaders(req),
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!res.ok) return [];
+    const payload = await res.json().catch(() => null);
+    return payload?.success && Array.isArray(payload.data) ? payload.data : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function enrichUpstreamPagesWithLocalWatermarks(
+  upstreamPages: IFacebookPublisherPage[],
+): Promise<IFacebookPublisherPage[]> {
+  if (!Array.isArray(upstreamPages) || upstreamPages.length === 0) return upstreamPages;
+  const localPages = await readStore<StoredFacebookPublisherPage[]>('fb-pages.enc.json', []);
+  if (localPages.length === 0) return upstreamPages;
+
+  const byId = new Map(localPages.map((p) => [p._id, p]));
+  const byFbId = new Map(localPages.map((p) => [p.fbPageId, p]));
+
+  return upstreamPages.map((u) => {
+    const local = byId.get(u._id) || byFbId.get(u.fbPageId);
+    if (!local) return u;
+    const wmLogo = u.watermarkLogoDataUrl ?? local.watermarkLogoDataUrl ?? null;
+    return {
+      ...u,
+      watermarkLogoDataUrl: wmLogo,
+      hasWatermarkLogo: Boolean(wmLogo),
+      watermarkPosition: u.watermarkPosition || local.watermarkPosition || 'top-right',
+      watermarkScalePct:
+        typeof u.watermarkScalePct === 'number'
+          ? u.watermarkScalePct
+          : typeof local.watermarkScalePct === 'number'
+            ? local.watermarkScalePct
+            : 14,
+      watermarkOpacity:
+        typeof u.watermarkOpacity === 'number'
+          ? u.watermarkOpacity
+          : typeof local.watermarkOpacity === 'number'
+            ? local.watermarkOpacity
+            : 92,
+    };
+  });
+}
+
+export async function shadowSyncPagesAfterUpstreamMutation(options: {
+  req: NextRequest;
+  submittedItems: Array<{
+    _id?: string;
+    name?: string;
+    fbPageId?: string;
+    pageUrl?: string;
+    accessToken?: string;
+    category?: string;
+    defaultStatus?: 'publish' | 'draft';
+    linkedFacebookPageId?: string | null;
+    watermarkLogoDataUrl?: string | null;
+    watermarkPosition?: FacebookWatermarkPosition;
+    watermarkScalePct?: number;
+    watermarkOpacity?: number;
+    active?: boolean;
+  }>;
+}): Promise<void> {
+  if (options.submittedItems.length === 0) return;
+  const upstreamPages = await fetchUpstreamFbPublisherPages(options.req);
+  const upstreamById = new Map(upstreamPages.map((p) => [p._id, p]));
+  const upstreamByFbId = new Map(upstreamPages.map((p) => [p.fbPageId, p]));
+
+  const localPages = await readStore<StoredFacebookPublisherPage[]>('fb-pages.enc.json', []);
+  const now = new Date().toISOString();
+
+  for (const item of options.submittedItems) {
+    let cleanFbId = item.fbPageId?.trim() || '';
+    if (cleanFbId) {
+      try {
+        cleanFbId = normalizeFacebookPageId(cleanFbId);
+      } catch {
+        // leave as-is
+      }
+    }
+    const upstream =
+      (item._id ? upstreamById.get(item._id) : undefined) ||
+      (cleanFbId ? upstreamByFbId.get(cleanFbId) : undefined);
+
+    const resolvedId = item._id || upstream?._id;
+    if (!resolvedId) continue;
+
+    const resolvedFbId = cleanFbId || upstream?.fbPageId || '';
+    if (!resolvedFbId) continue;
+
+    const existingIdx = localPages.findIndex(
+      (p) => p._id === resolvedId || p.fbPageId === resolvedFbId,
+    );
+    const existing = existingIdx >= 0 ? localPages[existingIdx] : null;
+
+    let cleanTokenEncrypted = existing?.encryptedAccessToken || '';
+    let tokenHint = existing?.tokenHint || upstream?.tokenHint || '••••••';
+    if (item.accessToken && item.accessToken.trim()) {
+      const cleanToken = item.accessToken.trim();
+      cleanTokenEncrypted = await encryptToken(cleanToken);
+      tokenHint = maskFacebookTokenHint(cleanToken);
+    }
+
+    let nextLogo: string | null = existing?.watermarkLogoDataUrl ?? null;
+    if (item.watermarkLogoDataUrl !== undefined) {
+      if (item.watermarkLogoDataUrl && item.watermarkLogoDataUrl.trim()) {
+        try {
+          nextLogo = parseWatermarkLogoDataUrl(item.watermarkLogoDataUrl).normalizedDataUrl;
+        } catch {
+          // Keep previous valid logo if invalid
+        }
+      } else {
+        nextLogo = null;
+      }
+    }
+
+    const updatedRecord: StoredFacebookPublisherPage = {
+      _id: resolvedId,
+      name: (item.name || upstream?.name || existing?.name || 'Facebook Page').trim(),
+      fbPageId: resolvedFbId,
+      pageUrl: item.pageUrl || upstream?.pageUrl || existing?.pageUrl || `https://www.facebook.com/${resolvedFbId}`,
+      category: item.category || upstream?.category || existing?.category || 'National',
+      encryptedAccessToken: cleanTokenEncrypted,
+      tokenHint,
+      defaultStatus: item.defaultStatus || upstream?.defaultStatus || existing?.defaultStatus || 'publish',
+      linkedFacebookPageId:
+        item.linkedFacebookPageId !== undefined
+          ? item.linkedFacebookPageId
+          : upstream?.linkedFacebookPageId ?? existing?.linkedFacebookPageId ?? null,
+      watermarkLogoDataUrl: nextLogo,
+      watermarkPosition:
+        item.watermarkPosition || upstream?.watermarkPosition || existing?.watermarkPosition || 'top-right',
+      watermarkScalePct:
+        typeof item.watermarkScalePct === 'number'
+          ? item.watermarkScalePct
+          : existing?.watermarkScalePct ?? 14,
+      watermarkOpacity:
+        typeof item.watermarkOpacity === 'number'
+          ? item.watermarkOpacity
+          : existing?.watermarkOpacity ?? 92,
+      active:
+        item.active !== undefined
+          ? item.active
+          : upstream?.active !== undefined
+            ? upstream.active
+            : existing?.active ?? true,
+      lastCheckedAt: upstream?.lastCheckedAt ?? existing?.lastCheckedAt ?? null,
+      lastStatus: upstream?.lastStatus ?? existing?.lastStatus ?? 'untested',
+      lastError: upstream?.lastError ?? existing?.lastError ?? null,
+      followerCount: upstream?.followerCount ?? existing?.followerCount ?? null,
+      createdBy: existing?.createdBy || 'upstream-sync',
+      createdAt: upstream?.createdAt || existing?.createdAt || now,
+      updatedAt: now,
+    };
+
+    if (existingIdx >= 0) {
+      localPages[existingIdx] = updatedRecord;
+    } else {
+      localPages.unshift(updatedRecord);
+    }
+  }
+
+  await writeStore('fb-pages.enc.json', localPages);
+}
+
+export async function shadowRemovePageFromLocalStore(id: string): Promise<void> {
+  const localPages = await readStore<StoredFacebookPublisherPage[]>('fb-pages.enc.json', []);
+  const filtered = localPages.filter((p) => p._id !== id);
+  if (filtered.length !== localPages.length) {
+    await writeStore('fb-pages.enc.json', filtered);
+  }
+}
+
+export async function shouldPublishLocallyForUrlRequest(
+  req: NextRequest,
+  body: { pageConfigIds?: unknown; pageVideoUrls?: unknown; applyPageWatermarks?: unknown },
+): Promise<boolean> {
+  const hasPerPageUrls =
+    body.pageVideoUrls &&
+    typeof body.pageVideoUrls === 'object' &&
+    Object.values(body.pageVideoUrls as Record<string, unknown>).some(
+      (v) => typeof v === 'string' && v.trim().length > 0,
+    );
+  const applyWm = body.applyPageWatermarks !== false;
+  if (!hasPerPageUrls && !applyWm) return false;
+
+  const localPages = await readStore<StoredFacebookPublisherPage[]>('fb-pages.enc.json', []);
+  if (localPages.length === 0) return false;
+
+  const selectedIds = new Set(
+    Array.isArray(body.pageConfigIds) ? body.pageConfigIds.map(String) : [],
+  );
+  const matched = localPages.filter((p) => selectedIds.has(p._id) && p.active && p.encryptedAccessToken);
+  if (matched.length === 0) return false;
+
+  if (hasPerPageUrls) return true;
+  return applyWm && matched.some((p) => Boolean(p.watermarkLogoDataUrl));
+}
+
+export async function readLocalFbHistoryForMerge(): Promise<IFacebookVideoBroadcast[]> {
+  return readStore<IFacebookVideoBroadcast[]>('fb-history.enc.json', []);
+}
+
+export async function hasLocalFbBroadcast(id: string): Promise<boolean> {
+  const history = await readStore<IFacebookVideoBroadcast[]>('fb-history.enc.json', []);
+  return history.some((item) => item._id === id);
 }
 
 function serializePage(
@@ -472,7 +715,7 @@ export async function fallbackCreateFbPages(req: NextRequest, user: SessionUser,
       fbPageId,
       pageUrl,
       category: item.category || 'National',
-      encryptedAccessToken: encryptToken(cleanToken),
+      encryptedAccessToken: await encryptToken(cleanToken),
       tokenHint: maskFacebookTokenHint(cleanToken),
       defaultStatus: item.defaultStatus || 'publish',
       linkedFacebookPageId: item.linkedFacebookPageId || null,
@@ -577,7 +820,7 @@ export async function fallbackUpdateFbPage(
   if (updates.category !== undefined) page.category = updates.category.trim();
   if (updates.accessToken !== undefined) {
     const cleanToken = updates.accessToken.trim();
-    page.encryptedAccessToken = encryptToken(cleanToken);
+    page.encryptedAccessToken = await encryptToken(cleanToken);
     page.tokenHint = maskFacebookTokenHint(cleanToken);
   }
   if (updates.defaultStatus !== undefined) page.defaultStatus = updates.defaultStatus;
@@ -655,7 +898,7 @@ export async function fallbackTestFbPage(user: SessionUser, id: string) {
     return Response.json({ success: false, message: 'Facebook page not found' }, { status: 404 });
   }
   const page = { ...pages[index] };
-  const token = decryptToken(page.encryptedAccessToken);
+  const token = await decryptToken(page.encryptedAccessToken);
   const check = await testGraphPageToken(page.fbPageId, token);
   page.lastCheckedAt = new Date().toISOString();
   page.updatedAt = page.lastCheckedAt;
@@ -701,7 +944,7 @@ export async function fallbackTestAllFbPages(req: NextRequest, user: SessionUser
   const updatedPages = await runWithConcurrency(pages, CONCURRENCY, async (item) => {
     const page = { ...item };
     try {
-      const token = decryptToken(page.encryptedAccessToken);
+      const token = await decryptToken(page.encryptedAccessToken);
       const check = await testGraphPageToken(page.fbPageId, token);
       page.lastCheckedAt = new Date().toISOString();
       page.updatedAt = page.lastCheckedAt;
@@ -800,7 +1043,9 @@ export async function fallbackPublishVideoBroadcast(
     category: string;
     videoUrl?: string;
     videoFile?: File | null;
+    videoDiskFile?: ResolvedSessionVideoFile | null;
     pageVideoFiles?: Map<string, File>;
+    pageVideoDiskFiles?: Map<string, ResolvedSessionVideoFile>;
     pageVideoUrls?: Record<string, string>;
     applyPageWatermarks?: boolean;
     thumbnailUrl?: string;
@@ -812,6 +1057,7 @@ export async function fallbackPublishVideoBroadcast(
   },
 ) {
   const pageVideoFilesMap = options.pageVideoFiles ?? new Map<string, File>();
+  const pageVideoDiskFilesMap = options.pageVideoDiskFiles ?? new Map<string, ResolvedSessionVideoFile>();
   const sanitizedPageVideoUrls: Record<string, string> = {};
   if (options.pageVideoUrls && typeof options.pageVideoUrls === 'object') {
     for (const [k, raw] of Object.entries(options.pageVideoUrls)) {
@@ -843,9 +1089,28 @@ export async function fallbackPublishVideoBroadcast(
     }
   }
 
-  const hasMasterSource = Boolean(options.videoFile || options.videoUrl?.trim());
+  for (const [, dFile] of pageVideoDiskFilesMap.entries()) {
+    if (!isAllowedFacebookVideoFile(dFile.mimeType, dFile.fileName)) {
+      return Response.json(
+        { success: false, message: `Unsupported video format for "${dFile.fileName}". Upload MP4, MOV, WebM, AVI, or 3GP.` },
+        { status: 400 },
+      );
+    }
+    if (dFile.size <= 0 || dFile.size > MAX_FACEBOOK_VIDEO_UPLOAD_BYTES) {
+      return Response.json(
+        { success: false, message: `"${dFile.fileName}" must be 200 MB or smaller.` },
+        { status: 400 },
+      );
+    }
+  }
+
+  const hasMasterSource = Boolean(
+    options.videoFile || options.videoDiskFile || options.videoUrl?.trim(),
+  );
   const hasPerPageOverrides =
-    pageVideoFilesMap.size > 0 || Object.keys(sanitizedPageVideoUrls).length > 0;
+    pageVideoFilesMap.size > 0 ||
+    pageVideoDiskFilesMap.size > 0 ||
+    Object.keys(sanitizedPageVideoUrls).length > 0;
 
   if (!hasMasterSource && !hasPerPageOverrides) {
     return Response.json(
@@ -856,10 +1121,30 @@ export async function fallbackPublishVideoBroadcast(
 
   let safeVideoUrl = '';
   let videoBytes: ArrayBuffer | null = null;
+  let videoDiskPath: string | null = null;
   let videoFileName: string | null = null;
   let videoMime = 'video/mp4';
 
-  if (options.videoFile) {
+  if (options.videoDiskFile) {
+    if (!isAllowedFacebookVideoFile(options.videoDiskFile.mimeType, options.videoDiskFile.fileName)) {
+      return Response.json(
+        { success: false, message: 'Unsupported video format. Upload MP4, MOV, WebM, AVI, or 3GP.' },
+        { status: 400 },
+      );
+    }
+    if (
+      options.videoDiskFile.size <= 0 ||
+      options.videoDiskFile.size > MAX_FACEBOOK_VIDEO_UPLOAD_BYTES
+    ) {
+      return Response.json(
+        { success: false, message: 'Uploaded video must be 200 MB or smaller. Use Video URL for larger files.' },
+        { status: 400 },
+      );
+    }
+    videoDiskPath = options.videoDiskFile.filePath;
+    videoFileName = options.videoDiskFile.fileName || 'video.mp4';
+    videoMime = options.videoDiskFile.mimeType || 'video/mp4';
+  } else if (options.videoFile) {
     if (!isAllowedFacebookVideoFile(options.videoFile.type, options.videoFile.name)) {
       return Response.json(
         { success: false, message: 'Unsupported video format. Upload MP4, MOV, WebM, AVI, or 3GP.' },
@@ -906,9 +1191,63 @@ export async function fallbackPublishVideoBroadcast(
     );
   }
 
-  const allPages = await readStore<StoredFacebookPublisherPage[]>('fb-pages.enc.json', []);
+  const [allPages, upstreamPages] = await Promise.all([
+    readStore<StoredFacebookPublisherPage[]>('fb-pages.enc.json', []),
+    fetchUpstreamFbPublisherPages(req),
+  ]);
   const selectedSet = new Set(parsedMeta.data.pageConfigIds);
-  const targetPages = allPages.filter((p) => selectedSet.has(p._id) && p.active);
+  const localById = new Map(allPages.map((p) => [p._id, p]));
+  const localByFbId = new Map(allPages.map((p) => [p.fbPageId, p]));
+
+  const resolvedTargetMap = new Map<string, StoredFacebookPublisherPage>();
+  for (const p of allPages) {
+    if (selectedSet.has(p._id) && p.active) {
+      resolvedTargetMap.set(p._id, p);
+    }
+  }
+  for (const up of upstreamPages) {
+    if (!selectedSet.has(up._id) || !up.active) continue;
+    if (resolvedTargetMap.has(up._id)) continue;
+    const localMatch = localById.get(up._id) || localByFbId.get(up.fbPageId);
+    if (localMatch) {
+      resolvedTargetMap.set(up._id, {
+        ...localMatch,
+        _id: up._id,
+        name: up.name || localMatch.name,
+        fbPageId: up.fbPageId || localMatch.fbPageId,
+        pageUrl: up.pageUrl || localMatch.pageUrl,
+        category: up.category || localMatch.category,
+        linkedFacebookPageId: up.linkedFacebookPageId ?? localMatch.linkedFacebookPageId ?? null,
+        active: true,
+      });
+    } else {
+      resolvedTargetMap.set(up._id, {
+        _id: up._id,
+        name: up.name,
+        fbPageId: up.fbPageId,
+        pageUrl: up.pageUrl,
+        category: up.category || 'National',
+        encryptedAccessToken: '',
+        tokenHint: up.tokenHint || '••••••',
+        defaultStatus: up.defaultStatus || 'publish',
+        linkedFacebookPageId: up.linkedFacebookPageId || null,
+        watermarkLogoDataUrl: up.watermarkLogoDataUrl || null,
+        watermarkPosition: up.watermarkPosition || 'top-right',
+        watermarkScalePct: up.watermarkScalePct ?? 14,
+        watermarkOpacity: up.watermarkOpacity ?? 92,
+        active: true,
+        lastCheckedAt: up.lastCheckedAt || null,
+        lastStatus: up.lastStatus || 'untested',
+        lastError: up.lastError || null,
+        followerCount: up.followerCount ?? null,
+        createdBy: 'upstream',
+        createdAt: up.createdAt,
+        updatedAt: up.updatedAt,
+      });
+    }
+  }
+
+  const targetPages = Array.from(resolvedTargetMap.values());
   if (targetPages.length === 0) {
     return Response.json(
       { success: false, message: 'No active Facebook pages matched your selection.' },
@@ -916,9 +1255,27 @@ export async function fallbackPublishVideoBroadcast(
     );
   }
 
+  const pagesWithLocalToken = targetPages.filter((p) => Boolean(p.encryptedAccessToken));
+  if (pagesWithLocalToken.length === 0) {
+    const sampleNames = targetPages
+      .slice(0, 3)
+      .map((p) => p.name)
+      .join(', ');
+    return Response.json(
+      {
+        success: false,
+        message: `Direct video upload & per-page logo watermarking needs each page's Access Token synced once here (${sampleNames}${targetPages.length > 3 ? ` +${targetPages.length - 3} more` : ''}). Open Connected Pages → Edit each page, paste its Page Access Token, and click Save Changes (or use Video URL mode).`,
+      },
+      { status: 400 },
+    );
+  }
+
   if (!hasMasterSource) {
     const missingPage = targetPages.find(
-      (p) => !pageVideoFilesMap.has(p._id) && !sanitizedPageVideoUrls[p._id],
+      (p) =>
+        !pageVideoFilesMap.has(p._id) &&
+        !pageVideoDiskFilesMap.has(p._id) &&
+        !sanitizedPageVideoUrls[p._id],
     );
     if (missingPage) {
       return Response.json(
@@ -931,13 +1288,25 @@ export async function fallbackPublishVideoBroadcast(
     }
   }
 
-  const pageVideoBuffers = new Map<string, { bytes: ArrayBuffer; name: string; mime: string }>();
-  for (const [pageId, file] of pageVideoFilesMap.entries()) {
-    pageVideoBuffers.set(pageId, {
-      bytes: await file.arrayBuffer(),
-      name: file.name || `${pageId}.mp4`,
-      mime: file.type || 'video/mp4',
+  const pageVideoSources = new Map<
+    string,
+    { bytes?: ArrayBuffer; filePath?: string; name: string; mime: string }
+  >();
+  for (const [pageId, dFile] of pageVideoDiskFilesMap.entries()) {
+    pageVideoSources.set(pageId, {
+      filePath: dFile.filePath,
+      name: dFile.fileName || `${pageId}.mp4`,
+      mime: dFile.mimeType || 'video/mp4',
     });
+  }
+  for (const [pageId, file] of pageVideoFilesMap.entries()) {
+    if (!pageVideoSources.has(pageId)) {
+      pageVideoSources.set(pageId, {
+        bytes: await file.arrayBuffer(),
+        name: file.name || `${pageId}.mp4`,
+        mime: file.type || 'video/mp4',
+      });
+    }
   }
 
   const lockKey = parsedMeta.data.idempotencyKey
@@ -958,11 +1327,19 @@ export async function fallbackPublishVideoBroadcast(
   const backendFbPages = await fetchBackendFacebookPages(authHeaders);
 
   let downloadedMasterPromise: Promise<{ buffer: Buffer; mimeType: string }> | null = null;
-  const getMasterVideoBytesForWatermark = async (): Promise<{
-    bytes: Uint8Array;
+  const getMasterVideoForWatermark = async (): Promise<{
+    bytes?: Uint8Array;
+    filePath?: string;
     name: string;
     mime: string;
   }> => {
+    if (videoDiskPath) {
+      return {
+        filePath: videoDiskPath,
+        name: videoFileName || 'video.mp4',
+        mime: videoMime,
+      };
+    }
     if (videoBytes) {
       return {
         bytes: new Uint8Array(videoBytes),
@@ -989,7 +1366,7 @@ export async function fallbackPublishVideoBroadcast(
       StoredFacebookPublisherPage,
       IFacebookVideoPublishResult
     >(targetPages, CONCURRENCY, async (page) => {
-      const customFileEntry = pageVideoBuffers.get(page._id);
+      const customFileEntry = pageVideoSources.get(page._id);
       const customUrl = sanitizedPageVideoUrls[page._id] || '';
       const hasCustomOverride = Boolean(customFileEntry || customUrl);
 
@@ -1013,8 +1390,13 @@ export async function fallbackPublishVideoBroadcast(
       };
 
       try {
+        if (!page.encryptedAccessToken) {
+          throw new Error(
+            'Page Access Token not synced for direct upload yet. Edit this page in Connected Pages and save its token once.',
+          );
+        }
         const cleanId = normalizeFacebookPageId(page.fbPageId);
-        const token = decryptToken(page.encryptedAccessToken);
+        const token = await decryptToken(page.encryptedAccessToken);
         const endpoint = `https://graph-video.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/${encodeURIComponent(cleanId)}/videos`;
 
         let res: Response;
@@ -1031,11 +1413,10 @@ export async function fallbackPublishVideoBroadcast(
           } else {
             form.append('published', 'true');
           }
-          form.append(
-            'source',
-            new Blob([customFileEntry.bytes], { type: customFileEntry.mime }),
-            customFileEntry.name,
-          );
+          const customBlob = customFileEntry.filePath
+            ? await openAsBlob(customFileEntry.filePath, { type: customFileEntry.mime })
+            : new Blob([customFileEntry.bytes!], { type: customFileEntry.mime });
+          form.append('source', customBlob, customFileEntry.name);
           res = await fetch(endpoint, {
             method: 'POST',
             body: form,
@@ -1065,9 +1446,10 @@ export async function fallbackPublishVideoBroadcast(
             signal: AbortSignal.timeout(GRAPH_VIDEO_TIMEOUT_MS),
           });
         } else if (applyPageWatermarks && page.watermarkLogoDataUrl) {
-          const master = await getMasterVideoBytesForWatermark();
+          const master = await getMasterVideoForWatermark();
           const brandedBuffer = await stampWatermarkOnVideoBuffer({
             videoBuffer: master.bytes,
+            videoFilePath: master.filePath,
             logoDataUrl: page.watermarkLogoDataUrl,
             position: page.watermarkPosition || 'top-right',
             scalePct: page.watermarkScalePct || 14,
@@ -1093,7 +1475,7 @@ export async function fallbackPublishVideoBroadcast(
             body: form,
             signal: AbortSignal.timeout(GRAPH_VIDEO_TIMEOUT_MS),
           });
-        } else if (videoBytes) {
+        } else if (videoDiskPath || videoBytes) {
           const form = new FormData();
           form.append('access_token', token);
           form.append('title', parsedMeta.data.title.trim());
@@ -1106,7 +1488,10 @@ export async function fallbackPublishVideoBroadcast(
           } else {
             form.append('published', 'true');
           }
-          form.append('source', new Blob([videoBytes], { type: videoMime }), videoFileName || 'video.mp4');
+          const sourceBlob = videoDiskPath
+            ? await openAsBlob(videoDiskPath, { type: videoMime })
+            : new Blob([videoBytes!], { type: videoMime });
+          form.append('source', sourceBlob, videoFileName || 'video.mp4');
           res = await fetch(endpoint, {
             method: 'POST',
             body: form,
@@ -1219,16 +1604,24 @@ export async function fallbackPublishVideoBroadcast(
 
     // Save updated page statuses
     const updatedMap = new Map(targetPages.map((p) => [p._id, p]));
+    const updatedByFbId = new Map(targetPages.map((p) => [p.fbPageId, p]));
     await writeStore(
       'fb-pages.enc.json',
-      allPages.map((p) => updatedMap.get(p._id) || p),
+      allPages.map((p) => {
+        const next = updatedMap.get(p._id) || updatedByFbId.get(p.fbPageId);
+        if (!next) return p;
+        return {
+          ...next,
+          encryptedAccessToken: next.encryptedAccessToken || p.encryptedAccessToken,
+        };
+      }),
     );
 
     const nowIso = new Date().toISOString();
     const derivedSourceType: IFacebookVideoBroadcast['videoSourceType'] =
       !hasMasterSource && hasPerPageOverrides
         ? 'per-page'
-        : videoBytes
+        : videoBytes || videoDiskPath
           ? 'upload'
           : 'url';
 
@@ -1327,7 +1720,7 @@ export async function fallbackUpdateFbBroadcast(user: SessionUser, id: string, b
       return { ...resItem, publishError: 'Page or video ID missing for update.' };
     }
     try {
-      const token = decryptToken(page.encryptedAccessToken);
+      const token = await decryptToken(page.encryptedAccessToken);
       const endpoint = `https://graph.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/${encodeURIComponent(resItem.fbVideoId)}`;
       const form = new URLSearchParams();
       form.set('access_token', token);
@@ -1416,7 +1809,7 @@ export async function fallbackDeleteFbBroadcast(user: SessionUser, id: string) {
     }
 
     try {
-      const token = decryptToken(page.encryptedAccessToken);
+      const token = await decryptToken(page.encryptedAccessToken);
       const endpoint = new URL(
         `https://graph.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/${encodeURIComponent(fbVideoId)}`,
       );

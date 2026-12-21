@@ -24,12 +24,16 @@ function ensureConfinedPath(baseDir: string, fileName: string): string {
 }
 
 export async function stampWatermarkOnVideoBuffer(params: {
-  videoBuffer: Uint8Array;
+  videoBuffer?: Uint8Array;
+  videoFilePath?: string;
   logoDataUrl: string;
   position?: FacebookWatermarkPosition;
   scalePct?: number;
   opacity?: number;
 }): Promise<Buffer> {
+  if (!params.videoBuffer && !params.videoFilePath) {
+    throw new Error('Video source buffer or file path is required.');
+  }
   const parsedLogo = parseWatermarkLogoDataUrl(params.logoDataUrl);
   const filterComplex = buildFfmpegWatermarkFilterComplex({
     position: params.position,
@@ -39,14 +43,20 @@ export async function stampWatermarkOnVideoBuffer(params: {
 
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'newswork-fb-wm-'));
   try {
-    const inputPath = ensureConfinedPath(tmpDir, 'input.video');
+    const inputPath = params.videoFilePath
+      ? path.resolve(params.videoFilePath)
+      : ensureConfinedPath(tmpDir, 'input.video');
     const logoPath = ensureConfinedPath(tmpDir, `logo.${parsedLogo.extension}`);
     const outputPath = ensureConfinedPath(tmpDir, 'output.mp4');
 
-    await Promise.all([
-      fs.writeFile(inputPath, params.videoBuffer),
-      fs.writeFile(logoPath, parsedLogo.bytes),
-    ]);
+    if (params.videoFilePath) {
+      await fs.writeFile(logoPath, parsedLogo.bytes);
+    } else if (params.videoBuffer) {
+      await Promise.all([
+        fs.writeFile(inputPath, params.videoBuffer),
+        fs.writeFile(logoPath, parsedLogo.bytes),
+      ]);
+    }
 
     const args = [
       '-y',
