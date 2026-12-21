@@ -1,0 +1,403 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import type {
+  IFacebookPublisherPage,
+  IFacebookVideoBroadcast,
+} from '@newswork/shared';
+import PageHero from '@/components/layout/PageHero';
+import { FacebookVideoComposer } from '@/components/facebook/FacebookVideoComposer';
+import { FacebookPagesManager } from '@/components/facebook/FacebookPagesManager';
+import { FacebookVideoHistoryList } from '@/components/facebook/FacebookVideoHistoryList';
+import { apiRequest } from '@/lib/api';
+import { useAuth } from '@/lib/auth-context';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Clapperboard,
+  Facebook,
+  History,
+  Link2,
+  Send,
+  Upload,
+} from 'lucide-react';
+
+type ActiveTab = 'compose' | 'pages' | 'history';
+
+export default function FacebookPublisherPage() {
+  const { user } = useAuth();
+  const isAdminOrManager =
+    user?.role === 'SUPER_ADMIN' || user?.role === 'MANAGER';
+
+  const [activeTab, setActiveTab] = useState<ActiveTab>('compose');
+  const [editingBroadcast, setEditingBroadcast] = useState<IFacebookVideoBroadcast | null>(null);
+  const [pages, setPages] = useState<IFacebookPublisherPage[]>([]);
+  const [history, setHistory] = useState<IFacebookVideoBroadcast[]>([]);
+  const [newsWorkFbPages, setNewsWorkFbPages] = useState<
+    Array<{ _id: string; name: string; pageUrl: string }>
+  >([]);
+  const [workers, setWorkers] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [feedback, setFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
+  const loadAll = useCallback(async () => {
+    try {
+      const requests: Promise<any>[] = [
+        apiRequest<IFacebookPublisherPage[]>('/facebook-publisher/pages'),
+        apiRequest<IFacebookVideoBroadcast[]>('/facebook-publisher/history?limit=25'),
+        apiRequest('/facebook-pages?activeOnly=true'),
+      ];
+      if (isAdminOrManager) {
+        requests.push(apiRequest('/users?role=WORKER&active=true'));
+      }
+
+      const [pagesRes, historyRes, fbPagesRes, workersRes] = await Promise.all(requests);
+
+      if (pagesRes?.success && Array.isArray(pagesRes.data)) {
+        setPages(pagesRes.data);
+      }
+      if (historyRes?.success && Array.isArray(historyRes.data)) {
+        setHistory(historyRes.data);
+      }
+      if (fbPagesRes?.success && Array.isArray(fbPagesRes.data)) {
+        setNewsWorkFbPages(fbPagesRes.data);
+      }
+      if (workersRes?.success && Array.isArray(workersRes.data)) {
+        setWorkers(workersRes.data);
+      }
+    } catch (err) {
+      console.error('Failed loading Facebook video publisher data:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, [isAdminOrManager]);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  const handleBroadcastSuccess = (broadcast: IFacebookVideoBroadcast) => {
+    setHistory((prev) => [broadcast, ...prev.filter((item) => item._id !== broadcast._id)]);
+    void loadAll();
+  };
+
+  const handleEditBroadcast = (broadcast: IFacebookVideoBroadcast) => {
+    setEditingBroadcast(broadcast);
+    setFeedback(null);
+    setActiveTab('compose');
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handleUpdateSuccess = (updated: IFacebookVideoBroadcast) => {
+    setEditingBroadcast(null);
+    setHistory((prev) =>
+      prev.map((item) => (item._id === updated._id ? updated : item)),
+    );
+    void loadAll();
+  };
+
+  const overviewStats = useMemo(() => {
+    const activeCount = pages.filter((p) => p.active).length;
+    const connectedCount = pages.filter((p) => p.lastStatus === 'connected').length;
+    const errorCount = pages.filter((p) => p.lastStatus === 'error').length;
+    const linkedCount = pages.filter((p) => Boolean(p.linkedFacebookPageId)).length;
+    const totalSubmittedVideos = history.reduce(
+      (sum, item) => sum + (item.submittedCount || 0),
+      0,
+    );
+    return {
+      activeCount,
+      connectedCount,
+      errorCount,
+      linkedCount,
+      totalSubmittedVideos,
+    };
+  }, [pages, history]);
+
+  return (
+    <div className="mx-auto max-w-[1600px] space-y-5 pb-16">
+      <PageHero
+        title="Facebook Multi-Page Video Auto-Poster"
+        description="Upload a single video or paste a direct video URL to publish across all connected Facebook Pages automatically — every live video link is submitted to NewsWork instantly."
+        eyebrow="Multi-page video workflow"
+        icon={Clapperboard}
+      >
+        <div className="flex w-full flex-wrap items-center gap-1 rounded-xl border border-white/25 bg-white/15 p-1 sm:w-auto">
+          <button
+            type="button"
+            onClick={() => setActiveTab('compose')}
+            className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-none whitespace-nowrap shrink-0 sm:flex-initial ${
+              activeTab === 'compose'
+                ? 'bg-white text-[#14213D] shadow-sm'
+                : 'text-white hover:bg-white/15'
+            }`}
+          >
+            <Upload className="h-3.5 w-3.5 shrink-0" />
+            <span>Compose &amp; Upload</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('pages')}
+            className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-none whitespace-nowrap shrink-0 tabular-nums sm:flex-initial ${
+              activeTab === 'pages'
+                ? 'bg-white text-[#14213D] shadow-sm'
+                : 'text-white hover:bg-white/15'
+            }`}
+          >
+            <Facebook className="h-3.5 w-3.5 shrink-0" />
+            <span>Connected Pages ({pages.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('history')}
+            className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-none whitespace-nowrap shrink-0 tabular-nums sm:flex-initial ${
+              activeTab === 'history'
+                ? 'bg-white text-[#14213D] shadow-sm'
+                : 'text-white hover:bg-white/15'
+            }`}
+          >
+            <History className="h-3.5 w-3.5 shrink-0" />
+            <span>History ({history.length})</span>
+          </button>
+        </div>
+      </PageHero>
+
+      {!loading && (
+        <section
+          aria-label="Facebook video publishing overview"
+          className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4"
+        >
+          <button
+            type="button"
+            onClick={() => setActiveTab('pages')}
+            className="group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-[22px] border border-white/35 bg-gradient-to-br from-[#172554]/95 via-[#24418C]/95 to-[#4E6BFF]/95 p-4 text-left text-white shadow-[0_14px_34px_-12px_rgba(36,65,140,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)] backdrop-blur-xl transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_18px_38px_-12px_rgba(36,65,140,0.7),inset_0_1px_1px_rgba(255,255,255,0.6)] sm:p-5"
+          >
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 via-white/[0.06] to-transparent"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full bg-white/20 blur-2xl transition-colors group-hover:bg-white/25"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -bottom-7 -left-5 h-16 w-16 rounded-full bg-black/15 blur-xl"
+            />
+            <div className="relative flex w-full items-center justify-between gap-2">
+              <p className="text-xs font-bold text-white/95">Active Pages</p>
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/35 bg-white/20 text-white shadow-inner backdrop-blur-md transition-transform duration-200 group-hover:scale-105">
+                <Facebook className="h-4 w-4" />
+              </span>
+            </div>
+            <div className="relative mt-3">
+              <p className="text-3xl font-black leading-none tracking-tight text-white tabular-nums">
+                {overviewStats.activeCount}{' '}
+                <span className="text-xs font-semibold tracking-normal text-white/80">
+                  / {pages.length}
+                </span>
+              </p>
+              <p className="mt-1.5 text-xs font-medium text-white/85 tabular-nums">
+                {pages.length === 0
+                  ? 'Add your 6 Facebook Pages'
+                  : pages.length - overviewStats.activeCount > 0
+                    ? `${pages.length - overviewStats.activeCount} paused · Click to manage`
+                    : 'All connected pages active'}
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('pages')}
+            className="group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-[22px] border border-white/35 bg-gradient-to-br from-[#10B981]/95 via-[#059669]/95 to-[#047857]/95 p-4 text-left text-white shadow-[0_14px_34px_-12px_rgba(16,185,129,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)] backdrop-blur-xl transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_18px_38px_-12px_rgba(16,185,129,0.7),inset_0_1px_1px_rgba(255,255,255,0.6)] sm:p-5"
+          >
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 via-white/[0.06] to-transparent"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full bg-white/20 blur-2xl transition-colors group-hover:bg-white/25"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -bottom-7 -left-5 h-16 w-16 rounded-full bg-black/15 blur-xl"
+            />
+            <div className="relative flex w-full items-center justify-between gap-2">
+              <p className="text-xs font-bold text-white/95">Healthy Tokens</p>
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/35 bg-white/20 text-white shadow-inner backdrop-blur-md transition-transform duration-200 group-hover:scale-105">
+                <CheckCircle2 className="h-4 w-4" />
+              </span>
+            </div>
+            <div className="relative mt-3">
+              <p className="text-3xl font-black leading-none tracking-tight text-white tabular-nums">
+                {overviewStats.connectedCount}{' '}
+                <span className="text-xs font-semibold tracking-normal text-white/85">
+                  verified
+                </span>
+              </p>
+              <p className="mt-1.5 text-xs font-medium text-white/85 tabular-nums">
+                {overviewStats.errorCount > 0
+                  ? `${overviewStats.errorCount} need attention`
+                  : pages.length > 0
+                    ? 'No Graph API errors'
+                    : 'Connect pages to verify'}
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('pages')}
+            className="group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-[22px] border border-white/35 bg-gradient-to-br from-[#8B5CF6]/95 via-[#7C3AED]/95 to-[#5B21B6]/95 p-4 text-left text-white shadow-[0_14px_34px_-12px_rgba(124,58,237,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)] backdrop-blur-xl transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_18px_38px_-12px_rgba(124,58,237,0.7),inset_0_1px_1px_rgba(255,255,255,0.6)] sm:p-5"
+          >
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 via-white/[0.06] to-transparent"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full bg-white/20 blur-2xl transition-colors group-hover:bg-white/25"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -bottom-7 -left-5 h-16 w-16 rounded-full bg-black/15 blur-xl"
+            />
+            <div className="relative flex w-full items-center justify-between gap-2">
+              <p className="text-xs font-bold text-white/95">Linked Pages</p>
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/35 bg-white/20 text-white shadow-inner backdrop-blur-md transition-transform duration-200 group-hover:scale-105">
+                <Send className="h-4 w-4" />
+              </span>
+            </div>
+            <div className="relative mt-3">
+              <p className="text-3xl font-black leading-none tracking-tight text-white tabular-nums">
+                {overviewStats.linkedCount}{' '}
+                <span className="text-xs font-semibold tracking-normal text-white/85">
+                  synced
+                </span>
+              </p>
+              <p className="mt-1.5 text-xs font-medium text-white/85">
+                Mapped to NewsWork pages
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('history')}
+            className="group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-[22px] border border-white/35 bg-gradient-to-br from-[#F43F5E]/95 via-[#E11D48]/95 to-[#BE123C]/95 p-4 text-left text-white shadow-[0_14px_34px_-12px_rgba(244,63,94,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)] backdrop-blur-xl transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_18px_38px_-12px_rgba(244,63,94,0.7),inset_0_1px_1px_rgba(255,255,255,0.6)] sm:p-5"
+          >
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 via-white/[0.06] to-transparent"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full bg-white/20 blur-2xl transition-colors group-hover:bg-white/25"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -bottom-7 -left-5 h-16 w-16 rounded-full bg-black/15 blur-xl"
+            />
+            <div className="relative flex w-full items-center justify-between gap-2">
+              <p className="text-xs font-bold text-white/95">Auto-Submitted Videos</p>
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/35 bg-white/20 text-white shadow-inner backdrop-blur-md transition-transform duration-200 group-hover:scale-105">
+                <Link2 className="h-4 w-4" />
+              </span>
+            </div>
+            <div className="relative mt-3">
+              <p className="text-3xl font-black leading-none tracking-tight text-white tabular-nums">
+                {overviewStats.totalSubmittedVideos}
+              </p>
+              <p className="mt-1.5 text-xs font-medium text-white/85 tabular-nums">
+                Across {history.length} broadcast{history.length === 1 ? '' : 's'}
+              </p>
+            </div>
+          </button>
+        </section>
+      )}
+
+      {feedback && (
+        <div
+          role={feedback.type === 'error' ? 'alert' : 'status'}
+          className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs font-semibold shadow-sm backdrop-blur-xl ${
+            feedback.type === 'success'
+              ? 'border-emerald-200/90 bg-emerald-50/90 text-emerald-900'
+              : 'border-rose-200/90 bg-rose-50/90 text-rose-900'
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            {feedback.type === 'success' ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            ) : (
+              <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
+            )}
+            <span>{feedback.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            className="cursor-pointer rounded-lg px-2 py-1 text-xs font-bold transition hover:bg-black/5 whitespace-nowrap"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {loading ? (
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+            {[0, 1, 2, 3].map((idx) => (
+              <div
+                key={idx}
+                className="h-28 animate-pulse rounded-[22px] border border-slate-200/80 bg-white/75"
+              />
+            ))}
+          </div>
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div className="h-[520px] animate-pulse rounded-[24px] border border-slate-200/80 bg-white/75 lg:col-span-7" />
+            <div className="h-[520px] animate-pulse rounded-[24px] border border-slate-200/80 bg-white/75 lg:col-span-5" />
+          </div>
+        </div>
+      ) : activeTab === 'compose' ? (
+        <FacebookVideoComposer
+          pages={pages}
+          workers={workers}
+          currentUserId={user?.id}
+          currentUserRole={user?.role}
+          isAdminOrManager={isAdminOrManager}
+          editingBroadcast={editingBroadcast}
+          onCancelEdit={() => setEditingBroadcast(null)}
+          onEditLatest={handleEditBroadcast}
+          onManagePages={() => setActiveTab('pages')}
+          onBroadcastSuccess={handleBroadcastSuccess}
+          onUpdateSuccess={handleUpdateSuccess}
+          onFeedback={setFeedback}
+        />
+      ) : activeTab === 'pages' ? (
+        <FacebookPagesManager
+          pages={pages}
+          newsWorkFbPages={newsWorkFbPages}
+          isAdminOrManager={isAdminOrManager}
+          onRefresh={loadAll}
+          onFeedback={setFeedback}
+        />
+      ) : (
+        <FacebookVideoHistoryList
+          history={history}
+          currentUserId={user?.id}
+          currentUserRole={user?.role}
+          onEditBroadcast={handleEditBroadcast}
+        />
+      )}
+    </div>
+  );
+}

@@ -344,3 +344,67 @@ export interface IAdminTargetMissOverview {
   workers: IAdminTargetMissWorkerSummary[];
 }
 
+export interface IFacebookPublisherPage {
+  _id: string;
+  name: string;
+  fbPageId: string;
+  pageUrl: string;
+  category: string;
+  tokenHint?: string;
+  hasAccessToken?: boolean;
+  defaultStatus: 'publish' | 'draft';
+  linkedFacebookPageId?: string | null;
+  linkedFacebookPageName?: string | null;
+  active: boolean;
+  lastCheckedAt?: string | null;
+  lastStatus?: 'connected' | 'error' | 'untested';
+  lastError?: string | null;
+  followerCount?: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IFacebookVideoPublishResult {
+  pageConfigId: string;
+  pageName: string;
+  fbPageId: string;
+  pageUrl: string;
+  publishSuccess: boolean;
+  fbVideoId?: string | null;
+  publishedUrl?: string | null;
+  fbStatus?: string | null;
+  publishError?: string | null;
+  autoSubmitAttempted: boolean;
+  submitSuccess: boolean;
+  submissionId?: string | null;
+  linkedFacebookPageId?: string | null;
+  submitMessage?: string | null;
+}
+
+export interface IFacebookVideoBroadcast {
+  _id: string;
+  title: string;
+  description: string;
+  category: string;
+  videoSourceType: 'url' | 'upload';
+  videoUrl?: string | null;
+  videoFileName?: string | null;
+  thumbnailUrl?: string | null;
+  status: 'publish' | 'draft';
+  autoSubmit: boolean;
+  authorId: string;
+  authorName?: string;
+  creditWorkerId?: string | null;
+  creditWorkerName?: string | null;
+  totalPages: number;
+  publishedCount: number;
+  submittedCount: number;
+  failedCount: number;
+  lastEditedByName?: string | null;
+  editCount?: number;
+  results: IFacebookVideoPublishResult[];
+  updatedAt?: string;
+  createdAt: string;
+}
+
+

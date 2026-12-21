@@ -12,6 +12,7 @@ import notificationsRoutes from './notifications.routes';
 import activityLogsRoutes from './activity-logs.routes';
 import settingsRoutes from './settings.routes';
 import wordpressRoutes from './wordpress.routes';
+import facebookPublisherRoutes from './facebook-publisher.routes';
 
 const router = Router();
 
@@ -28,5 +29,6 @@ router.use('/notifications', notificationsRoutes);
 router.use('/activity-logs', activityLogsRoutes);
 router.use('/settings', settingsRoutes);
 router.use('/wordpress', wordpressRoutes);
+router.use('/facebook-publisher', facebookPublisherRoutes);
 
 export default router;

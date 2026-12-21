@@ -1,0 +1,321 @@
+'use client';
+
+import React, { useMemo, useState } from 'react';
+import {
+  canUserEditFacebookVideoBroadcast,
+  type IFacebookVideoBroadcast,
+} from '@newswork/shared';
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  ExternalLink,
+  Pencil,
+  Search,
+} from 'lucide-react';
+
+interface FacebookVideoHistoryListProps {
+  history: IFacebookVideoBroadcast[];
+  currentUserId?: string;
+  currentUserRole?: string;
+  onEditBroadcast?: (broadcast: IFacebookVideoBroadcast) => void;
+}
+
+export function FacebookVideoHistoryList({
+  history,
+  currentUserId,
+  currentUserRole,
+  onEditBroadcast,
+}: FacebookVideoHistoryListProps) {
+  const [expandedId, setExpandedId] = useState<string | null>(history[0]?._id ?? null);
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<'all' | 'edited' | 'partial' | 'failed'>('all');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copiedUrlKey, setCopiedUrlKey] = useState<string | null>(null);
+
+  const filterCounts = useMemo(() => {
+    let edited = 0;
+    let partial = 0;
+    let failed = 0;
+    for (const item of history) {
+      if ((item.editCount || 0) > 0) edited += 1;
+      if (item.publishedCount > 0 && item.publishedCount < item.totalPages) partial += 1;
+      if (item.failedCount > 0 || item.publishedCount === 0) failed += 1;
+    }
+    return { edited, partial, failed };
+  }, [history]);
+
+  const filteredHistory = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return history.filter((item) => {
+      if (filter === 'edited' && !(item.editCount && item.editCount > 0)) return false;
+      if (filter === 'partial' && !(item.publishedCount > 0 && item.publishedCount < item.totalPages)) {
+        return false;
+      }
+      if (filter === 'failed' && !(item.failedCount > 0 || item.publishedCount === 0)) return false;
+      if (!q) return true;
+      return (
+        item.title.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q) ||
+        (item.creditWorkerName || item.authorName || '').toLowerCase().includes(q)
+      );
+    });
+  }, [history, search, filter]);
+
+  const copyLinks = async (item: IFacebookVideoBroadcast) => {
+    const links = item.results
+      .map((r) => r.publishedUrl)
+      .filter((u): u is string => Boolean(u));
+    if (links.length === 0 || typeof navigator === 'undefined' || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(links.join('\n'));
+      setCopiedId(item._id);
+      setTimeout(() => setCopiedId((prev) => (prev === item._id ? null : prev)), 2000);
+    } catch {
+      // clipboard blocked
+    }
+  };
+
+  const copySingle = async (key: string, url: string) => {
+    if (!url || typeof navigator === 'undefined' || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedUrlKey(key);
+      setTimeout(() => setCopiedUrlKey((prev) => (prev === key ? null : prev)), 1800);
+    } catch {
+      // clipboard blocked
+    }
+  };
+
+  if (history.length === 0) {
+    return (
+      <div className="rounded-[24px] border border-slate-200/80 bg-white/95 px-6 py-14 text-center shadow-[0_16px_44px_-24px_rgba(30,64,175,0.16)]">
+        <h3 className="text-base font-bold text-slate-900">No video broadcasts yet</h3>
+        <p className="mx-auto mt-1 max-w-md text-xs text-slate-500">
+          When you publish a video from Compose &amp; Upload, every Facebook video link and auto-submission status will appear here.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[22px] border border-slate-200/80 bg-white/95 p-4 shadow-[0_12px_32px_-20px_rgba(30,64,175,0.16)]">
+        <div className="flex flex-1 flex-wrap items-center gap-3 min-w-[260px]">
+          <div className="relative min-w-[200px] flex-1 max-w-sm">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search videos by title or category..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-3 text-xs font-medium text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#1877F2] focus:bg-white"
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-200/90 bg-slate-100/90 p-1 text-[11px] font-semibold">
+            {(
+              [
+                { id: 'all', label: `All (${history.length})` },
+                { id: 'edited', label: `Edited (${filterCounts.edited})` },
+                { id: 'partial', label: `Partial (${filterCounts.partial})` },
+                { id: 'failed', label: `Has Errors (${filterCounts.failed})` },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setFilter(tab.id)}
+                className={`cursor-pointer rounded-lg px-2.5 py-1.5 transition whitespace-nowrap ${
+                  filter === tab.id
+                    ? 'bg-white font-bold text-[#14213D] shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <span className="text-xs font-semibold text-slate-500 tabular-nums">
+          Showing {filteredHistory.length} of {history.length}
+        </span>
+      </div>
+
+      <div className="space-y-3">
+        {filteredHistory.map((item) => {
+          const isExpanded = expandedId === item._id;
+          const linksCount = item.results.filter((r) => Boolean(r.publishedUrl)).length;
+          const ratio =
+            item.totalPages > 0 ? Math.round((item.publishedCount / item.totalPages) * 100) : 0;
+          const barColor =
+            ratio === 100 ? 'bg-emerald-500' : ratio === 0 ? 'bg-rose-500' : 'bg-[#1877F2]';
+
+          return (
+            <article
+              key={item._id}
+              className="overflow-hidden rounded-[22px] border border-slate-200/80 bg-white/95 shadow-[0_12px_32px_-22px_rgba(30,64,175,0.16)] transition hover:border-blue-200/80"
+            >
+              <button
+                type="button"
+                aria-expanded={isExpanded}
+                onClick={() => setExpandedId(isExpanded ? null : item._id)}
+                className="flex w-full cursor-pointer items-center justify-between gap-4 px-5 py-4 text-left hover:bg-slate-50/70"
+              >
+                <div className="min-w-0 flex-1">
+                  <h3 className="truncate text-sm font-bold text-slate-900">{item.title}</h3>
+                  <p className="mt-1 text-xs text-slate-500 tabular-nums">
+                    {item.category}
+                    <span aria-hidden="true"> · </span>
+                    {item.creditWorkerName || item.authorName || 'Team Member'}
+                    <span aria-hidden="true"> · </span>
+                    {new Date(item.createdAt).toLocaleString('en-US', {
+                      timeZone: 'Asia/Dhaka',
+                      dateStyle: 'medium',
+                      timeStyle: 'short',
+                    })}
+                    {(item.editCount || 0) > 0 && (
+                      <>
+                        <span aria-hidden="true"> · </span>
+                        <span className="font-semibold text-[#1877F2]">
+                          Edited {item.editCount}×
+                        </span>
+                      </>
+                    )}
+                  </p>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-4">
+                  <div className="w-32 text-right text-xs tabular-nums">
+                    <p className="font-bold text-slate-900">
+                      {item.publishedCount}/{item.totalPages} posted
+                    </p>
+                    <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                      <div className={`h-full rounded-full ${barColor}`} style={{ width: `${ratio}%` }} />
+                    </div>
+                    <p className="mt-1 text-[11px] font-medium text-emerald-700">
+                      {item.submittedCount} auto-submitted
+                    </p>
+                  </div>
+                  {isExpanded ? (
+                    <ChevronUp className="h-4 w-4 text-slate-500" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 text-slate-500" />
+                  )}
+                </div>
+              </button>
+
+              {isExpanded && (
+                <div className="border-t border-slate-200/70 bg-slate-50/50 px-5 py-4">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-slate-600 tabular-nums">
+                      {linksCount} live Facebook video link(s)
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {onEditBroadcast &&
+                        item.publishedCount > 0 &&
+                        canUserEditFacebookVideoBroadcast(
+                          { id: currentUserId || '', role: currentUserRole || '' },
+                          item,
+                        ) && (
+                          <button
+                            type="button"
+                            onClick={() => onEditBroadcast(item)}
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#1877F2] to-[#2D49D8] px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:opacity-95 whitespace-nowrap"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            <span>Edit Title &amp; Caption</span>
+                          </button>
+                        )}
+                      {linksCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => void copyLinks(item)}
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 whitespace-nowrap"
+                        >
+                          {copiedId === item._id ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 text-emerald-600" />
+                              <span>Copied All Links</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5 text-[#1877F2]" />
+                              <span>Copy All Links</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto rounded-xl border border-slate-200/80 bg-white">
+                    <table className="w-full border-collapse text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-200/80 bg-slate-50/90 text-[11px] font-semibold uppercase tracking-[0.05em] text-slate-500">
+                          <th className="py-2.5 pl-4 pr-4">Facebook Page</th>
+                          <th className="py-2.5 pr-4">Video Link</th>
+                          <th className="py-2.5 pr-4">Auto-Submit Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {item.results.map((res) => {
+                          const urlKey = `${item._id}-${res.pageConfigId}`;
+                          return (
+                            <tr key={res.pageConfigId} className="hover:bg-slate-50/70">
+                              <td className="py-2.5 pl-4 pr-4 font-semibold text-slate-900">
+                                {res.pageName}
+                              </td>
+                              <td className="py-2.5 pr-4">
+                                {res.publishedUrl ? (
+                                  <div className="flex items-center gap-2">
+                                    <a
+                                      href={res.publishedUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex max-w-[320px] items-center gap-1 truncate font-medium text-[#1877F2] hover:underline"
+                                    >
+                                      <span className="truncate">{res.publishedUrl}</span>
+                                      <ExternalLink className="h-3 w-3 shrink-0" />
+                                    </a>
+                                    <button
+                                      type="button"
+                                      aria-label={`Copy link for ${res.pageName}`}
+                                      onClick={() => void copySingle(urlKey, res.publishedUrl!)}
+                                      className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                                    >
+                                      {copiedUrlKey === urlKey ? (
+                                        <Check className="h-3 w-3 text-emerald-600" />
+                                      ) : (
+                                        <Copy className="h-3 w-3" />
+                                      )}
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <span className="text-rose-700">{res.publishError || 'Failed'}</span>
+                                )}
+                              </td>
+                              <td className="py-2.5 pr-4">
+                                <span
+                                  className={
+                                    res.submitSuccess ? 'font-semibold text-emerald-700' : 'text-slate-600'
+                                  }
+                                >
+                                  {res.submitMessage || (res.submitSuccess ? 'Submitted' : 'Not submitted')}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </article>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

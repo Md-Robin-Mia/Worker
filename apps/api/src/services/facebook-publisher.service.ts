@@ -1,0 +1,643 @@
+import crypto from 'node:crypto';
+import mongoose from 'mongoose';
+import {
+  ActivityAction,
+  FACEBOOK_GRAPH_API_VERSION,
+  NotificationType,
+  SubmissionStatus,
+  UserRole,
+  assertSafeExternalVideoUrl,
+  buildFacebookVideoUrl,
+  matchFacebookPageRecord,
+  normalizeFacebookPageId,
+  normalizeUrl,
+  type IFacebookVideoPublishResult,
+} from '@newswork/shared';
+import { ENV } from '../config/env';
+import { FacebookPageModel } from '../models/FacebookPage';
+import {
+  FacebookPublisherPageModel,
+  type IFacebookPublisherPageDocument,
+} from '../models/FacebookPublisherPage';
+import { VideoSubmissionModel } from '../models/VideoSubmission';
+import { logActivity } from './activity.service';
+import { notifySuperAdminsAndManagers } from './notification.service';
+import { runWithConcurrency } from './wordpress.service';
+
+const GRAPH_REQUEST_TIMEOUT_MS = 20000;
+const GRAPH_VIDEO_TIMEOUT_MS = 120000;
+const VIDEO_BROADCAST_CONCURRENCY = 3;
+
+let ephemeralSecretBytes: Buffer | null = null;
+
+function resolveEncryptionKeyBytes(secretOverride?: string): Buffer {
+  const configured = (
+    secretOverride ||
+    process.env.FB_ENCRYPTION_KEY ||
+    process.env.WP_ENCRYPTION_KEY ||
+    ENV.JWT_SECRET ||
+    ''
+  ).trim();
+  if (configured) {
+    return crypto.createHash('sha256').update(configured).digest();
+  }
+  if (!ephemeralSecretBytes) {
+    ephemeralSecretBytes = crypto.randomBytes(32);
+  }
+  return ephemeralSecretBytes;
+}
+
+export function encryptFacebookToken(plaintext: string, secretOverride?: string): string {
+  const key = resolveEncryptionKeyBytes(secretOverride);
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `v1:${iv.toString('base64')}:${tag.toString('base64')}:${encrypted.toString('base64')}`;
+}
+
+export function decryptFacebookToken(payload: string, secretOverride?: string): string {
+  const parts = payload.split(':');
+  if (parts.length !== 4 || parts[0] !== 'v1') {
+    throw new Error('Unsupported encrypted token format');
+  }
+  const key = resolveEncryptionKeyBytes(secretOverride);
+  const iv = Buffer.from(parts[1], 'base64');
+  const tag = Buffer.from(parts[2], 'base64');
+  const ciphertext = Buffer.from(parts[3], 'base64');
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
+}
+
+function formatGraphError(status: number, bodyText: string): string {
+  try {
+    const parsed = JSON.parse(bodyText);
+    const err = parsed?.error;
+    if (err?.message) {
+      return `Meta API ${status}${err.code ? ` (code ${err.code})` : ''}: ${String(err.message)}`;
+    }
+  } catch {
+    // Non-JSON response
+  }
+  return `Facebook Graph API returned HTTP ${status}`;
+}
+
+export async function testFacebookPageConnection(params: {
+  fbPageId: string;
+  accessToken: string;
+}): Promise<{
+  connected: boolean;
+  pageName?: string;
+  pageLink?: string;
+  followerCount?: number | null;
+  error?: string;
+}> {
+  const cleanId = normalizeFacebookPageId(params.fbPageId);
+  const cleanToken = params.accessToken.trim();
+  if (!cleanToken) {
+    return { connected: false, error: 'Page Access Token is required.' };
+  }
+
+  const endpoint = new URL(
+    `https://graph.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/${encodeURIComponent(cleanId)}`,
+  );
+  endpoint.searchParams.set('fields', 'id,name,link,fan_count,followers_count');
+  endpoint.searchParams.set('access_token', cleanToken);
+
+  try {
+    const res = await fetch(endpoint.href, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(GRAPH_REQUEST_TIMEOUT_MS),
+    });
+    const text = await res.text();
+    if (!res.ok) {
+      return { connected: false, error: formatGraphError(res.status, text) };
+    }
+    const data = JSON.parse(text) as {
+      id?: string;
+      name?: string;
+      link?: string;
+      followers_count?: number;
+      fan_count?: number;
+    };
+    return {
+      connected: true,
+      pageName: data.name,
+      pageLink: data.link,
+      followerCount:
+        typeof data.followers_count === 'number'
+          ? data.followers_count
+          : typeof data.fan_count === 'number'
+            ? data.fan_count
+            : null,
+    };
+  } catch (err: any) {
+    return {
+      connected: false,
+      error: err?.message || 'Unable to reach Meta Graph API',
+    };
+  }
+}
+
+async function fetchVideoPermalink(
+  videoId: string,
+  accessToken: string,
+): Promise<string | null> {
+  try {
+    const url = new URL(
+      `https://graph.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/${encodeURIComponent(videoId)}`,
+    );
+    url.searchParams.set('fields', 'permalink_url');
+    url.searchParams.set('access_token', accessToken);
+    const res = await fetch(url.href, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as { permalink_url?: string } | null;
+    return data?.permalink_url || null;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveOrCreateFacebookPageRecord(
+  pageConfig: IFacebookPublisherPageDocument,
+  category: string,
+) {
+  if (pageConfig.linkedFacebookPageId) {
+    const linked = await FacebookPageModel.findById(pageConfig.linkedFacebookPageId);
+    if (linked && linked.active) return linked;
+  }
+
+  const activePages = await FacebookPageModel.find({ active: true }).select(
+    '_id name pageUrl category active',
+  );
+  const matched = matchFacebookPageRecord(
+    pageConfig.fbPageId,
+    pageConfig.pageUrl,
+    activePages.map((p) => ({
+      _id: p._id.toString(),
+      name: p.name,
+      pageUrl: p.pageUrl,
+    })),
+    { pageName: pageConfig.name },
+  );
+
+  if (matched) {
+    const existing = activePages.find((p) => p._id.toString() === matched._id);
+    if (existing) {
+      if (!pageConfig.linkedFacebookPageId) {
+        await FacebookPublisherPageModel.findByIdAndUpdate(pageConfig._id, {
+          linkedFacebookPageId: existing._id,
+        }).catch(() => null);
+      }
+      return existing;
+    }
+  }
+
+  const candidateNames = [
+    pageConfig.name.trim(),
+    `${pageConfig.name.trim()} (${pageConfig.fbPageId})`,
+  ];
+  for (const name of candidateNames) {
+    const exists = await FacebookPageModel.findOne({ name });
+    if (exists) continue;
+    const created = await FacebookPageModel.create({
+      name,
+      pageUrl: pageConfig.pageUrl,
+      category: category || pageConfig.category || 'National',
+      active: true,
+      totalVideosCount: 0,
+    });
+    await FacebookPublisherPageModel.findByIdAndUpdate(pageConfig._id, {
+      linkedFacebookPageId: created._id,
+    }).catch(() => null);
+    return created;
+  }
+
+  const fallback = await FacebookPageModel.findOne({ pageUrl: pageConfig.pageUrl });
+  if (fallback) return fallback;
+
+  throw new Error(`Could not resolve or create Facebook page entry for ${pageConfig.name}`);
+}
+
+export async function publishVideoToSingleFacebookPage(
+  pageConfig: IFacebookPublisherPageDocument,
+  payload: {
+    title: string;
+    description: string;
+    videoUrl: string;
+    thumbnailUrl?: string;
+    status: 'publish' | 'draft';
+  },
+): Promise<{
+  success: boolean;
+  fbVideoId?: string;
+  publishedUrl?: string;
+  fbStatus?: string;
+  error?: string;
+}> {
+  const cleanId = normalizeFacebookPageId(pageConfig.fbPageId);
+  const accessToken = decryptFacebookToken(pageConfig.encryptedAccessToken);
+  const safeVideoUrl = assertSafeExternalVideoUrl(payload.videoUrl);
+  const safeThumbUrl = payload.thumbnailUrl?.trim()
+    ? assertSafeExternalVideoUrl(payload.thumbnailUrl.trim())
+    : '';
+
+  const endpoint = `https://graph-video.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/${encodeURIComponent(cleanId)}/videos`;
+  const form = new URLSearchParams();
+  form.set('access_token', accessToken);
+  form.set('file_url', safeVideoUrl);
+  form.set('title', payload.title.trim());
+  if (payload.description.trim()) {
+    form.set('description', payload.description.trim());
+  }
+  if (safeThumbUrl) {
+    form.set('thumb', safeThumbUrl);
+  }
+  if (payload.status === 'draft') {
+    form.set('published', 'false');
+    form.set('unpublished_content_type', 'DRAFT');
+  } else {
+    form.set('published', 'true');
+  }
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Accept: 'application/json',
+    },
+    body: form.toString(),
+    signal: AbortSignal.timeout(GRAPH_VIDEO_TIMEOUT_MS),
+  });
+
+  const text = await res.text();
+  if (!res.ok) {
+    return {
+      success: false,
+      error: formatGraphError(res.status, text),
+    };
+  }
+
+  let parsed: { id?: string; post_id?: string } = {};
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return {
+      success: false,
+      error: 'Meta Graph API returned a non-JSON response.',
+    };
+  }
+
+  const fbVideoId = parsed.id ? String(parsed.id) : '';
+  if (!fbVideoId) {
+    return {
+      success: false,
+      error: 'Facebook accepted the request without returning a video ID.',
+    };
+  }
+
+  const permalink = await fetchVideoPermalink(fbVideoId, accessToken);
+  const publishedUrl = buildFacebookVideoUrl(cleanId, fbVideoId, permalink);
+
+  return {
+    success: true,
+    fbVideoId,
+    publishedUrl,
+    fbStatus: payload.status === 'draft' ? 'draft' : 'publish',
+  };
+}
+
+export async function autoSubmitPublishedVideo(params: {
+  pageConfig: IFacebookPublisherPageDocument;
+  title: string;
+  publishedUrl: string;
+  category: string;
+  creditUser: {
+    _id: mongoose.Types.ObjectId;
+    name: string;
+    role: UserRole;
+    departmentId?: mongoose.Types.ObjectId | null;
+  };
+  ipAddress?: string;
+  userAgent?: string;
+}): Promise<{
+  submitSuccess: boolean;
+  submissionId?: string;
+  linkedFacebookPageId?: string;
+  submitMessage: string;
+}> {
+  const normalizedUrl = normalizeUrl(params.publishedUrl);
+  const existing = await VideoSubmissionModel.findOne({ normalizedUrl });
+  if (existing) {
+    return {
+      submitSuccess: true,
+      submissionId: existing._id.toString(),
+      linkedFacebookPageId: existing.facebookPageId.toString(),
+      submitMessage: 'Already recorded in NewsWork videos',
+    };
+  }
+
+  const fbPage = await resolveOrCreateFacebookPageRecord(params.pageConfig, params.category);
+
+  const submission = await VideoSubmissionModel.create({
+    workerId: params.creditUser._id,
+    facebookPageId: fbPage._id,
+    title: params.title.trim(),
+    videoUrl: params.publishedUrl,
+    normalizedUrl,
+    category: params.category || fbPage.category || 'National',
+    uploadedAt: new Date(),
+    notes: `Auto-published via Facebook Video Auto-Post (${params.pageConfig.name})`,
+    status: SubmissionStatus.AUTO_APPROVED,
+    submittedAt: new Date(),
+    reviewHistory: [
+      {
+        status: SubmissionStatus.AUTO_APPROVED,
+        changedBy: params.creditUser._id,
+        reason: 'Auto-approved from Facebook Video Multi-Page Publisher',
+        timestamp: new Date(),
+      },
+    ],
+  });
+
+  await FacebookPageModel.findByIdAndUpdate(fbPage._id, { $inc: { totalVideosCount: 1 } });
+
+  await logActivity({
+    userId: params.creditUser._id,
+    userName: params.creditUser.name,
+    userRole: params.creditUser.role,
+    action: ActivityAction.SUBMIT_VIDEO,
+    recordId: submission._id.toString(),
+    recordType: 'VideoSubmission',
+    metadata: {
+      title: params.title,
+      videoUrl: params.publishedUrl,
+      facebookPage: fbPage.name,
+      viaFacebookVideoAutoPost: true,
+    },
+    ipAddress: params.ipAddress,
+    userAgent: params.userAgent,
+  });
+
+  return {
+    submitSuccess: true,
+    submissionId: submission._id.toString(),
+    linkedFacebookPageId: fbPage._id.toString(),
+    submitMessage: `Auto-submitted to ${fbPage.name}`,
+  };
+}
+
+export async function publishFacebookVideoBroadcast(params: {
+  pages: IFacebookPublisherPageDocument[];
+  title: string;
+  description: string;
+  category: string;
+  videoUrl: string;
+  thumbnailUrl?: string;
+  status: 'publish' | 'draft';
+  autoSubmit: boolean;
+  creditUser: {
+    _id: mongoose.Types.ObjectId;
+    name: string;
+    role: UserRole;
+    departmentId?: mongoose.Types.ObjectId | null;
+  };
+  ipAddress?: string;
+  userAgent?: string;
+}): Promise<IFacebookVideoPublishResult[]> {
+  const results = await runWithConcurrency(
+    params.pages,
+    VIDEO_BROADCAST_CONCURRENCY,
+    async (pageConfig) => {
+      const result: IFacebookVideoPublishResult = {
+        pageConfigId: pageConfig._id.toString(),
+        pageName: pageConfig.name,
+        fbPageId: pageConfig.fbPageId,
+        pageUrl: pageConfig.pageUrl,
+        publishSuccess: false,
+        fbVideoId: null,
+        publishedUrl: null,
+        fbStatus: null,
+        publishError: null,
+        autoSubmitAttempted: false,
+        submitSuccess: false,
+        submissionId: null,
+        linkedFacebookPageId: pageConfig.linkedFacebookPageId
+          ? pageConfig.linkedFacebookPageId.toString()
+          : null,
+        submitMessage: null,
+      };
+
+      try {
+        const fbRes = await publishVideoToSingleFacebookPage(pageConfig, {
+          title: params.title,
+          description: params.description,
+          videoUrl: params.videoUrl,
+          thumbnailUrl: params.thumbnailUrl,
+          status: params.status,
+        });
+
+        if (!fbRes.success) {
+          result.publishError = fbRes.error || 'Failed to publish video to Facebook';
+          await FacebookPublisherPageModel.findByIdAndUpdate(pageConfig._id, {
+            lastStatus: 'error',
+            lastError: result.publishError,
+            lastCheckedAt: new Date(),
+          }).catch(() => null);
+          return result;
+        }
+
+        result.publishSuccess = true;
+        result.fbVideoId = fbRes.fbVideoId ?? null;
+        result.publishedUrl = fbRes.publishedUrl ?? null;
+        result.fbStatus = fbRes.fbStatus ?? params.status;
+
+        await FacebookPublisherPageModel.findByIdAndUpdate(pageConfig._id, {
+          lastStatus: 'connected',
+          lastError: null,
+          lastCheckedAt: new Date(),
+        }).catch(() => null);
+
+        const shouldAutoSubmit =
+          params.autoSubmit &&
+          result.publishSuccess &&
+          Boolean(result.publishedUrl) &&
+          result.fbStatus === 'publish';
+
+        if (shouldAutoSubmit && result.publishedUrl) {
+          result.autoSubmitAttempted = true;
+          try {
+            const sub = await autoSubmitPublishedVideo({
+              pageConfig,
+              title: params.title,
+              publishedUrl: result.publishedUrl,
+              category: params.category,
+              creditUser: params.creditUser,
+              ipAddress: params.ipAddress,
+              userAgent: params.userAgent,
+            });
+            result.submitSuccess = sub.submitSuccess;
+            result.submissionId = sub.submissionId ?? null;
+            result.linkedFacebookPageId =
+              sub.linkedFacebookPageId ?? result.linkedFacebookPageId;
+            result.submitMessage = sub.submitMessage;
+          } catch (subErr: any) {
+            result.submitSuccess = false;
+            result.submitMessage =
+              subErr?.message || 'Published to Facebook, but auto-submit failed';
+          }
+        } else if (params.autoSubmit && result.fbStatus !== 'publish') {
+          result.submitMessage = 'Saved as draft on Facebook (not auto-submitted until published)';
+        }
+      } catch (err: any) {
+        const message = err?.message || 'Failed to publish video to Facebook page';
+        result.publishError = message;
+        await FacebookPublisherPageModel.findByIdAndUpdate(pageConfig._id, {
+          lastStatus: 'error',
+          lastError: message,
+          lastCheckedAt: new Date(),
+        }).catch(() => null);
+      }
+
+      return result;
+    },
+  );
+
+  const submittedCount = results.filter((r) => r.submitSuccess).length;
+  if (submittedCount > 0) {
+    await notifySuperAdminsAndManagers({
+      title: 'Facebook Video Auto-Post Completed',
+      message: `${params.creditUser.name} posted "${params.title}" and auto-submitted ${submittedCount} video link(s).`,
+      type: NotificationType.VIDEO_SUBMITTED,
+      link: '/submissions/videos',
+      departmentId: params.creditUser.departmentId,
+    });
+  }
+
+  return results;
+}
+
+export async function updateSingleFacebookVideoMetadata(
+  pageConfig: IFacebookPublisherPageDocument,
+  existingResult: IFacebookVideoPublishResult,
+  payload: {
+    title: string;
+    description: string;
+  },
+): Promise<{ success: boolean; error?: string }> {
+  const fbVideoId = existingResult.fbVideoId ? String(existingResult.fbVideoId).trim() : '';
+  if (!/^\d{5,30}$/.test(fbVideoId)) {
+    return {
+      success: false,
+      error: 'Missing valid Facebook video ID to update.',
+    };
+  }
+
+  const accessToken = decryptFacebookToken(pageConfig.encryptedAccessToken);
+  const endpoint = `https://graph.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/${encodeURIComponent(fbVideoId)}`;
+  const form = new URLSearchParams();
+  form.set('access_token', accessToken);
+  form.set('title', payload.title.trim());
+  form.set('description', payload.description.trim());
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Accept: 'application/json',
+    },
+    body: form.toString(),
+    signal: AbortSignal.timeout(GRAPH_REQUEST_TIMEOUT_MS),
+  });
+
+  const text = await res.text();
+  if (!res.ok) {
+    return { success: false, error: formatGraphError(res.status, text) };
+  }
+
+  return { success: true };
+}
+
+export async function updateFacebookVideoBroadcastResults(params: {
+  results: IFacebookVideoPublishResult[];
+  title: string;
+  description: string;
+  category: string;
+}): Promise<{
+  results: IFacebookVideoPublishResult[];
+  updatedCount: number;
+  failedCount: number;
+}> {
+  const pageConfigIds = Array.from(
+    new Set(
+      params.results
+        .map((r) => r.pageConfigId)
+        .filter((id) => mongoose.Types.ObjectId.isValid(id)),
+    ),
+  );
+  const pageDocs = (await FacebookPublisherPageModel.find({
+    _id: { $in: pageConfigIds },
+  }).select('+encryptedAccessToken')) as IFacebookPublisherPageDocument[];
+  const pageMap = new Map(pageDocs.map((p) => [p._id.toString(), p]));
+
+  let updatedCount = 0;
+  let failedCount = 0;
+
+  const updatedResults = await runWithConcurrency(
+    params.results,
+    VIDEO_BROADCAST_CONCURRENCY,
+    async (existing) => {
+      if (!existing.publishSuccess && !existing.fbVideoId) {
+        return existing;
+      }
+      const pageConfig = pageMap.get(existing.pageConfigId);
+      if (!pageConfig) {
+        failedCount += 1;
+        return {
+          ...existing,
+          publishError: 'Facebook page is no longer configured (skipped update).',
+        };
+      }
+      try {
+        const res = await updateSingleFacebookVideoMetadata(pageConfig, existing, {
+          title: params.title,
+          description: params.description,
+        });
+        if (res.success) {
+          updatedCount += 1;
+          if (existing.submissionId && mongoose.Types.ObjectId.isValid(existing.submissionId)) {
+            await VideoSubmissionModel.findByIdAndUpdate(existing.submissionId, {
+              $set: { title: params.title.trim(), category: params.category },
+            }).catch(() => null);
+          }
+          return {
+            ...existing,
+            publishError: null,
+            submitMessage: existing.submitSuccess
+              ? 'Updated on Facebook & synced'
+              : existing.submitMessage,
+          };
+        }
+        failedCount += 1;
+        return {
+          ...existing,
+          publishError: res.error || 'Could not update video metadata on Facebook',
+        };
+      } catch (err: any) {
+        failedCount += 1;
+        return {
+          ...existing,
+          publishError: err?.message || 'Unexpected error updating video metadata',
+        };
+      }
+    },
+  );
+
+  return { results: updatedResults, updatedCount, failedCount };
+}
