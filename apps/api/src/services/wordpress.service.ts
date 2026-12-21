@@ -15,6 +15,7 @@ import {
   findRecentDuplicateWordPressPost,
   formatPostContentToWordPressHtml,
   getCanonicalWordPressSiteKey,
+  isWordPressPostAlreadyDeletedError,
   matchNewspaperByUrl,
   normalizePositiveWpPostId,
   normalizeUrl,
@@ -970,7 +971,7 @@ async function resolveExistingWpPostIdForUpdate(
   const lookupUrls: string[] = [];
   if (slug) {
     lookupUrls.push(
-      `${baseUrl}/wp-json/wp/v2/posts?slug=${encodeURIComponent(slug)}&status=publish,draft,pending,future`,
+      `${baseUrl}/wp-json/wp/v2/posts?slug=${encodeURIComponent(slug)}&status=publish,draft,pending,future,trash`,
     );
     lookupUrls.push(
       `${baseUrl}/wp-json/wp/v2/posts?slug=${encodeURIComponent(slug)}`,
@@ -979,7 +980,7 @@ async function resolveExistingWpPostIdForUpdate(
   const titleQuery = (fallbackTitle || '').trim().slice(0, 100);
   if (titleQuery) {
     lookupUrls.push(
-      `${baseUrl}/wp-json/wp/v2/posts?search=${encodeURIComponent(titleQuery)}&per_page=10&status=publish,draft,pending,future`,
+      `${baseUrl}/wp-json/wp/v2/posts?search=${encodeURIComponent(titleQuery)}&per_page=10&status=publish,draft,pending,future,trash`,
     );
   }
 
@@ -1294,3 +1295,214 @@ export async function updateWordPressBroadcastResults(params: {
 
   return { results: updatedResults, updatedCount, failedCount };
 }
+
+export async function deleteSingleWordPressPost(
+  site: IWordPressSiteDocument,
+  existingResult: IWordPressSitePublishResult,
+  originalTitle: string,
+): Promise<{
+  success: boolean;
+  alreadyMissing?: boolean;
+  wpPostId?: number;
+  error?: string;
+}> {
+  const safeBaseUrl = normalizeWordPressSiteUrl(site.siteUrl);
+  const appPassword = decryptWordPressSecret(site.encryptedAppPassword);
+  const compactPassword = appPassword.replace(/\s+/g, '');
+  const candidateAuthHeaders = [
+    buildWordPressBasicAuthHeader(site.username, appPassword),
+    ...(compactPassword && compactPassword !== appPassword.trim()
+      ? [buildWordPressBasicAuthHeader(site.username, compactPassword)]
+      : []),
+  ];
+
+  const wpPostId = await resolveExistingWpPostIdForUpdate(
+    safeBaseUrl,
+    candidateAuthHeaders,
+    existingResult,
+    originalTitle,
+  );
+  if (!wpPostId) {
+    // If we have a publishedUrl but cannot locate it on WordPress anymore, it may already be deleted.
+    // Still report clearly if we couldn't verify with auth so we avoid silently losing track.
+    return {
+      success: false,
+      error: 'Could not locate existing WordPress post ID to delete.',
+    };
+  }
+
+  const deleteEndpoint = `${safeBaseUrl}/wp-json/wp/v2/posts/${wpPostId}?force=true`;
+  let lastErrMsg = 'Failed to delete post from WordPress';
+
+  for (const authHeader of candidateAuthHeaders) {
+    try {
+      let attempt = await fetchWordPressWithRedirects(
+        deleteEndpoint,
+        authHeader,
+        { method: 'DELETE' },
+        WP_PUBLISH_TIMEOUT_MS,
+      );
+
+      if (attempt.res.status === 410) {
+        return { success: true, alreadyMissing: true, wpPostId };
+      }
+
+      if (attempt.res.status === 405) {
+        attempt = await fetchWordPressWithRedirects(
+          attempt.finalUrl,
+          authHeader,
+          {
+            method: 'POST',
+            headers: { 'X-HTTP-Method-Override': 'DELETE' },
+          },
+          WP_PUBLISH_TIMEOUT_MS,
+        );
+      }
+
+      let text = await attempt.res.text();
+      if (attempt.res.status === 404 && !isWordPressPostAlreadyDeletedError(undefined, text)) {
+        const restRouteUrl = toRestRouteFallbackUrl(attempt.finalUrl);
+        if (restRouteUrl) {
+          attempt = await fetchWordPressWithRedirects(
+            restRouteUrl,
+            authHeader,
+            { method: 'DELETE' },
+            WP_PUBLISH_TIMEOUT_MS,
+          );
+          text = await attempt.res.text();
+        }
+      }
+
+      if (attempt.res.ok) {
+        return { success: true, wpPostId };
+      }
+
+      if (attempt.res.status === 404 || isWordPressPostAlreadyDeletedError(attempt.res.status, text)) {
+        return { success: true, alreadyMissing: true, wpPostId };
+      }
+
+      lastErrMsg = formatWpApiError(attempt.res.status, text);
+      if (!/401|not currently logged in/i.test(lastErrMsg)) {
+        break;
+      }
+    } catch (err: any) {
+      lastErrMsg = err?.message || lastErrMsg;
+      if (!/401|not currently logged in/i.test(lastErrMsg)) {
+        break;
+      }
+    }
+  }
+
+  return {
+    success: false,
+    wpPostId,
+    error: lastErrMsg,
+  };
+}
+
+export async function deleteWordPressBroadcastResults(params: {
+  results: IWordPressSitePublishResult[];
+  originalTitle: string;
+}): Promise<{
+  results: IWordPressSitePublishResult[];
+  deletedCount: number;
+  alreadyMissingCount: number;
+  failedCount: number;
+}> {
+  const siteIds = Array.from(
+    new Set(
+      params.results
+        .map((r) => r.siteId)
+        .filter((id) => mongoose.Types.ObjectId.isValid(id)),
+    ),
+  );
+  const siteDocs = (await WordPressSiteModel.find({
+    _id: { $in: siteIds },
+  }).select('+encryptedAppPassword')) as IWordPressSiteDocument[];
+  const siteMap = new Map(siteDocs.map((s) => [s._id.toString(), s]));
+
+  let deletedCount = 0;
+  let alreadyMissingCount = 0;
+  let failedCount = 0;
+
+  const updatedResults = await runWithConcurrency(
+    params.results,
+    PUBLISH_CONCURRENCY,
+    async (existing) => {
+      if (
+        existing.wpStatus === 'deleted' ||
+        (!existing.publishSuccess && !existing.wpPostId && !existing.publishedUrl)
+      ) {
+        return existing;
+      }
+
+      const site = siteMap.get(existing.siteId);
+      if (!site) {
+        failedCount += 1;
+        return {
+          ...existing,
+          publishError: 'WordPress site is no longer configured (cannot delete remotely).',
+        };
+      }
+
+      try {
+        const res = await deleteSingleWordPressPost(site, existing, params.originalTitle);
+
+        if (res.success) {
+          if (res.alreadyMissing) {
+            alreadyMissingCount += 1;
+          } else {
+            deletedCount += 1;
+          }
+
+          if (existing.submissionId && mongoose.Types.ObjectId.isValid(existing.submissionId)) {
+            const removedSub = await NewsSubmissionModel.findByIdAndDelete(
+              existing.submissionId,
+            ).catch(() => null);
+            if (removedSub?.newspaperId) {
+              await NewspaperModel.findOneAndUpdate(
+                { _id: removedSub.newspaperId, totalNewsCount: { $gt: 0 } },
+                { $inc: { totalNewsCount: -1 } },
+              ).catch(() => null);
+            }
+          }
+
+          return {
+            ...existing,
+            publishSuccess: false,
+            wpPostId: null,
+            publishedUrl: null,
+            wpStatus: 'deleted',
+            publishError: null,
+            submitSuccess: false,
+            submissionId: null,
+            submitMessage: res.alreadyMissing
+              ? 'Already removed from WordPress'
+              : 'Deleted from WordPress',
+          };
+        }
+
+        failedCount += 1;
+        return {
+          ...existing,
+          wpPostId: res.wpPostId ?? existing.wpPostId ?? null,
+          publishError: res.error || 'Could not delete post from WordPress',
+        };
+      } catch (err: any) {
+        failedCount += 1;
+        return {
+          ...existing,
+          publishError: err?.message || 'Unexpected error deleting WordPress post',
+        };
+      }
+    },
+  );
+
+  return {
+    results: updatedResults,
+    deletedCount,
+    alreadyMissingCount,
+    failedCount,
+  };
+}
+

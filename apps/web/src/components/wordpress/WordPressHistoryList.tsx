@@ -2,20 +2,33 @@
 
 import React, { useMemo, useState } from 'react';
 import { canUserEditWordPressBroadcast, type IWordPressBroadcast } from '@newswork/shared';
-import { Check, ChevronDown, ChevronUp, Copy, ExternalLink, Pencil, Search } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  ExternalLink,
+  Pencil,
+  Search,
+  Trash2,
+} from 'lucide-react';
 
 interface WordPressHistoryListProps {
   history: IWordPressBroadcast[];
   currentUserId?: string;
   currentUserRole?: string;
+  deletingId?: string | null;
   onEditBroadcast?: (broadcast: IWordPressBroadcast) => void;
+  onDeleteBroadcast?: (broadcast: IWordPressBroadcast) => void;
 }
 
 export function WordPressHistoryList({
   history,
   currentUserId,
   currentUserRole,
+  deletingId,
   onEditBroadcast,
+  onDeleteBroadcast,
 }: WordPressHistoryListProps) {
   const [expandedId, setExpandedId] = useState<string | null>(
     history[0]?._id ?? null,
@@ -245,10 +258,27 @@ export function WordPressHistoryList({
                             <button
                               type="button"
                               onClick={() => onEditBroadcast(item)}
-                              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#2D49D8] to-[#4E6BFF] px-3 py-1.5 text-xs font-bold text-white shadow-xs transition hover:opacity-95 whitespace-nowrap"
+                              disabled={deletingId === item._id}
+                              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#2D49D8] to-[#4E6BFF] px-3 py-1.5 text-xs font-bold text-white shadow-xs transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap"
                             >
                               <Pencil className="h-3.5 w-3.5" />
                               <span>Edit &amp; Update</span>
+                            </button>
+                          )}
+                        {onDeleteBroadcast &&
+                          canUserEditWordPressBroadcast(
+                            { id: currentUserId || '', role: currentUserRole || '' },
+                            item,
+                          ) && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteBroadcast(item)}
+                              disabled={deletingId === item._id}
+                              aria-label={`Delete "${item.title}" from WordPress sites`}
+                              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 shadow-xs transition hover:bg-rose-100 hover:border-rose-300 disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              <span>{deletingId === item._id ? 'Deleting...' : 'Delete'}</span>
                             </button>
                           )}
                         {publishedLinksCount > 0 && (
@@ -315,6 +345,10 @@ export function WordPressHistoryList({
                                         )}
                                       </button>
                                     </div>
+                                  ) : res.wpStatus === 'deleted' ? (
+                                    <span className="font-medium text-slate-500">
+                                      Removed from WordPress
+                                    </span>
                                   ) : (
                                     <span className="text-rose-700">
                                       {res.publishError || 'Failed'}

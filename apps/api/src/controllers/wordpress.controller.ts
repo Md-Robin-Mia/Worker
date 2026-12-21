@@ -13,6 +13,7 @@ import {
   normalizeWordPressPostTitle,
   normalizeWordPressSiteUrl,
   parseBulkWordPressSitesText,
+  summarizeWordPressDeleteOutcome,
   type IWordPressSite,
 } from '@newswork/shared';
 import { AuthRequest } from '../middleware/auth';
@@ -23,6 +24,7 @@ import { UserModel } from '../models/User';
 import { logActivity } from '../services/activity.service';
 import {
   decryptWordPressSecret,
+  deleteWordPressBroadcastResults,
   encryptWordPressSecret,
   fetchWordPressSiteCategories,
   publishWordPressBroadcast,
@@ -33,6 +35,7 @@ import {
 
 const activeBroadcastLocks = new Map<string, Promise<any>>();
 const activeUpdateLocks = new Map<string, Promise<any>>();
+const activeDeleteLocks = new Map<string, Promise<any>>();
 
 function serializeSite(
   site: any,
@@ -970,3 +973,121 @@ export async function updateWordPressBroadcastPost(req: AuthRequest, res: Respon
     res.status(500).json({ success: false, message: error.message });
   }
 }
+
+export async function deleteWordPressBroadcastPost(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    if (!req.user) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
+      return;
+    }
+
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!id || !mongoose.Types.ObjectId.isValid(id)) {
+      res.status(400).json({ success: false, message: 'Invalid broadcast ID' });
+      return;
+    }
+
+    const existingLock = activeDeleteLocks.get(id);
+    if (existingLock) {
+      const outcome = await existingLock;
+      res.status(outcome.summary.failedCount === 0 ? 200 : outcome.totalRemoved > 0 ? 200 : 400).json({
+        success: outcome.summary.failedCount === 0 || outcome.totalRemoved > 0,
+        message: outcome.summary.message,
+        data: outcome.payload,
+      });
+      return;
+    }
+
+    const broadcast = await WordPressBroadcastModel.findById(id);
+    if (!broadcast) {
+      res.status(404).json({ success: false, message: 'Published broadcast not found' });
+      return;
+    }
+
+    const allowed = canUserEditWordPressBroadcast(
+      { id: req.user._id.toString(), role: req.user.role },
+      {
+        authorId: broadcast.authorId?.toString(),
+        creditWorkerId: broadcast.creditWorkerId?.toString() || null,
+      },
+    );
+    if (!allowed) {
+      res.status(403).json({
+        success: false,
+        message: 'Forbidden: You can only delete posts you published.',
+      });
+      return;
+    }
+
+    const deletePromise = (async () => {
+      const result = await deleteWordPressBroadcastResults({
+        results: broadcast.results,
+        originalTitle: broadcast.title,
+      });
+
+      const summary = summarizeWordPressDeleteOutcome({
+        deletedCount: result.deletedCount,
+        alreadyMissingCount: result.alreadyMissingCount,
+        failedCount: result.failedCount,
+      });
+      const totalRemoved = result.deletedCount + result.alreadyMissingCount;
+
+      if (summary.removedBroadcast) {
+        await WordPressBroadcastModel.findByIdAndDelete(id);
+      } else {
+        broadcast.results = result.results;
+        broadcast.publishedCount = result.results.filter((r: any) => r.publishSuccess).length;
+        broadcast.submittedCount = result.results.filter((r: any) => r.submitSuccess).length;
+        broadcast.failedCount = result.results.filter(
+          (r: any) => !r.publishSuccess && r.wpStatus !== 'deleted',
+        ).length;
+        await broadcast.save();
+      }
+
+      await logActivity({
+        userId: req.user!._id,
+        userName: req.user!.name,
+        userRole: req.user!.role,
+        action: ActivityAction.DELETE_WORDPRESS_POST,
+        recordId: id,
+        recordType: 'WordPressBroadcast',
+        metadata: {
+          title: broadcast.title,
+          deletedCount: result.deletedCount,
+          alreadyMissingCount: result.alreadyMissingCount,
+          failedCount: result.failedCount,
+          removedBroadcast: summary.removedBroadcast,
+        },
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+
+      return {
+        summary,
+        totalRemoved,
+        payload: {
+          deletedId: id,
+          removedBroadcast: summary.removedBroadcast,
+          deletedCount: result.deletedCount,
+          alreadyMissingCount: result.alreadyMissingCount,
+          failedCount: result.failedCount,
+          broadcast: summary.removedBroadcast ? null : broadcast,
+        },
+      };
+    })().finally(() => {
+      activeDeleteLocks.delete(id);
+    });
+
+    activeDeleteLocks.set(id, deletePromise);
+    const outcome = await deletePromise;
+
+    res.status(outcome.summary.failedCount === 0 || outcome.totalRemoved > 0 ? 200 : 400).json({
+      success: outcome.summary.failedCount === 0 || outcome.totalRemoved > 0,
+      message: outcome.summary.message,
+      data: outcome.payload,
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+}
+

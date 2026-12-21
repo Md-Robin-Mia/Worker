@@ -11,6 +11,7 @@ import PageHero from '@/components/layout/PageHero';
 import { WordPressComposer } from '@/components/wordpress/WordPressComposer';
 import { WordPressSitesManager } from '@/components/wordpress/WordPressSitesManager';
 import { WordPressHistoryList } from '@/components/wordpress/WordPressHistoryList';
+import { DeleteBroadcastModal } from '@/components/wordpress/DeleteBroadcastModal';
 import { apiRequest } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import {
@@ -40,6 +41,14 @@ export default function WordPressPublisherPage() {
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('compose');
   const [editingBroadcast, setEditingBroadcast] = useState<IWordPressBroadcast | null>(null);
+  const [pendingDeleteBroadcast, setPendingDeleteBroadcast] = useState<IWordPressBroadcast | null>(null);
+  const [deletingBroadcastId, setDeletingBroadcastId] = useState<string | null>(null);
+  const [lastDeleteResult, setLastDeleteResult] = useState<{
+    deletedId: string;
+    removedBroadcast: boolean;
+    broadcast?: IWordPressBroadcast | null;
+    nonce: number;
+  } | null>(null);
   const [sites, setSites] = useState<IWordPressSite[]>([]);
   const [history, setHistory] = useState<IWordPressBroadcast[]>([]);
   const [newspapers, setNewspapers] = useState<any[]>([]);
@@ -182,6 +191,92 @@ export default function WordPressPublisherPage() {
       prev.map((item) => (item._id === updated._id ? updated : item)),
     );
     void loadAll();
+  };
+
+  const handleRequestDelete = (broadcast: IWordPressBroadcast) => {
+    setPendingDeleteBroadcast(broadcast);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!pendingDeleteBroadcast || deletingBroadcastId) return;
+    const target = pendingDeleteBroadcast;
+    setDeletingBroadcastId(target._id);
+    setFeedback(null);
+
+    try {
+      const res = await apiRequest<{
+        deletedId?: string;
+        removedBroadcast?: boolean;
+        deletedCount?: number;
+        alreadyMissingCount?: number;
+        failedCount?: number;
+        broadcast?: IWordPressBroadcast | null;
+      }>(`/wordpress/history/${encodeURIComponent(target._id)}`, {
+        method: 'DELETE',
+      });
+
+      const removedBroadcast = res.data?.removedBroadcast ?? res.success;
+      const updatedBroadcast = res.data?.broadcast ?? null;
+
+      if (removedBroadcast) {
+        setHistory((prev) => prev.filter((item) => item._id !== target._id));
+        if (editingBroadcast?._id === target._id) {
+          setEditingBroadcast(null);
+        }
+        setLastDeleteResult({
+          deletedId: target._id,
+          removedBroadcast: true,
+          broadcast: null,
+          nonce: Date.now(),
+        });
+      } else if (updatedBroadcast) {
+        setHistory((prev) =>
+          prev.map((item) => (item._id === updatedBroadcast._id ? updatedBroadcast : item)),
+        );
+        setLastDeleteResult({
+          deletedId: target._id,
+          removedBroadcast: false,
+          broadcast: updatedBroadcast,
+          nonce: Date.now(),
+        });
+      }
+
+      if (res.success && (res.data?.failedCount ?? 0) === 0) {
+        setFeedback({
+          type: 'success',
+          message:
+            res.message ||
+            'Post deleted from all connected WordPress sites and removed from History.',
+        });
+      } else if (res.success) {
+        setFeedback({
+          type: 'error',
+          message:
+            res.message ||
+            'Some WordPress sites could not be deleted. Retry Delete to remove the remaining sites.',
+        });
+      } else {
+        setFeedback({
+          type: 'error',
+          message:
+            res.message ||
+            'Could not delete post from WordPress sites. The broadcast remains in History.',
+        });
+      }
+
+      setPendingDeleteBroadcast(null);
+      if (removedBroadcast || updatedBroadcast) {
+        void loadAll();
+      }
+    } catch (err: any) {
+      setFeedback({
+        type: 'error',
+        message: err?.message || 'Unexpected error deleting WordPress post.',
+      });
+      setPendingDeleteBroadcast(null);
+    } finally {
+      setDeletingBroadcastId(null);
+    }
   };
 
   const overviewStats = useMemo(() => {
@@ -456,8 +551,11 @@ export default function WordPressPublisherPage() {
           isAdminOrManager={isAdminOrManager}
           isSyncingCategories={isSyncingCategories}
           editingBroadcast={editingBroadcast}
+          deletingBroadcastId={deletingBroadcastId}
+          lastDeleteResult={lastDeleteResult}
           onCancelEdit={() => setEditingBroadcast(null)}
           onEditLatest={handleEditBroadcast}
+          onDeleteLatest={handleRequestDelete}
           onSyncAllCategories={() => syncAllCategories()}
           onManageSites={() => setActiveTab('sites')}
           onBroadcastSuccess={handleBroadcastSuccess}
@@ -479,9 +577,22 @@ export default function WordPressPublisherPage() {
           history={history}
           currentUserId={user?.id}
           currentUserRole={user?.role}
+          deletingId={deletingBroadcastId}
           onEditBroadcast={handleEditBroadcast}
+          onDeleteBroadcast={handleRequestDelete}
         />
       )}
+
+      <DeleteBroadcastModal
+        broadcast={pendingDeleteBroadcast}
+        isDeleting={Boolean(
+          pendingDeleteBroadcast && deletingBroadcastId === pendingDeleteBroadcast._id,
+        )}
+        onCancel={() => {
+          if (!deletingBroadcastId) setPendingDeleteBroadcast(null);
+        }}
+        onConfirm={() => void handleConfirmDelete()}
+      />
     </div>
   );
 }

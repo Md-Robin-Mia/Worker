@@ -51,8 +51,16 @@ interface WordPressComposerProps {
   isAdminOrManager: boolean;
   isSyncingCategories: boolean;
   editingBroadcast?: IWordPressBroadcast | null;
+  deletingBroadcastId?: string | null;
+  lastDeleteResult?: {
+    deletedId: string;
+    removedBroadcast: boolean;
+    broadcast?: IWordPressBroadcast | null;
+    nonce: number;
+  } | null;
   onCancelEdit?: () => void;
   onEditLatest?: (broadcast: IWordPressBroadcast) => void;
+  onDeleteLatest?: (broadcast: IWordPressBroadcast) => void;
   onSyncAllCategories: () => Promise<void>;
   onManageSites: () => void;
   onBroadcastSuccess: (broadcast: IWordPressBroadcast) => void;
@@ -169,8 +177,11 @@ export function WordPressComposer({
   isAdminOrManager,
   isSyncingCategories,
   editingBroadcast = null,
+  deletingBroadcastId = null,
+  lastDeleteResult = null,
   onCancelEdit,
   onEditLatest,
+  onDeleteLatest,
   onSyncAllCategories,
   onManageSites,
   onBroadcastSuccess,
@@ -226,6 +237,16 @@ export function WordPressComposer({
   const publishingLockRef = useRef(false);
   const idempotencyKeyRef = useRef<string>('');
   const lastLoadedEditIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!lastDeleteResult) return;
+    setLatestBroadcast((prev) => {
+      if (!prev || prev._id !== lastDeleteResult.deletedId) return prev;
+      return lastDeleteResult.removedBroadcast
+        ? null
+        : lastDeleteResult.broadcast ?? prev;
+    });
+  }, [lastDeleteResult]);
 
   const clearComposerFields = () => {
     setTitle('');
@@ -1383,11 +1404,29 @@ export function WordPressComposer({
                 ) && (
                   <button
                     type="button"
+                    disabled={deletingBroadcastId === latestBroadcast._id}
                     onClick={() => onEditLatest(latestBroadcast)}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-bold text-[#2D49D8] transition hover:bg-indigo-100/70 whitespace-nowrap shrink-0"
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-bold text-[#2D49D8] transition hover:bg-indigo-100/70 disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap shrink-0"
                   >
                     <Pencil className="h-3.5 w-3.5 shrink-0" />
                     <span>Edit This Post</span>
+                  </button>
+                )}
+              {onDeleteLatest &&
+                canUserEditWordPressBroadcast(
+                  { id: currentUserId || '', role: currentUserRole || '' },
+                  latestBroadcast,
+                ) && (
+                  <button
+                    type="button"
+                    disabled={deletingBroadcastId === latestBroadcast._id}
+                    onClick={() => onDeleteLatest(latestBroadcast)}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100 hover:border-rose-300 disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap shrink-0"
+                  >
+                    <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      {deletingBroadcastId === latestBroadcast._id ? 'Deleting...' : 'Delete Post'}
+                    </span>
                   </button>
                 )}
               <Link

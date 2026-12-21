@@ -909,3 +909,56 @@ export function canUserEditWordPressBroadcast(
     String(broadcast.creditWorkerId || '') === String(user.id)
   );
 }
+
+export function isWordPressPostAlreadyDeletedError(
+  status?: number | null,
+  message?: string | null,
+): boolean {
+  if (status === 404 || status === 410) return true;
+  const text = String(message || '').toLowerCase();
+  if (!text) return false;
+  return (
+    text.includes('rest_post_invalid_id') ||
+    text.includes('invalid post id') ||
+    text.includes('wp 404') ||
+    text.includes('wp 410') ||
+    text.includes('already been deleted')
+  );
+}
+
+export interface WordPressDeleteOutcomeSummary {
+  deletedCount: number;
+  alreadyMissingCount: number;
+  failedCount: number;
+  removedBroadcast: boolean;
+  message: string;
+}
+
+export function summarizeWordPressDeleteOutcome(counts: {
+  deletedCount: number;
+  alreadyMissingCount: number;
+  failedCount: number;
+}): WordPressDeleteOutcomeSummary {
+  const totalRemoved = counts.deletedCount + counts.alreadyMissingCount;
+  const removedBroadcast = counts.failedCount === 0;
+
+  let message: string;
+  if (counts.failedCount === 0 && totalRemoved > 0) {
+    message = `Deleted post from ${totalRemoved} WordPress site(s) and removed from History.`;
+  } else if (counts.failedCount === 0 && totalRemoved === 0) {
+    message = 'Broadcast removed from History.';
+  } else if (totalRemoved > 0) {
+    message = `Deleted from ${totalRemoved} WordPress site(s), but ${counts.failedCount} site(s) could not be deleted. Retry Delete to remove the remaining site(s).`;
+  } else {
+    message = `Could not delete post from ${counts.failedCount} WordPress site(s). Broadcast was kept in History so you can retry.`;
+  }
+
+  return {
+    deletedCount: counts.deletedCount,
+    alreadyMissingCount: counts.alreadyMissingCount,
+    failedCount: counts.failedCount,
+    removedBroadcast,
+    message,
+  };
+}
+

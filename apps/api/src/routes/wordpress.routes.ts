@@ -8,6 +8,7 @@ import { authenticate, requireRole } from '../middleware/auth';
 import { validateBody } from '../middleware/validate';
 import {
   createWordPressSites,
+  deleteWordPressBroadcastPost,
   deleteWordPressSite,
   getWordPressBroadcastById,
   getWordPressHistory,
@@ -34,5 +35,6 @@ router.get('/history', getWordPressHistory);
 router.get('/history/:id', getWordPressBroadcastById);
 router.put('/history/:id', validateBody(WordPressBroadcastUpdateSchema), updateWordPressBroadcastPost);
 router.patch('/history/:id', validateBody(WordPressBroadcastUpdateSchema), updateWordPressBroadcastPost);
+router.delete('/history/:id', deleteWordPressBroadcastPost);
 
 export default router;
