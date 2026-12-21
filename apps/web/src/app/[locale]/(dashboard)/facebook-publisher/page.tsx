@@ -9,6 +9,7 @@ import PageHero from '@/components/layout/PageHero';
 import { FacebookVideoComposer } from '@/components/facebook/FacebookVideoComposer';
 import { FacebookPagesManager } from '@/components/facebook/FacebookPagesManager';
 import { FacebookVideoHistoryList } from '@/components/facebook/FacebookVideoHistoryList';
+import { DeleteFacebookVideoModal } from '@/components/facebook/DeleteFacebookVideoModal';
 import { apiRequest } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import {
@@ -31,6 +32,17 @@ export default function FacebookPublisherPage() {
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('compose');
   const [editingBroadcast, setEditingBroadcast] = useState<IFacebookVideoBroadcast | null>(null);
+  const [pendingDeleteBroadcast, setPendingDeleteBroadcast] =
+    useState<IFacebookVideoBroadcast | null>(null);
+  const [deletingBroadcastId, setDeletingBroadcastId] = useState<string | null>(null);
+  const [lastDeleteResult, setLastDeleteResult] = useState<{
+    deletedId: string;
+    removedBroadcast: boolean;
+    broadcast?: IFacebookVideoBroadcast | null;
+    nonce: number;
+  } | null>(null);
+  const [isTestingAll, setIsTestingAll] = useState(false);
+
   const [pages, setPages] = useState<IFacebookPublisherPage[]>([]);
   const [history, setHistory] = useState<IFacebookVideoBroadcast[]>([]);
   const [newsWorkFbPages, setNewsWorkFbPages] = useState<
@@ -101,6 +113,103 @@ export default function FacebookPublisherPage() {
     void loadAll();
   };
 
+  const handleTestAllPages = async () => {
+    if (isTestingAll) return;
+    setIsTestingAll(true);
+    setFeedback(null);
+    try {
+      const res = await apiRequest('/facebook-publisher/pages/test-all', {
+        method: 'POST',
+      });
+      setFeedback({
+        type: res.success ? 'success' : 'error',
+        message:
+          res.message ||
+          (res.success
+            ? 'Verified all connected Facebook Pages.'
+            : 'Could not verify Facebook Pages.'),
+      });
+      await loadAll();
+    } catch (err: any) {
+      setFeedback({
+        type: 'error',
+        message: err?.message || 'Batch connection test failed.',
+      });
+    } finally {
+      setIsTestingAll(false);
+    }
+  };
+
+  const handleRequestDelete = (broadcast: IFacebookVideoBroadcast) => {
+    setFeedback(null);
+    setPendingDeleteBroadcast(broadcast);
+  };
+
+  const handleConfirmDelete = async () => {
+    const target = pendingDeleteBroadcast;
+    if (!target || deletingBroadcastId) return;
+
+    setDeletingBroadcastId(target._id);
+    try {
+      const res = await apiRequest<{
+        deletedId: string;
+        removedBroadcast: boolean;
+        broadcast?: IFacebookVideoBroadcast | null;
+      }>(`/facebook-publisher/history/${encodeURIComponent(target._id)}/delete`, {
+        method: 'POST',
+      });
+
+      if (res.success || res.data) {
+        const removed = Boolean(res.data?.removedBroadcast ?? res.success);
+        const updatedBroadcast = res.data?.broadcast ?? null;
+
+        if (removed) {
+          setHistory((prev) => prev.filter((item) => item._id !== target._id));
+          if (editingBroadcast?._id === target._id) {
+            setEditingBroadcast(null);
+          }
+        } else if (updatedBroadcast) {
+          setHistory((prev) =>
+            prev.map((item) => (item._id === target._id ? updatedBroadcast : item)),
+          );
+          if (editingBroadcast?._id === target._id) {
+            setEditingBroadcast(updatedBroadcast);
+          }
+        }
+
+        setLastDeleteResult({
+          deletedId: target._id,
+          removedBroadcast: removed,
+          broadcast: updatedBroadcast,
+          nonce: Date.now(),
+        });
+
+        setFeedback({
+          type: removed ? 'success' : 'error',
+          message:
+            res.message ||
+            (removed
+              ? 'Deleted video from Facebook Pages and removed from History.'
+              : 'Some Facebook Pages could not delete the video.'),
+        });
+        setPendingDeleteBroadcast(null);
+        await loadAll();
+      } else {
+        setFeedback({
+          type: 'error',
+          message: res.message || 'Could not delete video.',
+        });
+      }
+    } catch (err: any) {
+      setFeedback({
+        type: 'error',
+        message: err?.message || 'Delete request failed.',
+      });
+    } finally {
+      setDeletingBroadcastId(null);
+    }
+  };
+
   const overviewStats = useMemo(() => {
     const activeCount = pages.filter((p) => p.active).length;
     const connectedCount = pages.filter((p) => p.lastStatus === 'connected').length;
@@ -123,7 +232,7 @@ export default function FacebookPublisherPage() {
     <div className="mx-auto max-w-[1600px] space-y-5 pb-16">
       <PageHero
         title="Facebook Multi-Page Video Auto-Poster"
-        description="Upload a single video or paste a direct video URL to publish across all connected Facebook Pages automatically — every live video link is submitted to NewsWork instantly."
+        description="Upload a single video up to 200 MB or paste a direct video URL to publish across all connected Facebook Pages automatically — every live video link is submitted to NewsWork instantly."
         eyebrow="Multi-page video workflow"
         icon={Clapperboard}
       >
@@ -375,8 +484,11 @@ export default function FacebookPublisherPage() {
           currentUserRole={user?.role}
           isAdminOrManager={isAdminOrManager}
           editingBroadcast={editingBroadcast}
+          deletingBroadcastId={deletingBroadcastId}
+          lastDeleteResult={lastDeleteResult}
           onCancelEdit={() => setEditingBroadcast(null)}
           onEditLatest={handleEditBroadcast}
+          onDeleteLatest={handleRequestDelete}
           onManagePages={() => setActiveTab('pages')}
           onBroadcastSuccess={handleBroadcastSuccess}
           onUpdateSuccess={handleUpdateSuccess}
@@ -387,6 +499,8 @@ export default function FacebookPublisherPage() {
           pages={pages}
           newsWorkFbPages={newsWorkFbPages}
           isAdminOrManager={isAdminOrManager}
+          isTestingAll={isTestingAll}
+          onTestAllPages={handleTestAllPages}
           onRefresh={loadAll}
           onFeedback={setFeedback}
         />
@@ -395,9 +509,20 @@ export default function FacebookPublisherPage() {
           history={history}
           currentUserId={user?.id}
           currentUserRole={user?.role}
+          deletingId={deletingBroadcastId}
           onEditBroadcast={handleEditBroadcast}
+          onDeleteBroadcast={handleRequestDelete}
         />
       )}
+
+      <DeleteFacebookVideoModal
+        broadcast={pendingDeleteBroadcast}
+        isDeleting={Boolean(deletingBroadcastId)}
+        onCancel={() => {
+          if (!deletingBroadcastId) setPendingDeleteBroadcast(null);
+        }}
+        onConfirm={() => void handleConfirmDelete()}
+      />
     </div>
   );
 }

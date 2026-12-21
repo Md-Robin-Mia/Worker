@@ -12,7 +12,7 @@ export const maxDuration = 300;
 export async function POST(req: NextRequest) {
   const contentType = req.headers.get('content-type') || '';
 
-  // Multipart video file upload path (handled natively in Next.js without extra deps)
+  // Multipart video file upload path (supports single master file, per-page files, and page watermarks)
   if (contentType.includes('multipart/form-data')) {
     const user = await verifySessionUser(req);
     if (!user) {
@@ -27,15 +27,44 @@ export async function POST(req: NextRequest) {
     } catch {
       pageConfigIds = [];
     }
+
+    let pageVideoUrls: Record<string, string> = {};
+    const rawPageUrls = formData.get('pageVideoUrls');
+    if (typeof rawPageUrls === 'string' && rawPageUrls.trim()) {
+      try {
+        const parsedUrls = JSON.parse(rawPageUrls);
+        if (parsedUrls && typeof parsedUrls === 'object') {
+          pageVideoUrls = parsedUrls;
+        }
+      } catch {
+        pageVideoUrls = {};
+      }
+    }
+
+    const pageVideoFiles = new Map<string, File>();
+    for (const [key, value] of formData.entries()) {
+      if (key.startsWith('videoFile_') && value instanceof File && value.size > 0) {
+        const pageId = key.slice('videoFile_'.length);
+        if (pageId) {
+          pageVideoFiles.set(pageId, value);
+        }
+      }
+    }
+
     const videoFile = formData.get('videoFile');
     return fallbackPublishVideoBroadcast(req, user, {
       title: String(formData.get('title') || ''),
       description: String(formData.get('description') || ''),
       category: String(formData.get('category') || 'National'),
-      videoFile: videoFile instanceof File ? videoFile : null,
+      videoUrl: String(formData.get('videoUrl') || '') || undefined,
+      videoFile: videoFile instanceof File && videoFile.size > 0 ? videoFile : null,
+      pageVideoFiles,
+      pageVideoUrls,
+      applyPageWatermarks: String(formData.get('applyPageWatermarks') ?? 'true') !== 'false',
       status: String(formData.get('status') || 'publish') === 'draft' ? 'draft' : 'publish',
       pageConfigIds,
       autoSubmit: String(formData.get('autoSubmit') || 'true') === 'true',
+      creditWorkerId: String(formData.get('creditWorkerId') || '') || null,
       idempotencyKey: String(formData.get('idempotencyKey') || '') || undefined,
     });
   }
@@ -65,10 +94,13 @@ export async function POST(req: NextRequest) {
     description: String(body.description || ''),
     category: String(body.category || 'National'),
     videoUrl: String(body.videoUrl || ''),
+    pageVideoUrls: body.pageVideoUrls && typeof body.pageVideoUrls === 'object' ? body.pageVideoUrls : {},
+    applyPageWatermarks: body.applyPageWatermarks !== false,
     thumbnailUrl: String(body.thumbnailUrl || ''),
     status: body.status === 'draft' ? 'draft' : 'publish',
     pageConfigIds: Array.isArray(body.pageConfigIds) ? body.pageConfigIds.map(String) : [],
     autoSubmit: body.autoSubmit !== false,
+    creditWorkerId: typeof body.creditWorkerId === 'string' ? body.creditWorkerId : null,
     idempotencyKey: typeof body.idempotencyKey === 'string' ? body.idempotencyKey : undefined,
   });
 }

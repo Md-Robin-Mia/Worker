@@ -1,17 +1,33 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import {
   MAX_FACEBOOK_VIDEO_UPLOAD_BYTES,
   assertSafeExternalVideoUrl,
   buildFacebookVideoUrl,
+  buildFfmpegWatermarkFilterComplex,
   canUserEditFacebookVideoBroadcast,
+  classifyVideoOrientation,
+  formatVideoDuration,
   isAllowedFacebookVideoFile,
+  isFacebookVideoAlreadyDeletedError,
   maskFacebookTokenHint,
   matchFacebookPageRecord,
   normalizeFacebookPageId,
   normalizeFacebookPageUrl,
   parseBulkFacebookPagesText,
+  parseWatermarkLogoDataUrl,
+  suggestTitleFromFilename,
+  summarizeFacebookVideoDeleteOutcome,
 } from '@newswork/shared';
+import { stampWatermarkOnVideoBuffer } from './video-watermark';
+
+const execFileAsync = promisify(execFile);
+
+// Minimal valid 1x1 transparent PNG (67 bytes)
+const TINY_VALID_PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
 describe('Facebook Multi-Page Video Auto-Post helpers', () => {
   it('normalizes numeric Facebook Page IDs and extracts from profile.php URLs', () => {
@@ -121,5 +137,130 @@ describe('Facebook Multi-Page Video Auto-Post helpers', () => {
 
   it('sets direct Facebook video upload limit to 200 MB', () => {
     assert.equal(MAX_FACEBOOK_VIDEO_UPLOAD_BYTES, 200 * 1024 * 1024);
+  });
+
+  it('formats video durations and classifies aspect orientations cleanly', () => {
+    assert.equal(formatVideoDuration(0), '0:00');
+    assert.equal(formatVideoDuration(75), '1:15');
+    assert.equal(formatVideoDuration(3661), '1:01:01');
+    assert.equal(formatVideoDuration(null), '0:00');
+
+    assert.deepEqual(classifyVideoOrientation(1920, 1080), {
+      kind: 'landscape',
+      label: '16:9 Landscape',
+    });
+    assert.deepEqual(classifyVideoOrientation(1080, 1920), {
+      kind: 'portrait',
+      label: '9:16 Vertical / Reels',
+    });
+    assert.deepEqual(classifyVideoOrientation(1080, 1080), {
+      kind: 'square',
+      label: '1:1 Square',
+    });
+  });
+
+  it('suggests clean video titles from uploaded filenames', () => {
+    assert.equal(suggestTitleFromFilename('dhaka_traffic_report-2026.mp4'), 'Dhaka traffic report 2026');
+    assert.equal(suggestTitleFromFilename('   '), '');
+  });
+
+  it('detects already-deleted Graph API video responses and summarizes delete outcomes', () => {
+    assert.equal(isFacebookVideoAlreadyDeletedError(404, 'Not found'), true);
+    assert.equal(
+      isFacebookVideoAlreadyDeletedError(400, '(#100) Unsupported delete request. Object does not exist.'),
+      true,
+    );
+    assert.equal(isFacebookVideoAlreadyDeletedError(401, 'Invalid OAuth access token.'), false);
+
+    const allGone = summarizeFacebookVideoDeleteOutcome({
+      deletedCount: 5,
+      alreadyMissingCount: 1,
+      failedCount: 0,
+    });
+    assert.equal(allGone.removedBroadcast, true);
+    assert.match(allGone.message, /6 Facebook page\(s\)/i);
+
+    const partialFail = summarizeFacebookVideoDeleteOutcome({
+      deletedCount: 4,
+      alreadyMissingCount: 0,
+      failedCount: 2,
+    });
+    assert.equal(partialFail.removedBroadcast, false);
+    assert.match(partialFail.message, /2 page\(s\) could not be removed/i);
+  });
+
+  it('validates PNG/JPG/WebP watermark logo data URLs and blocks SVG/spoofed payloads', () => {
+    const valid = parseWatermarkLogoDataUrl(`data:image/png;base64,${TINY_VALID_PNG_BASE64}`);
+    assert.equal(valid.mimeType, 'image/png');
+    assert.equal(valid.extension, 'png');
+    assert.ok(valid.bytes.length > 16);
+
+    assert.throws(
+      () => parseWatermarkLogoDataUrl('data:image/svg+xml;base64,PHN2Zz48L3N2Zz4='),
+      /PNG, JPG, or WebP/i,
+    );
+
+    const fakePngBase64 = Buffer.from('<script>alert(1)</script>').toString('base64');
+    assert.throws(
+      () => parseWatermarkLogoDataUrl(`data:image/png;base64,${fakePngBase64}`),
+      /signature/i,
+    );
+  });
+
+  it('builds safe clamped FFmpeg filter_complex strings for all 4 corners', () => {
+    const topRight = buildFfmpegWatermarkFilterComplex({
+      position: 'top-right',
+      scalePct: 20,
+      opacity: 85,
+      marginPx: 16,
+    });
+    assert.match(topRight, /scale2ref=w=trunc\(iw\*0\.20\):h=trunc\(ow\/mdar\/2\)\*2/);
+    assert.match(topRight, /aa=0\.85/);
+    assert.match(topRight, /overlay=x=W-w-16:y=16:repeatlast=1:format=auto/);
+
+    const clamped = buildFfmpegWatermarkFilterComplex({
+      position: 'bottom-left',
+      scalePct: 99,
+      opacity: 5,
+    });
+    assert.match(clamped, /iw\*0\.35/);
+    assert.match(clamped, /aa=0\.30/);
+    assert.match(clamped, /overlay=x=24:y=H-h-24/);
+  });
+
+  it('stamps a per-page logo onto a real synthetic MP4 buffer using ffmpeg', async () => {
+    const { stdout } = await execFileAsync(
+      'ffmpeg',
+      [
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=navy:s=320x180:d=0.4',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        '-movflags',
+        'frag_keyframe+empty_moov',
+        '-f',
+        'mp4',
+        'pipe:1',
+      ],
+      { encoding: 'buffer', maxBuffer: 5 * 1024 * 1024 },
+    );
+
+    const stamped = await stampWatermarkOnVideoBuffer({
+      videoBuffer: stdout,
+      logoDataUrl: `data:image/png;base64,${TINY_VALID_PNG_BASE64}`,
+      position: 'top-left',
+      scalePct: 18,
+      opacity: 90,
+    });
+
+    assert.ok(Buffer.isBuffer(stamped));
+    assert.ok(stamped.length > 500);
+    // Verify MP4 ftyp header box
+    assert.equal(stamped.subarray(4, 8).toString('ascii'), 'ftyp');
   });
 });

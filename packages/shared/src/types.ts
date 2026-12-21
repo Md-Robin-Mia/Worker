@@ -344,6 +344,12 @@ export interface IAdminTargetMissOverview {
   workers: IAdminTargetMissWorkerSummary[];
 }
 
+export type FacebookWatermarkPosition =
+  | 'top-right'
+  | 'top-left'
+  | 'bottom-right'
+  | 'bottom-left';
+
 export interface IFacebookPublisherPage {
   _id: string;
   name: string;
@@ -355,6 +361,11 @@ export interface IFacebookPublisherPage {
   defaultStatus: 'publish' | 'draft';
   linkedFacebookPageId?: string | null;
   linkedFacebookPageName?: string | null;
+  watermarkLogoDataUrl?: string | null;
+  hasWatermarkLogo?: boolean;
+  watermarkPosition?: FacebookWatermarkPosition;
+  watermarkScalePct?: number;
+  watermarkOpacity?: number;
   active: boolean;
   lastCheckedAt?: string | null;
   lastStatus?: 'connected' | 'error' | 'untested';
@@ -374,6 +385,8 @@ export interface IFacebookVideoPublishResult {
   publishedUrl?: string | null;
   fbStatus?: string | null;
   publishError?: string | null;
+  logoApplied?: boolean;
+  usedCustomPageVideo?: boolean;
   autoSubmitAttempted: boolean;
   submitSuccess: boolean;
   submissionId?: string | null;
@@ -386,10 +399,11 @@ export interface IFacebookVideoBroadcast {
   title: string;
   description: string;
   category: string;
-  videoSourceType: 'url' | 'upload';
+  videoSourceType: 'url' | 'upload' | 'per-page';
   videoUrl?: string | null;
   videoFileName?: string | null;
   thumbnailUrl?: string | null;
+  applyPageWatermarks?: boolean;
   status: 'publish' | 'draft';
   autoSubmit: boolean;
   authorId: string;

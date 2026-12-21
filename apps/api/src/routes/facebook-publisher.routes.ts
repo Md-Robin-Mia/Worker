@@ -9,9 +9,11 @@ import { validateBody } from '../middleware/validate';
 import {
   createFacebookPublisherPages,
   deleteFacebookPublisherPage,
+  deleteFacebookVideoBroadcast,
   getFacebookVideoHistory,
   listFacebookPublisherPages,
   publishFacebookVideo,
+  testAllFacebookPublisherPages,
   testFacebookPublisherPageConnection,
   updateFacebookPublisherPage,
   updateFacebookVideoBroadcast,
@@ -23,12 +25,16 @@ router.use(authenticate);
 
 router.get('/pages', listFacebookPublisherPages);
 router.post('/pages', requireRole(UserRole.SUPER_ADMIN, UserRole.MANAGER), createFacebookPublisherPages);
+router.post('/pages/test-all', requireRole(UserRole.SUPER_ADMIN, UserRole.MANAGER), testAllFacebookPublisherPages);
 router.put('/pages/:id', requireRole(UserRole.SUPER_ADMIN, UserRole.MANAGER), updateFacebookPublisherPage);
 router.delete('/pages/:id', requireRole(UserRole.SUPER_ADMIN, UserRole.MANAGER), deleteFacebookPublisherPage);
+router.post('/pages/:id/delete', requireRole(UserRole.SUPER_ADMIN, UserRole.MANAGER), deleteFacebookPublisherPage);
 router.post('/pages/:id/test', requireRole(UserRole.SUPER_ADMIN, UserRole.MANAGER), testFacebookPublisherPageConnection);
 router.post('/publish', validateBody(FacebookVideoBroadcastSchema), publishFacebookVideo);
 router.get('/history', getFacebookVideoHistory);
 router.put('/history/:id', validateBody(FacebookVideoBroadcastUpdateSchema), updateFacebookVideoBroadcast);
 router.patch('/history/:id', validateBody(FacebookVideoBroadcastUpdateSchema), updateFacebookVideoBroadcast);
+router.delete('/history/:id', deleteFacebookVideoBroadcast);
+router.post('/history/:id/delete', deleteFacebookVideoBroadcast);
 
 export default router;

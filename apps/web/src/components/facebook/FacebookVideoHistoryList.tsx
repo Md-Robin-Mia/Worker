@@ -11,22 +11,28 @@ import {
   ChevronUp,
   Copy,
   ExternalLink,
+  Loader2,
   Pencil,
   Search,
+  Trash2,
 } from 'lucide-react';
 
 interface FacebookVideoHistoryListProps {
   history: IFacebookVideoBroadcast[];
   currentUserId?: string;
   currentUserRole?: string;
+  deletingId?: string | null;
   onEditBroadcast?: (broadcast: IFacebookVideoBroadcast) => void;
+  onDeleteBroadcast?: (broadcast: IFacebookVideoBroadcast) => void;
 }
 
 export function FacebookVideoHistoryList({
   history,
   currentUserId,
   currentUserRole,
+  deletingId = null,
   onEditBroadcast,
+  onDeleteBroadcast,
 }: FacebookVideoHistoryListProps) {
   const [expandedId, setExpandedId] = useState<string | null>(history[0]?._id ?? null);
   const [search, setSearch] = useState('');
@@ -150,6 +156,11 @@ export function FacebookVideoHistoryList({
             item.totalPages > 0 ? Math.round((item.publishedCount / item.totalPages) * 100) : 0;
           const barColor =
             ratio === 100 ? 'bg-emerald-500' : ratio === 0 ? 'bg-rose-500' : 'bg-[#1877F2]';
+          const canManage = canUserEditFacebookVideoBroadcast(
+            { id: currentUserId || '', role: currentUserRole || '' },
+            item,
+          );
+          const isDeletingThis = deletingId === item._id;
 
           return (
             <article
@@ -174,6 +185,12 @@ export function FacebookVideoHistoryList({
                       dateStyle: 'medium',
                       timeStyle: 'short',
                     })}
+                    <span aria-hidden="true"> · </span>
+                    {item.videoSourceType === 'upload'
+                      ? 'Uploaded MP4'
+                      : item.videoSourceType === 'per-page'
+                        ? 'Per-Page Videos'
+                        : 'Video URL'}
                     {(item.editCount || 0) > 0 && (
                       <>
                         <span aria-hidden="true"> · </span>
@@ -207,26 +224,41 @@ export function FacebookVideoHistoryList({
 
               {isExpanded && (
                 <div className="border-t border-slate-200/70 bg-slate-50/50 px-5 py-4">
+                  {item.description && (
+                    <p className="mb-3 line-clamp-2 text-xs text-slate-600">
+                      {item.description}
+                    </p>
+                  )}
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-medium text-slate-600 tabular-nums">
                       {linksCount} live Facebook video link(s)
                     </span>
                     <div className="flex flex-wrap items-center gap-2">
-                      {onEditBroadcast &&
-                        item.publishedCount > 0 &&
-                        canUserEditFacebookVideoBroadcast(
-                          { id: currentUserId || '', role: currentUserRole || '' },
-                          item,
-                        ) && (
-                          <button
-                            type="button"
-                            onClick={() => onEditBroadcast(item)}
-                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#1877F2] to-[#2D49D8] px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:opacity-95 whitespace-nowrap"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                            <span>Edit Title &amp; Caption</span>
-                          </button>
-                        )}
+                      {onEditBroadcast && item.publishedCount > 0 && canManage && (
+                        <button
+                          type="button"
+                          onClick={() => onEditBroadcast(item)}
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#1877F2] to-[#2D49D8] px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:opacity-95 whitespace-nowrap"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          <span>Edit Title &amp; Caption</span>
+                        </button>
+                      )}
+                      {onDeleteBroadcast && canManage && (
+                        <button
+                          type="button"
+                          disabled={isDeletingThis}
+                          onClick={() => onDeleteBroadcast(item)}
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100/80 disabled:opacity-60 whitespace-nowrap"
+                        >
+                          {isDeletingThis ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-3.5 w-3.5" />
+                          )}
+                          <span>Delete</span>
+                        </button>
+                      )}
                       {linksCount > 0 && (
                         <button
                           type="button"
@@ -264,7 +296,16 @@ export function FacebookVideoHistoryList({
                           return (
                             <tr key={res.pageConfigId} className="hover:bg-slate-50/70">
                               <td className="py-2.5 pl-4 pr-4 font-semibold text-slate-900">
-                                {res.pageName}
+                                <span>{res.pageName}</span>
+                                {res.usedCustomPageVideo ? (
+                                  <span className="block text-[11px] font-normal text-slate-500">
+                                    Custom page video
+                                  </span>
+                                ) : res.logoApplied ? (
+                                  <span className="block text-[11px] font-normal text-[#1877F2]">
+                                    Page logo stamped
+                                  </span>
+                                ) : null}
                               </td>
                               <td className="py-2.5 pr-4">
                                 {res.publishedUrl ? (

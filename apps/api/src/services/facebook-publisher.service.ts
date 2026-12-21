@@ -8,6 +8,7 @@ import {
   UserRole,
   assertSafeExternalVideoUrl,
   buildFacebookVideoUrl,
+  isFacebookVideoAlreadyDeletedError,
   matchFacebookPageRecord,
   normalizeFacebookPageId,
   normalizeUrl,
@@ -23,10 +24,14 @@ import { VideoSubmissionModel } from '../models/VideoSubmission';
 import { logActivity } from './activity.service';
 import { notifySuperAdminsAndManagers } from './notification.service';
 import { runWithConcurrency } from './wordpress.service';
+import {
+  downloadSafeExternalVideoBuffer,
+  stampWatermarkOnVideoBuffer,
+} from '../utils/video-watermark';
 
 const GRAPH_REQUEST_TIMEOUT_MS = 20000;
-const GRAPH_VIDEO_TIMEOUT_MS = 120000;
-const VIDEO_BROADCAST_CONCURRENCY = 3;
+const GRAPH_VIDEO_TIMEOUT_MS = 300000;
+const VIDEO_BROADCAST_CONCURRENCY = 2;
 
 let ephemeralSecretBytes: Buffer | null = null;
 
@@ -230,7 +235,10 @@ export async function publishVideoToSingleFacebookPage(
   payload: {
     title: string;
     description: string;
-    videoUrl: string;
+    videoUrl?: string;
+    videoBuffer?: Buffer | Uint8Array;
+    videoFileName?: string;
+    videoMimeType?: string;
     thumbnailUrl?: string;
     status: 'publish' | 'draft';
   },
@@ -243,38 +251,72 @@ export async function publishVideoToSingleFacebookPage(
 }> {
   const cleanId = normalizeFacebookPageId(pageConfig.fbPageId);
   const accessToken = decryptFacebookToken(pageConfig.encryptedAccessToken);
-  const safeVideoUrl = assertSafeExternalVideoUrl(payload.videoUrl);
   const safeThumbUrl = payload.thumbnailUrl?.trim()
     ? assertSafeExternalVideoUrl(payload.thumbnailUrl.trim())
     : '';
 
   const endpoint = `https://graph-video.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/${encodeURIComponent(cleanId)}/videos`;
-  const form = new URLSearchParams();
-  form.set('access_token', accessToken);
-  form.set('file_url', safeVideoUrl);
-  form.set('title', payload.title.trim());
-  if (payload.description.trim()) {
-    form.set('description', payload.description.trim());
-  }
-  if (safeThumbUrl) {
-    form.set('thumb', safeThumbUrl);
-  }
-  if (payload.status === 'draft') {
-    form.set('published', 'false');
-    form.set('unpublished_content_type', 'DRAFT');
-  } else {
-    form.set('published', 'true');
-  }
+  let res: Response;
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-      Accept: 'application/json',
-    },
-    body: form.toString(),
-    signal: AbortSignal.timeout(GRAPH_VIDEO_TIMEOUT_MS),
-  });
+  if (payload.videoBuffer && payload.videoBuffer.byteLength > 0) {
+    const form = new FormData();
+    form.append('access_token', accessToken);
+    form.append('title', payload.title.trim());
+    if (payload.description.trim()) {
+      form.append('description', payload.description.trim());
+    }
+    if (payload.status === 'draft') {
+      form.append('published', 'false');
+      form.append('unpublished_content_type', 'DRAFT');
+    } else {
+      form.append('published', 'true');
+    }
+    const copyBytes = new Uint8Array(payload.videoBuffer);
+    form.append(
+      'source',
+      new Blob([copyBytes], { type: payload.videoMimeType || 'video/mp4' }),
+      payload.videoFileName || 'video.mp4',
+    );
+    res = await fetch(endpoint, {
+      method: 'POST',
+      body: form,
+      signal: AbortSignal.timeout(GRAPH_VIDEO_TIMEOUT_MS),
+    });
+  } else {
+    if (!payload.videoUrl?.trim()) {
+      return {
+        success: false,
+        error: 'No video file or URL provided for this Facebook page.',
+      };
+    }
+    const safeVideoUrl = assertSafeExternalVideoUrl(payload.videoUrl);
+    const form = new URLSearchParams();
+    form.set('access_token', accessToken);
+    form.set('file_url', safeVideoUrl);
+    form.set('title', payload.title.trim());
+    if (payload.description.trim()) {
+      form.set('description', payload.description.trim());
+    }
+    if (safeThumbUrl) {
+      form.set('thumb', safeThumbUrl);
+    }
+    if (payload.status === 'draft') {
+      form.set('published', 'false');
+      form.set('unpublished_content_type', 'DRAFT');
+    } else {
+      form.set('published', 'true');
+    }
+
+    res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Accept: 'application/json',
+      },
+      body: form.toString(),
+      signal: AbortSignal.timeout(GRAPH_VIDEO_TIMEOUT_MS),
+    });
+  }
 
   const text = await res.text();
   if (!res.ok) {
@@ -398,7 +440,9 @@ export async function publishFacebookVideoBroadcast(params: {
   title: string;
   description: string;
   category: string;
-  videoUrl: string;
+  videoUrl?: string;
+  pageVideoUrls?: Record<string, string>;
+  applyPageWatermarks?: boolean;
   thumbnailUrl?: string;
   status: 'publish' | 'draft';
   autoSubmit: boolean;
@@ -411,12 +455,26 @@ export async function publishFacebookVideoBroadcast(params: {
   ipAddress?: string;
   userAgent?: string;
 }): Promise<IFacebookVideoPublishResult[]> {
+  const applyWatermarks = params.applyPageWatermarks !== false;
+  let sharedSourcePromise: Promise<{ buffer: Buffer; mimeType: string }> | null = null;
+  const getSharedSourceBuffer = () => {
+    if (!params.videoUrl?.trim()) {
+      throw new Error('Master video URL is required when watermarking without a per-page video.');
+    }
+    if (!sharedSourcePromise) {
+      sharedSourcePromise = downloadSafeExternalVideoBuffer(params.videoUrl.trim());
+    }
+    return sharedSourcePromise;
+  };
+
   const results = await runWithConcurrency(
     params.pages,
     VIDEO_BROADCAST_CONCURRENCY,
     async (pageConfig) => {
+      const pageIdStr = pageConfig._id.toString();
+      const customPageUrl = params.pageVideoUrls?.[pageIdStr]?.trim() || '';
       const result: IFacebookVideoPublishResult = {
-        pageConfigId: pageConfig._id.toString(),
+        pageConfigId: pageIdStr,
         pageName: pageConfig.name,
         fbPageId: pageConfig.fbPageId,
         pageUrl: pageConfig.pageUrl,
@@ -425,6 +483,8 @@ export async function publishFacebookVideoBroadcast(params: {
         publishedUrl: null,
         fbStatus: null,
         publishError: null,
+        logoApplied: false,
+        usedCustomPageVideo: Boolean(customPageUrl),
         autoSubmitAttempted: false,
         submitSuccess: false,
         submissionId: null,
@@ -435,13 +495,42 @@ export async function publishFacebookVideoBroadcast(params: {
       };
 
       try {
-        const fbRes = await publishVideoToSingleFacebookPage(pageConfig, {
-          title: params.title,
-          description: params.description,
-          videoUrl: params.videoUrl,
-          thumbnailUrl: params.thumbnailUrl,
-          status: params.status,
-        });
+        let fbRes;
+        if (customPageUrl) {
+          fbRes = await publishVideoToSingleFacebookPage(pageConfig, {
+            title: params.title,
+            description: params.description,
+            videoUrl: customPageUrl,
+            thumbnailUrl: params.thumbnailUrl,
+            status: params.status,
+          });
+        } else if (applyWatermarks && pageConfig.watermarkLogoDataUrl) {
+          const downloaded = await getSharedSourceBuffer();
+          const brandedBuffer = await stampWatermarkOnVideoBuffer({
+            videoBuffer: downloaded.buffer,
+            logoDataUrl: pageConfig.watermarkLogoDataUrl,
+            position: pageConfig.watermarkPosition || 'top-right',
+            scalePct: pageConfig.watermarkScalePct || 14,
+            opacity: pageConfig.watermarkOpacity || 92,
+          });
+          result.logoApplied = true;
+          fbRes = await publishVideoToSingleFacebookPage(pageConfig, {
+            title: params.title,
+            description: params.description,
+            videoBuffer: brandedBuffer,
+            videoFileName: `${pageConfig.fbPageId}_branded.mp4`,
+            videoMimeType: 'video/mp4',
+            status: params.status,
+          });
+        } else {
+          fbRes = await publishVideoToSingleFacebookPage(pageConfig, {
+            title: params.title,
+            description: params.description,
+            videoUrl: params.videoUrl,
+            thumbnailUrl: params.thumbnailUrl,
+            status: params.status,
+          });
+        }
 
         if (!fbRes.success) {
           result.publishError = fbRes.error || 'Failed to publish video to Facebook';
@@ -640,4 +729,125 @@ export async function updateFacebookVideoBroadcastResults(params: {
   );
 
   return { results: updatedResults, updatedCount, failedCount };
+}
+
+export async function deleteSingleFacebookVideo(
+  pageConfig: IFacebookPublisherPageDocument,
+  existingResult: IFacebookVideoPublishResult,
+): Promise<{
+  outcome: 'deleted' | 'already_missing' | 'failed';
+  error?: string;
+}> {
+  const fbVideoId = existingResult.fbVideoId ? String(existingResult.fbVideoId).trim() : '';
+  if (!/^\d{5,30}$/.test(fbVideoId)) {
+    return { outcome: 'already_missing' };
+  }
+
+  const accessToken = decryptFacebookToken(pageConfig.encryptedAccessToken);
+  const endpoint = new URL(
+    `https://graph.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/${encodeURIComponent(fbVideoId)}`,
+  );
+  endpoint.searchParams.set('access_token', accessToken);
+
+  const res = await fetch(endpoint.href, {
+    method: 'DELETE',
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(GRAPH_REQUEST_TIMEOUT_MS),
+  });
+
+  const text = await res.text();
+  if (!res.ok) {
+    const formatted = formatGraphError(res.status, text);
+    if (isFacebookVideoAlreadyDeletedError(res.status, formatted)) {
+      return { outcome: 'already_missing' };
+    }
+    return { outcome: 'failed', error: formatted };
+  }
+
+  return { outcome: 'deleted' };
+}
+
+export async function deleteFacebookVideoBroadcastResults(params: {
+  results: IFacebookVideoPublishResult[];
+}): Promise<{
+  remainingResults: IFacebookVideoPublishResult[];
+  deletedCount: number;
+  alreadyMissingCount: number;
+  failedCount: number;
+}> {
+  const pageConfigIds = Array.from(
+    new Set(
+      params.results
+        .map((r) => r.pageConfigId)
+        .filter((id) => mongoose.Types.ObjectId.isValid(id)),
+    ),
+  );
+  const pageDocs = (await FacebookPublisherPageModel.find({
+    _id: { $in: pageConfigIds },
+  }).select('+encryptedAccessToken')) as IFacebookPublisherPageDocument[];
+  const pageMap = new Map(pageDocs.map((p) => [p._id.toString(), p]));
+
+  let deletedCount = 0;
+  let alreadyMissingCount = 0;
+  let failedCount = 0;
+
+  const processed = await runWithConcurrency(
+    params.results,
+    VIDEO_BROADCAST_CONCURRENCY,
+    async (existing) => {
+      if (!existing.publishSuccess && !existing.fbVideoId) {
+        return { keep: false, item: existing };
+      }
+
+      const pageConfig = pageMap.get(existing.pageConfigId);
+      if (!pageConfig) {
+        alreadyMissingCount += 1;
+        return { keep: false, item: existing };
+      }
+
+      let outcome: { outcome: 'deleted' | 'already_missing' | 'failed'; error?: string };
+      try {
+        outcome = await deleteSingleFacebookVideo(pageConfig, existing);
+      } catch (err: any) {
+        outcome = {
+          outcome: 'failed',
+          error: err?.message || 'Unexpected error deleting Facebook video',
+        };
+      }
+
+      if (outcome.outcome === 'failed') {
+        failedCount += 1;
+        return {
+          keep: true,
+          item: {
+            ...existing,
+            publishError: outcome.error || 'Could not delete video from Facebook',
+          },
+        };
+      }
+
+      if (outcome.outcome === 'deleted') {
+        deletedCount += 1;
+      } else {
+        alreadyMissingCount += 1;
+      }
+
+      if (existing.submissionId && mongoose.Types.ObjectId.isValid(existing.submissionId)) {
+        const deletedSub = await VideoSubmissionModel.findByIdAndDelete(
+          existing.submissionId,
+        ).catch(() => null);
+        if (deletedSub?.facebookPageId) {
+          await FacebookPageModel.findOneAndUpdate(
+            { _id: deletedSub.facebookPageId, totalVideosCount: { $gt: 0 } },
+            { $inc: { totalVideosCount: -1 } },
+          ).catch(() => null);
+        }
+      }
+
+      return { keep: false, item: existing };
+    },
+  );
+
+  const remainingResults = processed.filter((entry) => entry.keep).map((entry) => entry.item);
+  return { remainingResults, deletedCount, alreadyMissingCount, failedCount };
 }

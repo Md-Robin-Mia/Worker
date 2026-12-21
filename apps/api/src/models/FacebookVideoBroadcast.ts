@@ -5,10 +5,11 @@ export interface IFacebookVideoBroadcastDocument extends Document {
   title: string;
   description: string;
   category: string;
-  videoSourceType: 'url' | 'upload';
+  videoSourceType: 'url' | 'upload' | 'per-page';
   videoUrl?: string | null;
   videoFileName?: string | null;
   thumbnailUrl?: string | null;
+  applyPageWatermarks?: boolean;
   status: 'publish' | 'draft';
   autoSubmit: boolean;
   authorId: mongoose.Types.ObjectId;
@@ -38,6 +39,8 @@ const FacebookVideoPublishResultSchema = new Schema<IFacebookVideoPublishResult>
     publishedUrl: { type: String, default: null },
     fbStatus: { type: String, default: null },
     publishError: { type: String, default: null },
+    logoApplied: { type: Boolean, default: false },
+    usedCustomPageVideo: { type: Boolean, default: false },
     autoSubmitAttempted: { type: Boolean, required: true, default: false },
     submitSuccess: { type: Boolean, required: true, default: false },
     submissionId: { type: String, default: null },
@@ -52,10 +55,11 @@ const FacebookVideoBroadcastSchema = new Schema<IFacebookVideoBroadcastDocument>
     title: { type: String, required: true, trim: true },
     description: { type: String, default: '' },
     category: { type: String, required: true, trim: true },
-    videoSourceType: { type: String, enum: ['url', 'upload'], default: 'url' },
+    videoSourceType: { type: String, enum: ['url', 'upload', 'per-page'], default: 'url' },
     videoUrl: { type: String, default: null },
     videoFileName: { type: String, default: null },
     thumbnailUrl: { type: String, default: null },
+    applyPageWatermarks: { type: Boolean, default: true },
     status: { type: String, enum: ['publish', 'draft'], default: 'publish' },
     autoSubmit: { type: Boolean, default: true },
     authorId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },

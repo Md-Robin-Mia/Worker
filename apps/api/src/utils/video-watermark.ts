@@ -1,0 +1,161 @@
+import { execFile } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import {
+  MAX_FACEBOOK_VIDEO_UPLOAD_BYTES,
+  assertSafeExternalVideoUrl,
+  buildFfmpegWatermarkFilterComplex,
+  parseWatermarkLogoDataUrl,
+  type FacebookWatermarkPosition,
+} from '@newswork/shared';
+
+const execFileAsync = promisify(execFile);
+const FFMPEG_TIMEOUT_MS = 180_000;
+
+function ensureConfinedPath(baseDir: string, fileName: string): string {
+  const resolvedBase = path.resolve(baseDir);
+  const resolvedTarget = path.resolve(resolvedBase, fileName);
+  if (!resolvedTarget.startsWith(`${resolvedBase}${path.sep}`)) {
+    throw new Error('Invalid temporary file path.');
+  }
+  return resolvedTarget;
+}
+
+export async function stampWatermarkOnVideoBuffer(params: {
+  videoBuffer: Uint8Array;
+  logoDataUrl: string;
+  position?: FacebookWatermarkPosition;
+  scalePct?: number;
+  opacity?: number;
+}): Promise<Buffer> {
+  const parsedLogo = parseWatermarkLogoDataUrl(params.logoDataUrl);
+  const filterComplex = buildFfmpegWatermarkFilterComplex({
+    position: params.position,
+    scalePct: params.scalePct,
+    opacity: params.opacity,
+  });
+
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'newswork-fb-wm-'));
+  try {
+    const inputPath = ensureConfinedPath(tmpDir, 'input.video');
+    const logoPath = ensureConfinedPath(tmpDir, `logo.${parsedLogo.extension}`);
+    const outputPath = ensureConfinedPath(tmpDir, 'output.mp4');
+
+    await Promise.all([
+      fs.writeFile(inputPath, params.videoBuffer),
+      fs.writeFile(logoPath, parsedLogo.bytes),
+    ]);
+
+    const args = [
+      '-y',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-i',
+      inputPath,
+      '-i',
+      logoPath,
+      '-filter_complex',
+      filterComplex,
+      '-map',
+      '0:v:0',
+      '-map',
+      '0:a?',
+      '-c:v',
+      'libx264',
+      '-preset',
+      'veryfast',
+      '-crf',
+      '22',
+      '-pix_fmt',
+      'yuv420p',
+      '-c:a',
+      'aac',
+      '-b:a',
+      '128k',
+      '-movflags',
+      '+faststart',
+      outputPath,
+    ];
+
+    await execFileAsync('ffmpeg', args, {
+      timeout: FFMPEG_TIMEOUT_MS,
+      maxBuffer: 4 * 1024 * 1024,
+    });
+
+    const branded = await fs.readFile(outputPath);
+    if (branded.length === 0) {
+      throw new Error('FFmpeg produced an empty video file.');
+    }
+    if (branded.length > MAX_FACEBOOK_VIDEO_UPLOAD_BYTES) {
+      throw new Error('Branded video exceeds the 200 MB upload limit.');
+    }
+    return branded;
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => null);
+  }
+}
+
+export async function downloadSafeExternalVideoBuffer(
+  rawUrl: string,
+  maxBytes: number = MAX_FACEBOOK_VIDEO_UPLOAD_BYTES,
+): Promise<{ buffer: Buffer; mimeType: string }> {
+  let currentUrl = assertSafeExternalVideoUrl(rawUrl);
+
+  for (let hop = 0; hop < 4; hop += 1) {
+    const res = await fetch(currentUrl, {
+      method: 'GET',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(120_000),
+    });
+
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location');
+      if (!location) {
+        throw new Error('Video CDN returned an incomplete redirect.');
+      }
+      const nextHref = new URL(location, currentUrl).href;
+      currentUrl = assertSafeExternalVideoUrl(nextHref);
+      continue;
+    }
+
+    if (!res.ok) {
+      throw new Error(`Could not download source video URL (HTTP ${res.status}).`);
+    }
+
+    const declaredLength = Number(res.headers.get('content-length') || '0');
+    if (declaredLength > maxBytes) {
+      throw new Error('Source video exceeds the 200 MB limit for automatic logo stamping.');
+    }
+
+    const mimeType =
+      res.headers.get('content-type')?.split(';')[0].trim().toLowerCase() || 'video/mp4';
+
+    if (!res.body) {
+      throw new Error('Source video URL returned an empty response body.');
+    }
+
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => null);
+          throw new Error('Source video exceeds the 200 MB limit for automatic logo stamping.');
+        }
+        chunks.push(value);
+      }
+    }
+
+    return { buffer: Buffer.concat(chunks, total), mimeType };
+  }
+
+  throw new Error('Too many redirects while fetching source video.');
+}

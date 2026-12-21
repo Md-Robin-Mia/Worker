@@ -5,24 +5,36 @@ import {
   CATEGORIES,
   MAX_FACEBOOK_VIDEO_UPLOAD_BYTES,
   canUserEditFacebookVideoBroadcast,
+  classifyVideoOrientation,
+  formatVideoDuration,
   isAllowedFacebookVideoFile,
+  suggestTitleFromFilename,
   type IFacebookPublisherPage,
   type IFacebookVideoBroadcast,
 } from '@newswork/shared';
 import { Link } from '@/i18n/routing';
 import { apiRequest } from '@/lib/api';
+import { FacebookFeedPreviewModal } from './FacebookFeedPreviewModal';
 import {
+  Check,
   CheckCircle2,
+  Copy,
+  Eraser,
   ExternalLink,
+  Eye,
   Film,
+  Layers,
   Link2,
   Loader2,
   Pencil,
+  RefreshCw,
   RotateCcw,
   Save,
   Search,
   Send,
   Settings2,
+  Sparkles,
+  Trash2,
   Upload,
   X,
   XCircle,
@@ -44,13 +56,32 @@ interface FacebookVideoComposerProps {
   currentUserRole?: string;
   isAdminOrManager: boolean;
   editingBroadcast?: IFacebookVideoBroadcast | null;
+  deletingBroadcastId?: string | null;
+  lastDeleteResult?: {
+    deletedId: string;
+    removedBroadcast: boolean;
+    broadcast?: IFacebookVideoBroadcast | null;
+    nonce: number;
+  } | null;
   onCancelEdit?: () => void;
   onEditLatest?: (broadcast: IFacebookVideoBroadcast) => void;
+  onDeleteLatest?: (broadcast: IFacebookVideoBroadcast) => void;
   onManagePages: () => void;
   onBroadcastSuccess: (broadcast: IFacebookVideoBroadcast) => void;
   onUpdateSuccess?: (broadcast: IFacebookVideoBroadcast) => void;
   onFeedback: (feedback: { type: 'success' | 'error'; message: string } | null) => void;
 }
+
+const DRAFT_STORAGE_KEY = 'newswork_fb_video_draft_v1';
+
+const CAPTION_QUICK_CHIPS = [
+  '#ব্রেকিংনিউজ',
+  '#বাংলাদেশ',
+  '#সর্বশেষ',
+  '#ভিডিওনিউজ',
+  '#খবর',
+  '📌 বিস্তারিত কমেন্টে...',
+];
 
 function getPageInitials(name: string): string {
   const words = name
@@ -75,6 +106,61 @@ function createIdempotencyKey(): string {
   return `fb-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function uploadVideoWithProgress(
+  formData: FormData,
+  token: string | null,
+  onProgress: (info: { loaded: number; total: number; percent: number }) => void,
+): Promise<{ success: boolean; data?: IFacebookVideoBroadcast; message?: string }> {
+  return new Promise((resolve) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/facebook-publisher/publish', true);
+    xhr.withCredentials = true;
+    if (token) {
+      xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    }
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) {
+        const percent = Math.min(100, Math.round((event.loaded / event.total) * 100));
+        onProgress({ loaded: event.loaded, total: event.total, percent });
+      }
+    };
+
+    xhr.onload = () => {
+      try {
+        const parsed = JSON.parse(xhr.responseText || '{}');
+        if (parsed && typeof parsed === 'object') {
+          resolve(parsed);
+          return;
+        }
+      } catch {
+        // Non-JSON response
+      }
+      resolve({
+        success: false,
+        message: `Upload failed with status ${xhr.status || 500}`,
+      });
+    };
+
+    xhr.onerror = () => {
+      resolve({
+        success: false,
+        message: 'Network connection interrupted while uploading video.',
+      });
+    };
+
+    xhr.ontimeout = () => {
+      resolve({
+        success: false,
+        message: 'Upload timed out. Try a smaller file or paste a Video URL.',
+      });
+    };
+
+    xhr.timeout = 300000;
+    xhr.send(formData);
+  });
+}
+
 export function FacebookVideoComposer({
   pages,
   workers,
@@ -82,8 +168,11 @@ export function FacebookVideoComposer({
   currentUserRole,
   isAdminOrManager,
   editingBroadcast = null,
+  deletingBroadcastId = null,
+  lastDeleteResult = null,
   onCancelEdit,
   onEditLatest,
+  onDeleteLatest,
   onManagePages,
   onBroadcastSuccess,
   onUpdateSuccess,
@@ -100,11 +189,23 @@ export function FacebookVideoComposer({
     return selectedIds.filter((id) => activeSet.has(id));
   }, [activePages, hasCustomizedSelection, selectedIds]);
 
-  const [sourceMode, setSourceMode] = useState<'url' | 'upload'>('upload');
+  const [sourceMode, setSourceMode] = useState<'url' | 'upload' | 'per-page'>('upload');
   const [videoUrl, setVideoUrl] = useState('');
   const [thumbnailUrl, setThumbnailUrl] = useState('');
+  const [thumbPreviewError, setThumbPreviewError] = useState(false);
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [videoPreviewUrl, setVideoPreviewUrl] = useState<string | null>(null);
+  const [applyPageWatermarks, setApplyPageWatermarks] = useState(true);
+  const [pageVideoFiles, setPageVideoFiles] = useState<Record<string, File | null>>({});
+  const [pageVideoUrls, setPageVideoUrls] = useState<Record<string, string>>({});
+  const [pageVideoErrors, setPageVideoErrors] = useState<Record<string, string>>({});
+  const [pageVideoPreviewUrls, setPageVideoPreviewUrls] = useState<Record<string, string | null>>({});
+  const [videoMeta, setVideoMeta] = useState<{
+    duration: number;
+    width: number;
+    height: number;
+    orientationLabel: string;
+  } | null>(null);
   const [isDraggingVideo, setIsDraggingVideo] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -116,20 +217,145 @@ export function FacebookVideoComposer({
   const [autoSubmit, setAutoSubmit] = useState(true);
   const [creditWorkerId, setCreditWorkerId] = useState('');
   const [pageSearch, setPageSearch] = useState('');
+  const [pageFilter, setPageFilter] = useState<'all' | 'connected' | 'attention'>('all');
   const [isPublishing, setIsPublishing] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{
+    loaded: number;
+    total: number;
+    percent: number;
+  } | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [latestBroadcast, setLatestBroadcast] = useState<IFacebookVideoBroadcast | null>(null);
+  const [copiedAll, setCopiedAll] = useState(false);
+  const [copiedRowKey, setCopiedRowKey] = useState<string | null>(null);
+
+  const draftLoadedRef = useRef(false);
   const idempotencyKeyRef = useRef<string>(createIdempotencyKey());
   const publishingLockRef = useRef(false);
+
+  // Sync delete notifications from parent
+  useEffect(() => {
+    if (!lastDeleteResult) return;
+    setLatestBroadcast((prev) => {
+      if (!prev || prev._id !== lastDeleteResult.deletedId) return prev;
+      return lastDeleteResult.removedBroadcast
+        ? null
+        : lastDeleteResult.broadcast ?? prev;
+    });
+  }, [lastDeleteResult]);
+
+  // Restore saved local draft on initial mount
+  useEffect(() => {
+    if (draftLoadedRef.current || isEditing || typeof window === 'undefined') return;
+    draftLoadedRef.current = true;
+    try {
+      const raw = window.localStorage.getItem(DRAFT_STORAGE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (saved && typeof saved === 'object') {
+        if (typeof saved.title === 'string') setTitle(saved.title);
+        if (typeof saved.description === 'string') setDescription(saved.description);
+        if (typeof saved.videoUrl === 'string') setVideoUrl(saved.videoUrl);
+        if (typeof saved.thumbnailUrl === 'string') setThumbnailUrl(saved.thumbnailUrl);
+        if (typeof saved.category === 'string' && CATEGORIES.includes(saved.category)) {
+          setCategory(saved.category);
+        }
+        if (saved.postStatus === 'draft' || saved.postStatus === 'publish') {
+          setPostStatus(saved.postStatus);
+        }
+        if (
+          saved.sourceMode === 'url' ||
+          saved.sourceMode === 'upload' ||
+          saved.sourceMode === 'per-page'
+        ) {
+          setSourceMode(saved.sourceMode);
+        }
+        if (typeof saved.applyPageWatermarks === 'boolean') {
+          setApplyPageWatermarks(saved.applyPageWatermarks);
+        }
+        if (typeof saved.autoSubmit === 'boolean') setAutoSubmit(saved.autoSubmit);
+        if (typeof saved.creditWorkerId === 'string') setCreditWorkerId(saved.creditWorkerId);
+      }
+    } catch {
+      // Ignore malformed draft
+    }
+  }, [isEditing]);
+
+  // Persist compose draft
+  useEffect(() => {
+    if (!draftLoadedRef.current || isEditing || typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(
+        DRAFT_STORAGE_KEY,
+        JSON.stringify({
+          title,
+          description,
+          category,
+          videoUrl,
+          thumbnailUrl,
+          postStatus,
+          sourceMode,
+          applyPageWatermarks,
+          autoSubmit,
+          creditWorkerId,
+        }),
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [
+    isEditing,
+    title,
+    description,
+    category,
+    videoUrl,
+    thumbnailUrl,
+    postStatus,
+    sourceMode,
+    applyPageWatermarks,
+    autoSubmit,
+    creditWorkerId,
+  ]);
 
   useEffect(() => {
     if (!videoFile) {
       setVideoPreviewUrl(null);
+      setVideoMeta(null);
       return;
     }
     const objectUrl = URL.createObjectURL(videoFile);
     setVideoPreviewUrl(objectUrl);
     return () => URL.revokeObjectURL(objectUrl);
   }, [videoFile]);
+
+  useEffect(() => {
+    const createdUrls: string[] = [];
+    const nextMap: Record<string, string | null> = {};
+    for (const [pageId, file] of Object.entries(pageVideoFiles)) {
+      if (file) {
+        const blobUrl = URL.createObjectURL(file);
+        createdUrls.push(blobUrl);
+        nextMap[pageId] = blobUrl;
+      } else {
+        const customUrl = (pageVideoUrls[pageId] || '').trim();
+        nextMap[pageId] = /^https?:\/\//i.test(customUrl) ? customUrl : null;
+      }
+    }
+    for (const [pageId, url] of Object.entries(pageVideoUrls)) {
+      if (!(pageId in nextMap)) {
+        const customUrl = (url || '').trim();
+        nextMap[pageId] = /^https?:\/\//i.test(customUrl) ? customUrl : null;
+      }
+    }
+    setPageVideoPreviewUrls(nextMap);
+    return () => {
+      createdUrls.forEach((u) => URL.revokeObjectURL(u));
+    };
+  }, [pageVideoFiles, pageVideoUrls]);
+
+  useEffect(() => {
+    setThumbPreviewError(false);
+  }, [thumbnailUrl]);
 
   useEffect(() => {
     if (!editingBroadcast) return;
@@ -139,21 +365,34 @@ export function FacebookVideoComposer({
     setPostStatus(editingBroadcast.status || 'publish');
   }, [editingBroadcast]);
 
-  const clearComposer = () => {
+  const clearComposer = (clearDraftStorage = true) => {
     setTitle('');
     setDescription('');
     setVideoUrl('');
     setThumbnailUrl('');
     setVideoFile(null);
+    setVideoMeta(null);
     setFileError(null);
+    setPageVideoFiles({});
+    setPageVideoUrls({});
+    setPageVideoErrors({});
+    setUploadProgress(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
     idempotencyKeyRef.current = createIdempotencyKey();
+    if (clearDraftStorage && typeof window !== 'undefined') {
+      try {
+        window.localStorage.removeItem(DRAFT_STORAGE_KEY);
+      } catch {
+        // Ignore
+      }
+    }
   };
 
   const handleVideoFileSelect = (file: File | null) => {
     setFileError(null);
     if (!file) {
       setVideoFile(null);
+      setVideoMeta(null);
       return;
     }
     if (!isAllowedFacebookVideoFile(file.type, file.name)) {
@@ -167,16 +406,72 @@ export function FacebookVideoComposer({
     setVideoFile(file);
   };
 
+  const handlePerPageFileSelect = (pageId: string, file: File | null) => {
+    setPageVideoErrors((prev) => {
+      const next = { ...prev };
+      delete next[pageId];
+      return next;
+    });
+    if (!file) {
+      setPageVideoFiles((prev) => ({ ...prev, [pageId]: null }));
+      return;
+    }
+    if (!isAllowedFacebookVideoFile(file.type, file.name)) {
+      setPageVideoErrors((prev) => ({
+        ...prev,
+        [pageId]: 'Invalid format (use MP4, MOV, WebM, AVI, or 3GP).',
+      }));
+      return;
+    }
+    if (file.size > MAX_FACEBOOK_VIDEO_UPLOAD_BYTES) {
+      setPageVideoErrors((prev) => ({
+        ...prev,
+        [pageId]: 'File exceeds 200 MB cap. Use an HTTPS URL instead.',
+      }));
+      return;
+    }
+    setPageVideoFiles((prev) => ({ ...prev, [pageId]: file }));
+  };
+
+  const appendCaptionChip = (snippet: string) => {
+    setDescription((prev) => {
+      const trimmed = prev.trimEnd();
+      if (!trimmed) return snippet;
+      if (trimmed.includes(snippet)) return prev;
+      const separator = snippet.startsWith('#') ? ' ' : '\n\n';
+      const combined = `${trimmed}${separator}${snippet}`;
+      return combined.slice(0, 5000);
+    });
+  };
+
+  const pageCounts = useMemo(() => {
+    let connected = 0;
+    let attention = 0;
+    for (const p of activePages) {
+      if (p.lastStatus === 'connected') connected += 1;
+      if (p.lastStatus === 'error') attention += 1;
+    }
+    return { all: activePages.length, connected, attention };
+  }, [activePages]);
+
   const filteredPages = useMemo(() => {
     const q = pageSearch.trim().toLowerCase();
-    if (!q) return activePages;
-    return activePages.filter(
-      (p) =>
+    return activePages.filter((p) => {
+      if (pageFilter === 'connected' && p.lastStatus !== 'connected') return false;
+      if (pageFilter === 'attention' && p.lastStatus !== 'error') return false;
+      if (!q) return true;
+      return (
         p.name.toLowerCase().includes(q) ||
         p.fbPageId.includes(q) ||
-        p.category.toLowerCase().includes(q),
-    );
-  }, [activePages, pageSearch]);
+        p.category.toLowerCase().includes(q)
+      );
+    });
+  }, [activePages, pageSearch, pageFilter]);
+
+  const selectedPagesObjects = useMemo(() => {
+    const idSet = new Set(effectiveSelectedIds);
+    return activePages.filter((p) => idSet.has(p._id));
+  }, [activePages, effectiveSelectedIds]);
 
   const togglePage = (id: string) => {
     setHasCustomizedSelection(true);
@@ -201,6 +496,16 @@ export function FacebookVideoComposer({
     setSelectedIds([]);
   };
 
+  const perPageReadyCount = useMemo(() => {
+    return selectedPagesObjects.filter(
+      (p) => Boolean(pageVideoFiles[p._id]) || /^https?:\/\//i.test((pageVideoUrls[p._id] || '').trim()),
+    ).length;
+  }, [selectedPagesObjects, pageVideoFiles, pageVideoUrls]);
+
+  const selectedWithLogosCount = useMemo(() => {
+    return selectedPagesObjects.filter((p) => Boolean(p.hasWatermarkLogo || p.watermarkLogoDataUrl)).length;
+  }, [selectedPagesObjects]);
+
   const readiness = useMemo(() => {
     if (isEditing) {
       return {
@@ -209,14 +514,38 @@ export function FacebookVideoComposer({
         hasPages: true,
       };
     }
+    const hasVideo =
+      sourceMode === 'upload'
+        ? Boolean(videoFile)
+        : sourceMode === 'url'
+          ? /^https?:\/\//i.test(videoUrl.trim())
+          : selectedPagesObjects.length > 0 && perPageReadyCount === selectedPagesObjects.length;
+
     return {
       hasTitle: title.trim().length >= 3,
-      hasVideo: sourceMode === 'upload' ? Boolean(videoFile) : /^https?:\/\//i.test(videoUrl.trim()),
+      hasVideo,
       hasPages: effectiveSelectedIds.length > 0,
     };
-  }, [isEditing, title, sourceMode, videoFile, videoUrl, effectiveSelectedIds.length]);
+  }, [
+    isEditing,
+    title,
+    sourceMode,
+    videoFile,
+    videoUrl,
+    effectiveSelectedIds.length,
+    selectedPagesObjects.length,
+    perPageReadyCount,
+  ]);
 
   const canSubmit = readiness.hasTitle && readiness.hasVideo && readiness.hasPages && !isPublishing;
+  const hasDraftInput = Boolean(
+    title.trim() ||
+      description.trim() ||
+      videoUrl.trim() ||
+      videoFile ||
+      Object.values(pageVideoFiles).some(Boolean) ||
+      Object.values(pageVideoUrls).some((u) => Boolean(u.trim())),
+  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -244,7 +573,7 @@ export function FacebookVideoComposer({
         );
         if (res.success && res.data) {
           setLatestBroadcast(res.data);
-          clearComposer();
+          clearComposer(false);
           onUpdateSuccess?.(res.data);
           onFeedback({
             type: 'success',
@@ -271,7 +600,9 @@ export function FacebookVideoComposer({
         message:
           sourceMode === 'upload'
             ? 'Please choose a video file to upload.'
-            : 'Please enter a valid public HTTPS video URL.',
+            : sourceMode === 'per-page'
+              ? `Attach a video file or HTTPS URL for all ${selectedPagesObjects.length} selected page(s).`
+              : 'Please enter a valid public HTTPS video URL.',
       });
       return;
     }
@@ -282,34 +613,88 @@ export function FacebookVideoComposer({
 
     publishingLockRef.current = true;
     setIsPublishing(true);
+    setUploadProgress(null);
     onFeedback(null);
 
     try {
       let res: { success: boolean; data?: IFacebookVideoBroadcast; message?: string };
 
-      if (sourceMode === 'upload' && videoFile) {
+      if (sourceMode === 'per-page') {
+        const urlsMap: Record<string, string> = {};
+        let totalUploadBytes = 0;
+        let hasAnyFile = false;
+
+        for (const p of selectedPagesObjects) {
+          const f = pageVideoFiles[p._id];
+          const u = (pageVideoUrls[p._id] || '').trim();
+          if (f) {
+            hasAnyFile = true;
+            totalUploadBytes += f.size;
+          } else if (/^https?:\/\//i.test(u)) {
+            urlsMap[p._id] = u;
+          }
+        }
+
+        if (hasAnyFile) {
+          const formData = new FormData();
+          formData.append('title', title.trim());
+          formData.append('description', description.trim());
+          formData.append('category', category);
+          formData.append('status', postStatus);
+          formData.append('autoSubmit', String(autoSubmit));
+          formData.append('applyPageWatermarks', 'false');
+          formData.append('pageConfigIds', JSON.stringify(effectiveSelectedIds));
+          formData.append('pageVideoUrls', JSON.stringify(urlsMap));
+          formData.append('idempotencyKey', idempotencyKeyRef.current);
+          if (creditWorkerId) formData.append('creditWorkerId', creditWorkerId);
+          for (const p of selectedPagesObjects) {
+            const f = pageVideoFiles[p._id];
+            if (f) {
+              formData.append(`videoFile_${p._id}`, f);
+            }
+          }
+
+          const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+          setUploadProgress({ loaded: 0, total: Math.max(1, totalUploadBytes), percent: 0 });
+          res = await uploadVideoWithProgress(formData, token, (progress) => {
+            setUploadProgress(progress);
+          });
+        } else {
+          res = await apiRequest<IFacebookVideoBroadcast>('/facebook-publisher/publish', {
+            method: 'POST',
+            body: JSON.stringify({
+              title: title.trim(),
+              description: description.trim(),
+              category,
+              thumbnailUrl: thumbnailUrl.trim() || '',
+              status: postStatus,
+              pageConfigIds: effectiveSelectedIds,
+              pageVideoUrls: urlsMap,
+              applyPageWatermarks: false,
+              autoSubmit,
+              creditWorkerId: creditWorkerId || null,
+              idempotencyKey: idempotencyKeyRef.current,
+            }),
+          });
+        }
+      } else if (sourceMode === 'upload' && videoFile) {
         const formData = new FormData();
         formData.append('title', title.trim());
         formData.append('description', description.trim());
         formData.append('category', category);
         formData.append('status', postStatus);
         formData.append('autoSubmit', String(autoSubmit));
+        formData.append('applyPageWatermarks', String(applyPageWatermarks));
         formData.append('pageConfigIds', JSON.stringify(effectiveSelectedIds));
         formData.append('idempotencyKey', idempotencyKeyRef.current);
         if (creditWorkerId) formData.append('creditWorkerId', creditWorkerId);
         formData.append('videoFile', videoFile);
 
         const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
-        const response = await fetch('/api/facebook-publisher/publish', {
-          method: 'POST',
-          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-          credentials: 'include',
-          body: formData,
+        setUploadProgress({ loaded: 0, total: videoFile.size, percent: 0 });
+        res = await uploadVideoWithProgress(formData, token, (progress) => {
+          setUploadProgress(progress);
         });
-        res = await response.json().catch(() => ({
-          success: false,
-          message: `Upload failed with status ${response.status}`,
-        }));
       } else {
         res = await apiRequest<IFacebookVideoBroadcast>('/facebook-publisher/publish', {
           method: 'POST',
@@ -321,6 +706,7 @@ export function FacebookVideoComposer({
             thumbnailUrl: thumbnailUrl.trim() || '',
             status: postStatus,
             pageConfigIds: effectiveSelectedIds,
+            applyPageWatermarks,
             autoSubmit,
             creditWorkerId: creditWorkerId || null,
             idempotencyKey: idempotencyKeyRef.current,
@@ -333,7 +719,7 @@ export function FacebookVideoComposer({
       }
 
       if (res.success && res.data) {
-        clearComposer();
+        clearComposer(true);
         onBroadcastSuccess(res.data);
         onFeedback({
           type: 'success',
@@ -355,6 +741,73 @@ export function FacebookVideoComposer({
     } finally {
       publishingLockRef.current = false;
       setIsPublishing(false);
+      setUploadProgress(null);
+    }
+  };
+
+  const handleRetryFailedPages = (broadcast: IFacebookVideoBroadcast) => {
+    const failedPageIds = broadcast.results
+      .filter((r) => !r.publishSuccess)
+      .map((r) => r.pageConfigId);
+    if (failedPageIds.length === 0) return;
+
+    const activeSet = new Set(activePages.map((p) => p._id));
+    const retryIds = failedPageIds.filter((id) => activeSet.has(id));
+    setHasCustomizedSelection(true);
+    setSelectedIds(retryIds);
+    setTitle(broadcast.title || '');
+    setDescription(broadcast.description || '');
+    setCategory(broadcast.category || CATEGORIES[0]);
+    setPostStatus(broadcast.status || 'publish');
+    setAutoSubmit(broadcast.autoSubmit);
+    if (typeof broadcast.applyPageWatermarks === 'boolean') {
+      setApplyPageWatermarks(broadcast.applyPageWatermarks);
+    }
+    if (broadcast.videoSourceType === 'per-page') {
+      setSourceMode('per-page');
+    } else if (broadcast.videoSourceType === 'url' && broadcast.videoUrl) {
+      setSourceMode('url');
+      setVideoUrl(broadcast.videoUrl);
+      setThumbnailUrl(broadcast.thumbnailUrl || '');
+    } else {
+      setSourceMode('upload');
+    }
+    idempotencyKeyRef.current = createIdempotencyKey();
+    onFeedback({
+      type: 'success',
+      message: `Prepared retry for ${retryIds.length} failed Facebook page(s).${
+        broadcast.videoSourceType === 'upload' || broadcast.videoSourceType === 'per-page'
+          ? ' Re-select the video file(s) to upload.'
+          : ' Click Publish Video to retry.'
+      }`,
+    });
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handleCopyAllLinks = async (broadcast: IFacebookVideoBroadcast) => {
+    const links = broadcast.results
+      .map((r) => r.publishedUrl)
+      .filter((u): u is string => Boolean(u));
+    if (links.length === 0 || typeof navigator === 'undefined' || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(links.join('\n'));
+      setCopiedAll(true);
+      setTimeout(() => setCopiedAll(false), 2000);
+    } catch {
+      // Ignore clipboard permission errors
+    }
+  };
+
+  const handleCopySingleLink = async (key: string, url: string) => {
+    if (!url || typeof navigator === 'undefined' || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedRowKey(key);
+      setTimeout(() => setCopiedRowKey((prev) => (prev === key ? null : prev)), 1800);
+    } catch {
+      // Ignore
     }
   };
 
@@ -363,10 +816,21 @@ export function FacebookVideoComposer({
       ? Math.round((effectiveSelectedIds.length / activePages.length) * 100)
       : 0;
 
+  const previewVideoSrc =
+    sourceMode === 'upload'
+      ? videoPreviewUrl
+      : sourceMode === 'url' && /^https?:\/\//i.test(videoUrl.trim())
+        ? videoUrl.trim()
+        : null;
+
+  const durationLabel = videoMeta ? formatVideoDuration(videoMeta.duration) : null;
+  const orientationLabel = videoMeta?.orientationLabel || null;
+  const isDeletingLatest = Boolean(latestBroadcast && deletingBroadcastId === latestBroadcast._id);
+
   return (
     <div className="space-y-6">
       <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Left Studio Editor */}
+        {/* Left Video Studio */}
         <section className="space-y-5 lg:col-span-7">
           {isEditing && editingBroadcast && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200/90 bg-indigo-50/90 px-4 py-3 text-xs text-indigo-950">
@@ -379,7 +843,7 @@ export function FacebookVideoComposer({
               <button
                 type="button"
                 onClick={() => {
-                  clearComposer();
+                  clearComposer(false);
                   onCancelEdit?.();
                 }}
                 className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-indigo-200 bg-white px-3 py-1.5 font-bold text-indigo-700 hover:bg-indigo-100/60"
@@ -391,7 +855,7 @@ export function FacebookVideoComposer({
           )}
 
           <div className="rounded-[24px] border border-slate-200/80 bg-white/95 p-5 shadow-[0_16px_44px_-24px_rgba(30,64,175,0.16)] backdrop-blur-xl sm:p-6">
-            <div className="mb-4 flex flex-wrap items-start justify-between gap-2.5">
+            <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-base font-extrabold tracking-tight text-slate-950">
                   {isEditing ? 'Update Video Details' : 'Video Studio'}
@@ -399,22 +863,38 @@ export function FacebookVideoComposer({
                 <p className="mt-0.5 text-xs text-slate-500">
                   {isEditing
                     ? 'Edit title, caption, or category for all posted Facebook videos.'
-                    : 'Upload one video once and publish it across all selected Facebook pages automatically.'}
+                    : 'Upload one video once (up to 200 MB) or use a CDN URL to broadcast everywhere.'}
                 </p>
               </div>
-              <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-[#1877F2]">
-                <Film className="h-3.5 w-3.5 shrink-0" />
-                <span>Meta Graph API</span>
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                {!isEditing && hasDraftInput && (
+                  <button
+                    type="button"
+                    onClick={() => clearComposer(true)}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 whitespace-nowrap"
+                  >
+                    <Eraser className="h-3.5 w-3.5" />
+                    <span>Clear Form</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setPreviewOpen(true)}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/90 px-3 py-1.5 text-xs font-bold text-[#1877F2] transition hover:bg-blue-100/80 whitespace-nowrap"
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                  <span>Preview Post</span>
+                </button>
+              </div>
             </div>
 
             <div className="space-y-4">
               {/* Video Source Switcher */}
               {!isEditing && (
                 <div>
-                  <div className="mb-2 flex items-center justify-between">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-bold text-slate-700">Video Source</span>
-                    <div className="inline-flex rounded-xl border border-slate-200/90 bg-slate-100/90 p-0.5 text-[11px] font-bold">
+                    <div className="inline-flex flex-wrap rounded-xl border border-slate-200/90 bg-slate-100/90 p-0.5 text-[11px] font-bold">
                       <button
                         type="button"
                         onClick={() => setSourceMode('upload')}
@@ -438,6 +918,18 @@ export function FacebookVideoComposer({
                       >
                         <Link2 className="h-3 w-3" />
                         <span>Video URL</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSourceMode('per-page')}
+                        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
+                          sourceMode === 'per-page'
+                            ? 'bg-white text-[#14213D] shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        <Layers className="h-3 w-3" />
+                        <span>Per-Page Videos</span>
                       </button>
                     </div>
                   </div>
@@ -475,29 +967,64 @@ export function FacebookVideoComposer({
                           <video
                             src={videoPreviewUrl}
                             controls
-                            className="mx-auto max-h-56 w-full rounded-xl bg-slate-950 object-contain"
+                            onLoadedMetadata={(e) => {
+                              const el = e.currentTarget;
+                              const orientation = classifyVideoOrientation(
+                                el.videoWidth,
+                                el.videoHeight,
+                              );
+                              setVideoMeta({
+                                duration: el.duration,
+                                width: el.videoWidth,
+                                height: el.videoHeight,
+                                orientationLabel: orientation.label,
+                              });
+                            }}
+                            className="mx-auto max-h-60 w-full rounded-xl bg-slate-950 object-contain"
                           />
-                          <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs">
-                            <div className="min-w-0">
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs">
+                            <div className="min-w-0 flex-1">
                               <p className="truncate font-bold text-slate-900">{videoFile.name}</p>
-                              <p className="text-[11px] text-slate-500 tabular-nums">
-                                {formatFileSize(videoFile.size)} · Ready to publish
+                              <p className="mt-0.5 text-[11px] text-slate-500 tabular-nums">
+                                {formatFileSize(videoFile.size)}
+                                {videoMeta && (
+                                  <>
+                                    <span aria-hidden="true"> · </span>
+                                    {formatVideoDuration(videoMeta.duration)}
+                                    <span aria-hidden="true"> · </span>
+                                    {videoMeta.width}×{videoMeta.height}
+                                    <span aria-hidden="true"> · </span>
+                                    {videoMeta.orientationLabel}
+                                  </>
+                                )}
                               </p>
                             </div>
-                            <button
-                              type="button"
-                              aria-label="Remove selected video"
-                              onClick={() => handleVideoFileSelect(null)}
-                              className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
+                            <div className="flex items-center gap-1.5">
+                              {!title.trim() && (
+                                <button
+                                  type="button"
+                                  onClick={() => setTitle(suggestTitleFromFilename(videoFile.name))}
+                                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-[#1877F2] hover:bg-blue-100/70 whitespace-nowrap"
+                                >
+                                  <Sparkles className="h-3 w-3" />
+                                  <span>Use filename as title</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                aria-label="Remove selected video"
+                                onClick={() => handleVideoFileSelect(null)}
+                                className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
                           </div>
                         </div>
                       ) : (
                         <label
                           htmlFor="fb-video-file-input"
-                          className="flex cursor-pointer flex-col items-center gap-2 py-2"
+                          className="flex cursor-pointer flex-col items-center gap-2 py-3"
                         >
                           <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-100 text-[#1877F2]">
                             <Upload className="h-5 w-5" />
@@ -514,8 +1041,8 @@ export function FacebookVideoComposer({
                         <p className="mt-2 text-xs font-semibold text-rose-600">{fileError}</p>
                       )}
                     </div>
-                  ) : (
-                    <div className="space-y-3">
+                  ) : sourceMode === 'url' ? (
+                    <div className="space-y-3 rounded-2xl border border-slate-200/90 bg-slate-50/50 p-4">
                       <div>
                         <label
                           htmlFor="fb-video-url"
@@ -529,25 +1056,201 @@ export function FacebookVideoComposer({
                           value={videoUrl}
                           onChange={(e) => setVideoUrl(e.target.value)}
                           placeholder="https://cdn.example.com/videos/news-report.mp4"
-                          className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-[#1877F2] focus:bg-white focus:ring-2 focus:ring-[#1877F2]/15"
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-[#1877F2] focus:ring-2 focus:ring-[#1877F2]/15"
                         />
                       </div>
-                      <div>
-                        <label
-                          htmlFor="fb-video-thumb"
-                          className="mb-1.5 block text-xs font-bold text-slate-700"
-                        >
-                          Custom Thumbnail URL <span className="font-normal text-slate-400">(optional)</span>
+                      <div className="flex flex-wrap items-end gap-3">
+                        <div className="min-w-[220px] flex-1">
+                          <label
+                            htmlFor="fb-video-thumb"
+                            className="mb-1.5 block text-xs font-bold text-slate-700"
+                          >
+                            Custom Thumbnail URL <span className="font-normal text-slate-400">(optional)</span>
+                          </label>
+                          <input
+                            id="fb-video-thumb"
+                            type="url"
+                            value={thumbnailUrl}
+                            onChange={(e) => setThumbnailUrl(e.target.value)}
+                            placeholder="https://cdn.example.com/thumbs/cover.jpg"
+                            className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-[#1877F2] focus:ring-2 focus:ring-[#1877F2]/15"
+                          />
+                        </div>
+                        {/^https?:\/\//i.test(thumbnailUrl.trim()) && !thumbPreviewError && (
+                          <img
+                            src={thumbnailUrl.trim()}
+                            alt="Thumbnail preview"
+                            onError={() => setThumbPreviewError(true)}
+                            className="h-12 w-20 shrink-0 rounded-lg border border-slate-200 bg-slate-950 object-cover"
+                          />
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5 rounded-2xl border border-slate-200/90 bg-slate-50/70 p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-extrabold text-slate-900">
+                            Assign Separate Pre-Branded Video Per Page
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            Attach each page&apos;s own logo-burned MP4 file (up to 200 MB) or HTTPS CDN link.
+                          </p>
+                        </div>
+                        <span className="text-[11px] font-bold text-[#1877F2] tabular-nums">
+                          {perPageReadyCount} / {selectedPagesObjects.length} ready
+                        </span>
+                      </div>
+
+                      {selectedPagesObjects.length === 0 ? (
+                        <p className="rounded-xl border border-dashed border-slate-200 bg-white px-3 py-4 text-center text-xs text-slate-500">
+                          Select one or more Target Facebook Pages on the right first.
+                        </p>
+                      ) : (
+                        <div className="max-h-[340px] space-y-2 overflow-y-auto pr-1">
+                          {selectedPagesObjects.map((page) => {
+                            const selectedFile = pageVideoFiles[page._id];
+                            const customUrl = pageVideoUrls[page._id] || '';
+                            const errMsg = pageVideoErrors[page._id];
+                            const hasReadyVideo =
+                              Boolean(selectedFile) || /^https?:\/\//i.test(customUrl.trim());
+                            return (
+                              <div
+                                key={page._id}
+                                className={`rounded-xl border bg-white p-3 transition ${
+                                  hasReadyVideo ? 'border-emerald-200' : 'border-slate-200'
+                                }`}
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    {page.watermarkLogoDataUrl ? (
+                                      <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-900 p-0.5">
+                                        <img
+                                          src={page.watermarkLogoDataUrl}
+                                          alt={`${page.name} logo`}
+                                          className="h-full w-full object-contain"
+                                        />
+                                      </span>
+                                    ) : (
+                                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#1877F2] to-[#2D49D8] text-[10px] font-black text-white">
+                                        {getPageInitials(page.name)}
+                                      </span>
+                                    )}
+                                    <span className="truncate text-xs font-bold text-slate-900">
+                                      {page.name}
+                                    </span>
+                                  </div>
+                                  <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-[#1877F2] hover:bg-blue-100/70 whitespace-nowrap">
+                                    <Upload className="h-3 w-3" />
+                                    <span>{selectedFile ? 'Replace File' : 'Upload File'}</span>
+                                    <input
+                                      type="file"
+                                      aria-label={`Upload video for ${page.name}`}
+                                      accept="video/mp4,video/quicktime,video/webm,video/x-msvideo,video/3gpp,.mp4,.mov,.webm,.avi,.3gp"
+                                      onChange={(e) => {
+                                        handlePerPageFileSelect(
+                                          page._id,
+                                          e.target.files?.[0] || null,
+                                        );
+                                        e.currentTarget.value = '';
+                                      }}
+                                      className="sr-only"
+                                    />
+                                  </label>
+                                </div>
+
+                                {selectedFile ? (
+                                  <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-[11px]">
+                                    <span className="truncate font-semibold text-emerald-900">
+                                      {selectedFile.name} ({formatFileSize(selectedFile.size)})
+                                    </span>
+                                    <button
+                                      type="button"
+                                      aria-label={`Remove video for ${page.name}`}
+                                      onClick={() => handlePerPageFileSelect(page._id, null)}
+                                      className="cursor-pointer font-bold text-rose-700 hover:underline"
+                                    >
+                                      Clear
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <input
+                                    type="url"
+                                    aria-label={`Video URL for ${page.name}`}
+                                    value={customUrl}
+                                    onChange={(e) =>
+                                      setPageVideoUrls((prev) => ({
+                                        ...prev,
+                                        [page._id]: e.target.value,
+                                      }))
+                                    }
+                                    placeholder={`Or paste HTTPS MP4 URL for ${page.name}...`}
+                                    className="mt-2 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#1877F2] focus:bg-white"
+                                  />
+                                )}
+                                {errMsg && (
+                                  <p className="mt-1 text-[11px] font-semibold text-rose-600">
+                                    {errMsg}
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Auto-Apply Each Page's Saved Logo Watermark Panel */}
+                  {sourceMode !== 'per-page' && (
+                    <div className="mt-3 rounded-2xl border border-blue-200/80 bg-blue-50/55 px-4 py-3">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <label className="flex flex-1 cursor-pointer items-start gap-2.5">
+                          <input
+                            type="checkbox"
+                            checked={applyPageWatermarks}
+                            onChange={(e) => setApplyPageWatermarks(e.target.checked)}
+                            className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#1877F2] focus:ring-[#1877F2]"
+                          />
+                          <span className="text-xs">
+                            <span className="block font-bold text-slate-900">
+                              Auto-stamp each page&apos;s own logo watermark
+                            </span>
+                            <span className="text-slate-600 tabular-nums">
+                              {selectedWithLogosCount > 0
+                                ? `${selectedWithLogosCount} of ${selectedPagesObjects.length} selected page(s) have saved logos and will receive custom branded copies.`
+                                : 'No page logos uploaded yet. Add each page’s PNG/WebP logo in Connected Pages.'}
+                            </span>
+                          </span>
                         </label>
-                        <input
-                          id="fb-video-thumb"
-                          type="url"
-                          value={thumbnailUrl}
-                          onChange={(e) => setThumbnailUrl(e.target.value)}
-                          placeholder="https://cdn.example.com/thumbs/cover.jpg"
-                          className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-xs text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-[#1877F2] focus:bg-white focus:ring-2 focus:ring-[#1877F2]/15"
-                        />
+                        <button
+                          type="button"
+                          onClick={onManagePages}
+                          className="cursor-pointer rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-[11px] font-bold text-[#1877F2] hover:bg-blue-50 whitespace-nowrap"
+                        >
+                          Configure Logos
+                        </button>
                       </div>
+
+                      {applyPageWatermarks && selectedWithLogosCount > 0 && (
+                        <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-blue-200/60 pt-2">
+                          {selectedPagesObjects
+                            .filter((p) => Boolean(p.watermarkLogoDataUrl))
+                            .map((p) => (
+                              <span
+                                key={p._id}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700"
+                              >
+                                <img
+                                  src={p.watermarkLogoDataUrl!}
+                                  alt={`${p.name} logo`}
+                                  className="h-4 w-4 rounded-xs bg-slate-900 object-contain p-0.5"
+                                />
+                                <span className="max-w-[110px] truncate">{p.name}</span>
+                              </span>
+                            ))}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -555,15 +1258,21 @@ export function FacebookVideoComposer({
 
               {/* Title */}
               <div>
-                <label
-                  htmlFor="fb-video-title"
-                  className="mb-1.5 block text-xs font-bold text-slate-700"
-                >
-                  Video Title
-                </label>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <label
+                    htmlFor="fb-video-title"
+                    className="text-xs font-bold text-slate-700"
+                  >
+                    Video Title
+                  </label>
+                  <span className="text-[11px] font-medium text-slate-400 tabular-nums">
+                    {title.length} / 250
+                  </span>
+                </div>
                 <input
                   id="fb-video-title"
                   type="text"
+                  maxLength={250}
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="Enter a clear Bangla or English headline for the video..."
@@ -571,7 +1280,7 @@ export function FacebookVideoComposer({
                 />
               </div>
 
-              {/* Description / Caption */}
+              {/* Description / Caption + Quick Bangla Tags */}
               <div>
                 <div className="mb-1.5 flex items-center justify-between">
                   <label
@@ -584,6 +1293,18 @@ export function FacebookVideoComposer({
                     {description.length} / 5000
                   </span>
                 </div>
+                <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                  {CAPTION_QUICK_CHIPS.map((chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      onClick={() => appendCaptionChip(chip)}
+                      className="cursor-pointer rounded-lg border border-slate-200/90 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 transition hover:border-blue-200 hover:bg-blue-50 hover:text-[#1877F2]"
+                    >
+                      + {chip}
+                    </button>
+                  ))}
+                </div>
                 <textarea
                   id="fb-video-description"
                   rows={5}
@@ -595,7 +1316,7 @@ export function FacebookVideoComposer({
                 />
               </div>
 
-              {/* Category / Status / Credit Worker */}
+              {/* Category / Status */}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label
@@ -640,7 +1361,7 @@ export function FacebookVideoComposer({
               </div>
 
               {!isEditing && (
-                <div className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 border-t border-slate-100 pt-4 sm:grid-cols-2">
                   <label className="flex cursor-pointer items-start gap-2.5">
                     <input
                       type="checkbox"
@@ -670,7 +1391,7 @@ export function FacebookVideoComposer({
                         id="fb-credit-worker"
                         value={creditWorkerId}
                         onChange={(e) => setCreditWorkerId(e.target.value)}
-                        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-900 outline-none focus:border-[#1877F2]"
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs font-medium text-slate-900 outline-none focus:border-[#1877F2] focus:bg-white"
                       >
                         <option value="">Myself</option>
                         {workers.map((w) => {
@@ -727,34 +1448,61 @@ export function FacebookVideoComposer({
                       <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                       <input
                         type="search"
+                        aria-label="Filter target Facebook pages"
                         value={pageSearch}
                         onChange={(e) => setPageSearch(e.target.value)}
                         placeholder="Filter pages..."
                         className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#1877F2] focus:bg-white"
                       />
                     </div>
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
-                      <button
-                        type="button"
-                        onClick={selectAllActive}
-                        className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-slate-700 hover:bg-slate-50"
-                      >
-                        Select All
-                      </button>
-                      <button
-                        type="button"
-                        onClick={selectConnectedOnly}
-                        className="cursor-pointer rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-emerald-700 hover:bg-emerald-100/70"
-                      >
-                        Connected Only
-                      </button>
-                      <button
-                        type="button"
-                        onClick={clearSelection}
-                        className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-slate-500 hover:bg-slate-50"
-                      >
-                        Clear
-                      </button>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="inline-flex rounded-lg border border-slate-200/90 bg-slate-100/90 p-0.5 text-[11px] font-semibold">
+                        {(
+                          [
+                            { id: 'all', label: `All (${pageCounts.all})` },
+                            { id: 'connected', label: `Connected (${pageCounts.connected})` },
+                            { id: 'attention', label: `Attention (${pageCounts.attention})` },
+                          ] as const
+                        ).map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => setPageFilter(f.id)}
+                            className={`cursor-pointer rounded-md px-2 py-1 transition ${
+                              pageFilter === f.id
+                                ? 'bg-white font-bold text-[#14213D] shadow-xs'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            {f.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                        <button
+                          type="button"
+                          onClick={selectAllActive}
+                          className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-slate-700 hover:bg-slate-50"
+                        >
+                          Select All
+                        </button>
+                        <button
+                          type="button"
+                          onClick={selectConnectedOnly}
+                          className="cursor-pointer rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-emerald-700 hover:bg-emerald-100/70"
+                        >
+                          Connected Only
+                        </button>
+                        <button
+                          type="button"
+                          onClick={clearSelection}
+                          className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-slate-500 hover:bg-slate-50"
+                        >
+                          Clear
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -801,15 +1549,31 @@ export function FacebookVideoComposer({
                               onChange={() => togglePage(page._id)}
                               className="h-4 w-4 shrink-0 rounded border-slate-300 text-[#1877F2] focus:ring-[#1877F2]"
                             />
-                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#1877F2] to-[#2D49D8] text-[11px] font-black text-white">
-                              {getPageInitials(page.name)}
-                            </span>
+                            {page.watermarkLogoDataUrl ? (
+                              <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-900 p-1">
+                                <img
+                                  src={page.watermarkLogoDataUrl}
+                                  alt={`${page.name} logo`}
+                                  className="h-full w-full object-contain"
+                                />
+                              </span>
+                            ) : (
+                              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#1877F2] to-[#2D49D8] text-[11px] font-black text-white">
+                                {getPageInitials(page.name)}
+                              </span>
+                            )}
                             <div className="min-w-0">
                               <p className="truncate text-xs font-bold text-slate-900">
                                 {page.name}
                               </p>
                               <p className="truncate text-[11px] text-slate-500 tabular-nums">
-                                ID: {page.fbPageId}
+                                {page.category}
+                                <span aria-hidden="true"> · </span>
+                                {page.hasWatermarkLogo || page.watermarkLogoDataUrl
+                                  ? `Logo (${page.watermarkPosition || 'top-right'})`
+                                  : page.linkedFacebookPageName
+                                    ? `Linked: ${page.linkedFacebookPageName}`
+                                    : `ID: ${page.fbPageId}`}
                               </p>
                             </div>
                           </div>
@@ -829,7 +1593,7 @@ export function FacebookVideoComposer({
             )}
 
             {/* Readiness Checklist */}
-            <div className="space-y-1.5 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 text-[11px] font-semibold text-slate-600">
+            <div className="space-y-1.5 border-t border-slate-100 pt-3 text-[11px] font-semibold text-slate-600">
               <p className="flex items-center gap-1.5">
                 {readiness.hasTitle ? (
                   <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
@@ -847,7 +1611,11 @@ export function FacebookVideoComposer({
                       <XCircle className="h-3.5 w-3.5 text-slate-400" />
                     )}
                     <span>
-                      {sourceMode === 'upload' ? 'Video file selected' : 'Public HTTPS video URL added'}
+                      {sourceMode === 'upload'
+                        ? 'Video file selected'
+                        : sourceMode === 'url'
+                          ? 'Public HTTPS video URL added'
+                          : `Per-page videos ready (${perPageReadyCount}/${selectedPagesObjects.length})`}
                     </span>
                   </p>
                   <p className="flex items-center gap-1.5">
@@ -862,6 +1630,29 @@ export function FacebookVideoComposer({
               )}
             </div>
 
+            {/* Live Upload Progress Bar */}
+            {isPublishing && uploadProgress && (
+              <div className="space-y-1.5 rounded-xl border border-blue-200 bg-blue-50/70 p-3 text-xs">
+                <div className="flex items-center justify-between font-bold text-[#14213D] tabular-nums">
+                  <span>
+                    {uploadProgress.percent < 100
+                      ? 'Uploading video file...'
+                      : `Publishing to ${effectiveSelectedIds.length} page(s)...`}
+                  </span>
+                  <span>{uploadProgress.percent}%</span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-blue-100">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-[#1877F2] to-[#4E6BFF] transition-all duration-150"
+                    style={{ width: `${uploadProgress.percent}%` }}
+                  />
+                </div>
+                <p className="text-[11px] font-medium text-slate-600 tabular-nums">
+                  {formatFileSize(uploadProgress.loaded)} of {formatFileSize(uploadProgress.total)}
+                </p>
+              </div>
+            )}
+
             <button
               type="submit"
               disabled={!canSubmit}
@@ -873,7 +1664,9 @@ export function FacebookVideoComposer({
                   <span>
                     {isEditing
                       ? 'Updating on Facebook...'
-                      : `Publishing to ${effectiveSelectedIds.length} page${effectiveSelectedIds.length === 1 ? '' : 's'}...`}
+                      : uploadProgress && uploadProgress.percent < 100
+                        ? `Uploading (${uploadProgress.percent}%)...`
+                        : `Publishing to ${effectiveSelectedIds.length} page${effectiveSelectedIds.length === 1 ? '' : 's'}...`}
                   </span>
                 </>
               ) : isEditing ? (
@@ -919,6 +1712,35 @@ export function FacebookVideoComposer({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {latestBroadcast.failedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleRetryFailedPages(latestBroadcast)}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800 transition hover:bg-amber-100/70 whitespace-nowrap"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span>Retry Failed ({latestBroadcast.failedCount})</span>
+                </button>
+              )}
+              {latestBroadcast.results.some((r) => Boolean(r.publishedUrl)) && (
+                <button
+                  type="button"
+                  onClick={() => void handleCopyAllLinks(latestBroadcast)}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 whitespace-nowrap"
+                >
+                  {copiedAll ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      <span>Copied All</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5 text-[#1877F2]" />
+                      <span>Copy All Links</span>
+                    </>
+                  )}
+                </button>
+              )}
               {onEditLatest &&
                 latestBroadcast.publishedCount > 0 &&
                 canUserEditFacebookVideoBroadcast(
@@ -928,10 +1750,29 @@ export function FacebookVideoComposer({
                   <button
                     type="button"
                     onClick={() => onEditLatest(latestBroadcast)}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-bold text-[#2D49D8] transition hover:bg-indigo-100/70 whitespace-nowrap"
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-[#2D49D8] transition hover:bg-indigo-100/70 whitespace-nowrap"
                   >
                     <Pencil className="h-3.5 w-3.5" />
                     <span>Edit Title &amp; Caption</span>
+                  </button>
+                )}
+              {onDeleteLatest &&
+                canUserEditFacebookVideoBroadcast(
+                  { id: currentUserId || '', role: currentUserRole || '' },
+                  latestBroadcast,
+                ) && (
+                  <button
+                    type="button"
+                    disabled={isDeletingLatest}
+                    onClick={() => onDeleteLatest(latestBroadcast)}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100/80 disabled:opacity-60 whitespace-nowrap"
+                  >
+                    {isDeletingLatest ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Trash2 className="h-3.5 w-3.5" />
+                    )}
+                    <span>Delete</span>
                   </button>
                 )}
               <Link
@@ -955,51 +1796,91 @@ export function FacebookVideoComposer({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {latestBroadcast.results.map((item) => (
-                  <tr key={item.pageConfigId} className="hover:bg-slate-50/70">
-                    <td className="py-3 pl-5 pr-4 font-semibold text-slate-900 sm:pl-6">
-                      {item.pageName}
-                    </td>
-                    <td className="py-3 pr-4">
-                      {item.publishSuccess ? (
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700">
-                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                          <span>{item.fbStatus === 'draft' ? 'Draft' : 'Published'}</span>
+                {latestBroadcast.results.map((item) => {
+                  const rowKey = `${latestBroadcast._id}-${item.pageConfigId}`;
+                  return (
+                    <tr key={item.pageConfigId} className="hover:bg-slate-50/70">
+                      <td className="py-3 pl-5 pr-4 font-semibold text-slate-900 sm:pl-6">
+                        {item.pageName}
+                      </td>
+                      <td className="py-3 pr-4">
+                        {item.publishSuccess ? (
+                          <div>
+                            <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700">
+                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                              <span>{item.fbStatus === 'draft' ? 'Draft' : 'Published'}</span>
+                            </span>
+                            {item.usedCustomPageVideo ? (
+                              <p className="text-[11px] font-medium text-slate-500">Custom page video</p>
+                            ) : item.logoApplied ? (
+                              <p className="text-[11px] font-medium text-[#1877F2]">Page logo stamped</p>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-rose-700">
+                            <XCircle className="h-3.5 w-3.5 shrink-0" />
+                            <span>{item.publishError || 'Failed'}</span>
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 pr-4">
+                        {item.publishedUrl ? (
+                          <div className="flex items-center gap-1.5">
+                            <a
+                              href={item.publishedUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex max-w-[260px] items-center gap-1 truncate font-medium text-[#1877F2] hover:underline"
+                            >
+                              <span className="truncate">{item.publishedUrl}</span>
+                              <ExternalLink className="h-3 w-3 shrink-0" />
+                            </a>
+                            <button
+                              type="button"
+                              aria-label={`Copy video link for ${item.pageName}`}
+                              onClick={() => void handleCopySingleLink(rowKey, item.publishedUrl!)}
+                              className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                            >
+                              {copiedRowKey === rowKey ? (
+                                <Check className="h-3 w-3 text-emerald-600" />
+                              ) : (
+                                <Copy className="h-3 w-3" />
+                              )}
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
+                      <td className="py-3 pr-5 sm:pr-6">
+                        <span className={item.submitSuccess ? 'font-semibold text-emerald-700' : 'text-slate-600'}>
+                          {item.submitMessage || (item.submitSuccess ? 'Submitted' : 'Not submitted')}
                         </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-rose-700">
-                          <XCircle className="h-3.5 w-3.5 shrink-0" />
-                          <span>{item.publishError || 'Failed'}</span>
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-3 pr-4">
-                      {item.publishedUrl ? (
-                        <a
-                          href={item.publishedUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex max-w-[280px] items-center gap-1 truncate font-medium text-[#1877F2] hover:underline"
-                        >
-                          <span className="truncate">{item.publishedUrl}</span>
-                          <ExternalLink className="h-3 w-3 shrink-0" />
-                        </a>
-                      ) : (
-                        <span className="text-slate-400">—</span>
-                      )}
-                    </td>
-                    <td className="py-3 pr-5 sm:pr-6">
-                      <span className={item.submitSuccess ? 'font-semibold text-emerald-700' : 'text-slate-600'}>
-                        {item.submitMessage || (item.submitSuccess ? 'Submitted' : 'Not submitted')}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         </section>
       )}
+
+      <FacebookFeedPreviewModal
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        title={title}
+        description={description}
+        category={category}
+        postStatus={postStatus}
+        videoSrc={previewVideoSrc}
+        perPageVideoSrcs={sourceMode === 'per-page' ? pageVideoPreviewUrls : undefined}
+        applyPageWatermarks={sourceMode !== 'per-page' && applyPageWatermarks}
+        thumbnailUrl={thumbnailUrl}
+        targetPages={selectedPagesObjects.length > 0 ? selectedPagesObjects : activePages}
+        durationLabel={durationLabel}
+        orientationLabel={orientationLabel}
+      />
     </div>
   );
 }

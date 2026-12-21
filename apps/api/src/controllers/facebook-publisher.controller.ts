@@ -5,12 +5,15 @@ import {
   CreateFacebookPublisherPageSchema,
   UpdateFacebookPublisherPageSchema,
   UserRole,
+  assertSafeExternalVideoUrl,
   canUserEditFacebookVideoBroadcast,
   maskFacebookTokenHint,
   normalizeFacebookPageId,
   normalizeFacebookPageUrl,
   normalizeFacebookPostTitle,
   parseBulkFacebookPagesText,
+  parseWatermarkLogoDataUrl,
+  summarizeFacebookVideoDeleteOutcome,
   type IFacebookPublisherPage,
 } from '@newswork/shared';
 import { AuthRequest } from '../middleware/auth';
@@ -24,6 +27,7 @@ import { UserModel } from '../models/User';
 import { logActivity } from '../services/activity.service';
 import {
   decryptFacebookToken,
+  deleteFacebookVideoBroadcastResults,
   encryptFacebookToken,
   publishFacebookVideoBroadcast,
   testFacebookPageConnection,
@@ -50,6 +54,11 @@ function serializePage(
     defaultStatus: page.defaultStatus || 'publish',
     linkedFacebookPageId: linkedId,
     linkedFacebookPageName: linkedId ? fbPageMap.get(linkedId) || null : null,
+    watermarkLogoDataUrl: page.watermarkLogoDataUrl || null,
+    hasWatermarkLogo: Boolean(page.watermarkLogoDataUrl),
+    watermarkPosition: page.watermarkPosition || 'top-right',
+    watermarkScalePct: typeof page.watermarkScalePct === 'number' ? page.watermarkScalePct : 14,
+    watermarkOpacity: typeof page.watermarkOpacity === 'number' ? page.watermarkOpacity : 92,
     active: Boolean(page.active),
     lastCheckedAt: page.lastCheckedAt ? new Date(page.lastCheckedAt).toISOString() : null,
     lastStatus: page.lastStatus || 'untested',
@@ -170,6 +179,17 @@ export async function createFacebookPublisherPages(
           ? new mongoose.Types.ObjectId(item.linkedFacebookPageId)
           : null;
 
+      let normalizedLogo: string | null = null;
+      const itemLogo = (item as any).watermarkLogoDataUrl;
+      if (typeof itemLogo === 'string' && itemLogo.trim()) {
+        try {
+          normalizedLogo = parseWatermarkLogoDataUrl(itemLogo).normalizedDataUrl;
+        } catch (err: any) {
+          res.status(400).json({ success: false, message: err?.message || 'Invalid watermark logo image' });
+          return;
+        }
+      }
+
       const cleanToken = item.accessToken.trim();
       const doc = (await FacebookPublisherPageModel.create({
         name: item.name.trim(),
@@ -180,6 +200,10 @@ export async function createFacebookPublisherPages(
         tokenHint: maskFacebookTokenHint(cleanToken),
         defaultStatus: item.defaultStatus || 'publish',
         linkedFacebookPageId: linkedId,
+        watermarkLogoDataUrl: normalizedLogo,
+        watermarkPosition: (item as any).watermarkPosition || 'top-right',
+        watermarkScalePct: (item as any).watermarkScalePct ?? 14,
+        watermarkOpacity: (item as any).watermarkOpacity ?? 92,
         active: item.active ?? true,
         lastStatus: 'untested',
         createdBy: req.user._id,
@@ -296,6 +320,29 @@ export async function updateFacebookPublisherPage(
           ? new mongoose.Types.ObjectId(updates.linkedFacebookPageId)
           : null;
     }
+    if (updates.watermarkLogoDataUrl !== undefined) {
+      if (updates.watermarkLogoDataUrl && updates.watermarkLogoDataUrl.trim()) {
+        try {
+          page.watermarkLogoDataUrl = parseWatermarkLogoDataUrl(
+            updates.watermarkLogoDataUrl,
+          ).normalizedDataUrl;
+        } catch (err: any) {
+          res.status(400).json({ success: false, message: err?.message || 'Invalid watermark logo image' });
+          return;
+        }
+      } else {
+        page.watermarkLogoDataUrl = null;
+      }
+    }
+    if (updates.watermarkPosition !== undefined) {
+      page.watermarkPosition = updates.watermarkPosition;
+    }
+    if (updates.watermarkScalePct !== undefined) {
+      page.watermarkScalePct = updates.watermarkScalePct;
+    }
+    if (updates.watermarkOpacity !== undefined) {
+      page.watermarkOpacity = updates.watermarkOpacity;
+    }
 
     await page.save();
 
@@ -368,6 +415,62 @@ export async function testFacebookPublisherPageConnection(
   }
 }
 
+export async function testAllFacebookPublisherPages(
+  req: AuthRequest,
+  res: Response,
+): Promise<void> {
+  try {
+    const [pages, fbPages] = await Promise.all([
+      FacebookPublisherPageModel.find().select('+encryptedAccessToken').sort({ createdAt: -1 }),
+      FacebookPageModel.find().select('_id name'),
+    ]);
+    const fbPageMap = new Map<string, string>(fbPages.map((p) => [p._id.toString(), p.name]));
+
+    let connectedCount = 0;
+    let failedCount = 0;
+
+    await runWithConcurrency(pages, 3, async (page) => {
+      try {
+        const accessToken = decryptFacebookToken(page.encryptedAccessToken);
+        const result = await testFacebookPageConnection({
+          fbPageId: page.fbPageId,
+          accessToken,
+        });
+        page.lastCheckedAt = new Date();
+        page.lastStatus = result.connected ? 'connected' : 'error';
+        page.lastError = result.connected ? null : result.error || 'Connection test failed';
+        if (result.connected && typeof result.followerCount === 'number') {
+          page.followerCount = result.followerCount;
+        }
+        await page.save();
+        if (result.connected) connectedCount += 1;
+        else failedCount += 1;
+      } catch (err: any) {
+        page.lastCheckedAt = new Date();
+        page.lastStatus = 'error';
+        page.lastError = err?.message || 'Connection test failed';
+        await page.save().catch(() => null);
+        failedCount += 1;
+      }
+    });
+
+    res.json({
+      success: failedCount === 0 && pages.length > 0,
+      message:
+        pages.length === 0
+          ? 'No connected Facebook pages to test.'
+          : `Verified ${connectedCount} of ${pages.length} Facebook page(s)${failedCount > 0 ? ` (${failedCount} need attention)` : ''}.`,
+      data: {
+        connectedCount,
+        failedCount,
+        pages: pages.map((page) => serializePage(page, fbPageMap, true)),
+      },
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+}
+
 export async function deleteFacebookPublisherPage(
   req: AuthRequest,
   res: Response,
@@ -414,6 +517,8 @@ export async function publishFacebookVideo(req: AuthRequest, res: Response): Pro
       description,
       category,
       videoUrl,
+      pageVideoUrls,
+      applyPageWatermarks,
       thumbnailUrl,
       status,
       pageConfigIds,
@@ -422,19 +527,35 @@ export async function publishFacebookVideo(req: AuthRequest, res: Response): Pro
       idempotencyKey,
     } = req.body;
 
-    if (!videoUrl || !String(videoUrl).trim()) {
-      res.status(400).json({
-        success: false,
-        message: 'Provide a public HTTPS video URL to publish via the main API server.',
-      });
-      return;
-    }
-
     const uniquePageIds = Array.from(new Set<string>(pageConfigIds)).filter((id) =>
       mongoose.Types.ObjectId.isValid(id),
     );
     if (uniquePageIds.length === 0) {
       res.status(400).json({ success: false, message: 'Select at least one valid Facebook page.' });
+      return;
+    }
+
+    const sanitizedPageVideoUrls: Record<string, string> = {};
+    if (pageVideoUrls && typeof pageVideoUrls === 'object') {
+      for (const [k, raw] of Object.entries(pageVideoUrls)) {
+        if (typeof raw === 'string' && raw.trim()) {
+          try {
+            sanitizedPageVideoUrls[k] = assertSafeExternalVideoUrl(raw.trim());
+          } catch (err: any) {
+            res.status(400).json({ success: false, message: err?.message || 'Invalid page video URL' });
+            return;
+          }
+        }
+      }
+    }
+
+    const hasMasterUrl = Boolean(videoUrl && String(videoUrl).trim());
+    const allHaveOverrides = uniquePageIds.every((id) => Boolean(sanitizedPageVideoUrls[id]));
+    if (!hasMasterUrl && !allHaveOverrides) {
+      res.status(400).json({
+        success: false,
+        message: 'Provide a master video URL or a custom video URL for every selected Facebook page.',
+      });
       return;
     }
 
@@ -512,7 +633,9 @@ export async function publishFacebookVideo(req: AuthRequest, res: Response): Pro
         title,
         description: description || '',
         category,
-        videoUrl: String(videoUrl).trim(),
+        videoUrl: hasMasterUrl ? String(videoUrl).trim() : undefined,
+        pageVideoUrls: sanitizedPageVideoUrls,
+        applyPageWatermarks: applyPageWatermarks !== false,
         thumbnailUrl: thumbnailUrl ? String(thumbnailUrl).trim() : undefined,
         status: status || 'publish',
         autoSubmit: autoSubmit ?? true,
@@ -529,9 +652,10 @@ export async function publishFacebookVideo(req: AuthRequest, res: Response): Pro
         title: title.trim(),
         description: description || '',
         category,
-        videoSourceType: 'url',
-        videoUrl: String(videoUrl).trim(),
+        videoSourceType: Object.keys(sanitizedPageVideoUrls).length > 0 && !hasMasterUrl ? 'per-page' : 'url',
+        videoUrl: hasMasterUrl ? String(videoUrl).trim() : null,
         thumbnailUrl: thumbnailUrl?.trim() || null,
+        applyPageWatermarks: applyPageWatermarks !== false,
         status: status || 'publish',
         autoSubmit: autoSubmit ?? true,
         authorId: req.user!._id,
@@ -673,6 +797,97 @@ export async function updateFacebookVideoBroadcast(
           ? `Updated video title & caption on ${outcome.updatedCount} Facebook page(s)${outcome.failedCount > 0 ? ` (${outcome.failedCount} failed)` : ''}.`
           : 'Could not update video metadata on Facebook.',
       data: broadcast,
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+export async function deleteFacebookVideoBroadcast(
+  req: AuthRequest,
+  res: Response,
+): Promise<void> {
+  try {
+    if (!req.user) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
+      return;
+    }
+
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!id || !mongoose.Types.ObjectId.isValid(id)) {
+      res.status(400).json({ success: false, message: 'Invalid broadcast ID' });
+      return;
+    }
+
+    const broadcast = await FacebookVideoBroadcastModel.findById(id);
+    if (!broadcast) {
+      res.status(404).json({ success: false, message: 'Video broadcast not found' });
+      return;
+    }
+
+    if (
+      !canUserEditFacebookVideoBroadcast(
+        { id: req.user._id.toString(), role: req.user.role },
+        {
+          authorId: broadcast.authorId?.toString(),
+          creditWorkerId: broadcast.creditWorkerId?.toString() || null,
+        },
+      )
+    ) {
+      res.status(403).json({
+        success: false,
+        message: 'Forbidden: You can only delete videos you published.',
+      });
+      return;
+    }
+
+    const outcome = await deleteFacebookVideoBroadcastResults({ results: broadcast.results });
+    const summary = summarizeFacebookVideoDeleteOutcome({
+      deletedCount: outcome.deletedCount,
+      alreadyMissingCount: outcome.alreadyMissingCount,
+      failedCount: outcome.failedCount,
+    });
+
+    if (summary.removedBroadcast) {
+      await FacebookVideoBroadcastModel.findByIdAndDelete(broadcast._id);
+    } else {
+      broadcast.results = outcome.remainingResults;
+      broadcast.totalPages = outcome.remainingResults.length;
+      broadcast.publishedCount = outcome.remainingResults.filter((r) => r.publishSuccess).length;
+      broadcast.submittedCount = outcome.remainingResults.filter((r) => r.submitSuccess).length;
+      broadcast.failedCount = outcome.remainingResults.filter((r) => !r.publishSuccess).length;
+      await broadcast.save();
+    }
+
+    await logActivity({
+      userId: req.user._id,
+      userName: req.user.name,
+      userRole: req.user.role,
+      action: ActivityAction.DELETE_FACEBOOK_VIDEO,
+      recordId: id,
+      recordType: 'FacebookVideoBroadcast',
+      metadata: {
+        title: broadcast.title,
+        deletedCount: outcome.deletedCount,
+        alreadyMissingCount: outcome.alreadyMissingCount,
+        failedCount: outcome.failedCount,
+        removedBroadcast: summary.removedBroadcast,
+      },
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+
+    res.status(summary.removedBroadcast || outcome.deletedCount + outcome.alreadyMissingCount > 0 ? 200 : 400).json({
+      success: summary.removedBroadcast || outcome.deletedCount + outcome.alreadyMissingCount > 0,
+      message: summary.message,
+      data: {
+        deletedId: id,
+        removedBroadcast: summary.removedBroadcast,
+        deletedCount: summary.deletedCount,
+        alreadyMissingCount: summary.alreadyMissingCount,
+        failedCount: summary.failedCount,
+        broadcast: summary.removedBroadcast ? null : broadcast,
+      },
     });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });

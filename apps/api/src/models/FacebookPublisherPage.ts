@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import type { FacebookWatermarkPosition } from '@newswork/shared';
 
 export interface IFacebookPublisherPageDocument extends Document {
   name: string;
@@ -9,6 +10,10 @@ export interface IFacebookPublisherPageDocument extends Document {
   tokenHint: string;
   defaultStatus: 'publish' | 'draft';
   linkedFacebookPageId?: mongoose.Types.ObjectId | null;
+  watermarkLogoDataUrl?: string | null;
+  watermarkPosition: FacebookWatermarkPosition;
+  watermarkScalePct: number;
+  watermarkOpacity: number;
   active: boolean;
   lastCheckedAt?: Date | null;
   lastStatus: 'connected' | 'error' | 'untested';
@@ -29,6 +34,14 @@ const FacebookPublisherPageSchema = new Schema<IFacebookPublisherPageDocument>(
     tokenHint: { type: String, required: true, default: '••••••' },
     defaultStatus: { type: String, enum: ['publish', 'draft'], default: 'publish' },
     linkedFacebookPageId: { type: Schema.Types.ObjectId, ref: 'FacebookPage', default: null },
+    watermarkLogoDataUrl: { type: String, default: null },
+    watermarkPosition: {
+      type: String,
+      enum: ['top-right', 'top-left', 'bottom-right', 'bottom-left'],
+      default: 'top-right',
+    },
+    watermarkScalePct: { type: Number, default: 14, min: 6, max: 35 },
+    watermarkOpacity: { type: Number, default: 92, min: 30, max: 100 },
     active: { type: Boolean, default: true, index: true },
     lastCheckedAt: { type: Date, default: null },
     lastStatus: { type: String, enum: ['connected', 'error', 'untested'], default: 'untested' },
