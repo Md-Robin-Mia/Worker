@@ -3,7 +3,8 @@ import type { FacebookWatermarkPosition } from './types';
 import { isBlockedInternalHostname } from './wordpress';
 
 export const FACEBOOK_GRAPH_API_VERSION = 'v21.0';
-export const MAX_FACEBOOK_VIDEO_UPLOAD_BYTES = 200 * 1024 * 1024; // 200 MB direct upload cap
+export const MAX_FACEBOOK_VIDEO_UPLOAD_BYTES = 10 * 1024 * 1024 * 1024; // 10 GB (Meta Resumable Upload API cap)
+export const MAX_FACEBOOK_WATERMARK_VIDEO_BYTES = 500 * 1024 * 1024; // 500 MB server-side FFmpeg watermarking cap
 export const MAX_FACEBOOK_WATERMARK_LOGO_BYTES = 512 * 1024; // 512 KB PNG/WebP/JPG logo
 export const FACEBOOK_WATERMARK_POSITIONS: readonly FacebookWatermarkPosition[] = [
   'top-right',
@@ -581,12 +582,15 @@ export interface LocalTokenSyncSummary {
   totalActive: number;
   syncedCount: number;
   unsyncedCount: number;
+  errorCount: number;
+  needsActionCount: number;
   unsyncedPages: Array<{ _id: string; name: string; fbPageId: string }>;
+  errorPages: Array<{ _id: string; name: string; fbPageId: string; lastError?: string | null }>;
 }
 
 /**
  * Summarizes which active/selected Facebook pages already have their encrypted
- * Page Access Token synced locally for direct MP4 upload & per-page FFmpeg watermarking.
+ * Page Access Token synced locally AND which synced pages currently have expired/error tokens.
  */
 export function summarizeLocalTokenSyncReadiness(
   pages: ReadonlyArray<{
@@ -595,20 +599,35 @@ export function summarizeLocalTokenSyncReadiness(
     fbPageId: string;
     active?: boolean;
     localUploadSynced?: boolean;
+    lastStatus?: 'connected' | 'error' | 'untested';
+    lastError?: string | null;
   }>,
 ): LocalTokenSyncSummary {
   const active = pages.filter((p) => p.active !== false);
   const unsyncedPages = active
     .filter((p) => p.localUploadSynced === false)
     .map((p) => ({ _id: p._id, name: p.name, fbPageId: p.fbPageId }));
+  const errorPages = active
+    .filter((p) => p.localUploadSynced !== false && p.lastStatus === 'error')
+    .map((p) => ({
+      _id: p._id,
+      name: p.name,
+      fbPageId: p.fbPageId,
+      lastError: p.lastError ?? null,
+    }));
   const totalActive = active.length;
   const unsyncedCount = unsyncedPages.length;
+  const errorCount = errorPages.length;
   const syncedCount = Math.max(0, totalActive - unsyncedCount);
+  const needsActionCount = unsyncedCount + errorCount;
   return {
     totalActive,
     syncedCount,
     unsyncedCount,
+    errorCount,
+    needsActionCount,
     unsyncedPages,
+    errorPages,
   };
 }
 
@@ -667,5 +686,115 @@ export function matchSubmittedItemsToExistingPages<
   return { matchedExisting, unmatched };
 }
 
+export const ExchangePermanentFacebookTokensSchema = z.object({
+  appId: z.string().trim().min(5, 'Meta App ID is required').max(64),
+  appSecret: z.string().trim().min(8, 'Meta App Secret is required').max(256),
+  userAccessToken: z.string().trim().min(10, 'User Access Token is required').max(2048),
+});
 
+export interface GraphAccountPageEntry {
+  id?: string;
+  name?: string;
+  access_token?: string;
+}
 
+export interface PermanentAccountTokenMatchResult {
+  matchedItems: Array<{
+    pageId: string;
+    fbPageId: string;
+    name: string;
+    accessToken: string;
+  }>;
+  unmatchedAccounts: Array<{
+    fbPageId: string;
+    name: string;
+  }>;
+}
+
+/**
+ * Maps pages returned by Meta Graph `/me/accounts` (using a Long-Lived User Token)
+ * to existing connected Facebook pages so Permanent Page Access Tokens can be synced in one step.
+ */
+export function extractPermanentPageTokensFromAccounts(
+  accounts: readonly GraphAccountPageEntry[],
+  existingPages: ReadonlyArray<{ _id: string; fbPageId: string; name: string }>,
+): PermanentAccountTokenMatchResult {
+  const byFbId = new Map<string, { _id: string; fbPageId: string; name: string }>();
+  for (const p of existingPages) {
+    const clean = String(p.fbPageId || '').trim();
+    if (clean) byFbId.set(clean, p);
+  }
+
+  const matchedItems: PermanentAccountTokenMatchResult['matchedItems'] = [];
+  const unmatchedAccounts: PermanentAccountTokenMatchResult['unmatchedAccounts'] = [];
+  const seenPageIds = new Set<string>();
+
+  for (const acc of accounts) {
+    const rawId = String(acc?.id || '').trim();
+    const token = String(acc?.access_token || '').trim();
+    const accName = String(acc?.name || rawId || 'Facebook Page').trim();
+    if (!rawId || !token) continue;
+
+    let cleanId = rawId;
+    try {
+      cleanId = normalizeFacebookPageId(rawId);
+    } catch {
+      // keep rawId if unexpected format
+    }
+
+    const existing = byFbId.get(cleanId);
+    if (existing) {
+      if (!seenPageIds.has(existing._id)) {
+        seenPageIds.add(existing._id);
+        matchedItems.push({
+          pageId: existing._id,
+          fbPageId: existing.fbPageId,
+          name: existing.name || accName,
+          accessToken: token,
+        });
+      }
+    } else {
+      unmatchedAccounts.push({
+        fbPageId: cleanId,
+        name: accName,
+      });
+    }
+  }
+
+  return { matchedItems, unmatchedAccounts };
+}
+
+export function formatVideoFileSize(rawBytes: number): string {
+  if (!Number.isFinite(rawBytes) || rawBytes <= 0) return '0 KB';
+  if (rawBytes >= 1024 * 1024 * 1024) {
+    return `${(rawBytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  }
+  if (rawBytes >= 1024 * 1024) {
+    return `${(rawBytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  return `${Math.max(1, Math.round(rawBytes / 1024))} KB`;
+}
+
+/**
+ * Returns a concise human-readable action hint for common Meta Graph API error codes
+ * so admins immediately know what to fix in Meta Developer / Business Settings.
+ */
+export function getFacebookGraphErrorActionHint(rawError?: string | null): string | null {
+  const text = String(rawError || '').toLowerCase();
+  if (!text) return null;
+
+  if (text.includes('code 200') || text.includes('api access blocked')) {
+    return 'Meta blocked API access for this App or Facebook account. Check Meta for Developers → Alerts/App Status (verify no checkpoint/restriction, App is Live or account is Admin/Tester, and remove temporary rate-limit blocks).';
+  }
+  if (
+    text.includes('code 190') ||
+    text.includes('session is invalid') ||
+    text.includes('error validating access token')
+  ) {
+    return 'Token expired or Facebook account logged out. Replace with a Never-Expiring System User Token or use Auto-Get Permanent Tokens.';
+  }
+  if (text.includes('code 10') || text.includes('code 294') || text.includes('pages_manage_posts')) {
+    return 'Missing Meta permission. Regenerate the token with pages_show_list, pages_read_engagement, and pages_manage_posts.';
+  }
+  return null;
+}

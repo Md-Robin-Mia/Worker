@@ -4,12 +4,16 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import {
   MAX_FACEBOOK_VIDEO_UPLOAD_BYTES,
+  MAX_FACEBOOK_WATERMARK_VIDEO_BYTES,
   assertSafeExternalVideoUrl,
   buildFacebookVideoUrl,
   buildFfmpegWatermarkFilterComplex,
   canUserEditFacebookVideoBroadcast,
   classifyVideoOrientation,
+  extractPermanentPageTokensFromAccounts,
   formatVideoDuration,
+  formatVideoFileSize,
+  getFacebookGraphErrorActionHint,
   isAllowedFacebookVideoFile,
   isFacebookVideoAlreadyDeletedError,
   maskFacebookTokenHint,
@@ -145,8 +149,9 @@ describe('Facebook Multi-Page Video Auto-Post helpers', () => {
     assert.equal(canUserEditFacebookVideoBroadcast(null, broadcast), false);
   });
 
-  it('sets direct Facebook video upload limit to 200 MB', () => {
-    assert.equal(MAX_FACEBOOK_VIDEO_UPLOAD_BYTES, 200 * 1024 * 1024);
+  it('sets Meta resumable upload limit to 10 GB and server watermark cap to 500 MB', () => {
+    assert.equal(MAX_FACEBOOK_VIDEO_UPLOAD_BYTES, 10 * 1024 * 1024 * 1024);
+    assert.equal(MAX_FACEBOOK_WATERMARK_VIDEO_BYTES, 500 * 1024 * 1024);
   });
 
   it('formats video durations and classifies aspect orientations cleanly', () => {
@@ -284,9 +289,9 @@ describe('Facebook Multi-Page Video Auto-Post helpers', () => {
     assert.throws(
       () =>
         validateChunkUploadInitFiles([
-          { field: 'master', name: 'huge.mp4', mime: 'video/mp4', size: 201 * 1024 * 1024 },
+          { field: 'master', name: 'huge.mp4', mime: 'video/mp4', size: 501 * 1024 * 1024 },
         ]),
-      /200 MB/i,
+      /500 MB/i,
     );
 
     assert.throws(
@@ -463,18 +468,36 @@ describe('Facebook Multi-Page Video Auto-Post helpers', () => {
     }
   });
 
-  it('summarizes local token sync readiness across active and paused pages', () => {
+  it('summarizes local token sync readiness across active, paused, and expired-error pages', () => {
     const summary = summarizeLocalTokenSyncReadiness([
       { _id: 'p1', name: 'Page One', fbPageId: '100001', active: true, localUploadSynced: false },
-      { _id: 'p2', name: 'Page Two', fbPageId: '100002', active: true, localUploadSynced: true },
+      { _id: 'p2', name: 'Page Two', fbPageId: '100002', active: true, localUploadSynced: true, lastStatus: 'connected' },
       { _id: 'p3', name: 'Paused', fbPageId: '100003', active: false, localUploadSynced: false },
-      { _id: 'p4', name: 'Default Synced', fbPageId: '100004', active: true },
+      {
+        _id: 'p4',
+        name: 'Expired Page',
+        fbPageId: '100004',
+        active: true,
+        localUploadSynced: true,
+        lastStatus: 'error',
+        lastError: 'Meta API 400 (code 190): session invalid',
+      },
     ]);
     assert.equal(summary.totalActive, 3);
     assert.equal(summary.syncedCount, 2);
     assert.equal(summary.unsyncedCount, 1);
+    assert.equal(summary.errorCount, 1);
+    assert.equal(summary.needsActionCount, 2);
     assert.deepEqual(summary.unsyncedPages, [
       { _id: 'p1', name: 'Page One', fbPageId: '100001' },
+    ]);
+    assert.deepEqual(summary.errorPages, [
+      {
+        _id: 'p4',
+        name: 'Expired Page',
+        fbPageId: '100004',
+        lastError: 'Meta API 400 (code 190): session invalid',
+      },
     ]);
   });
 
@@ -496,6 +519,44 @@ describe('Facebook Multi-Page Video Auto-Post helpers', () => {
     assert.equal(outcome.matchedExisting[1].pageId, 'cfg-2');
     assert.equal(outcome.unmatched.length, 1);
     assert.equal(outcome.unmatched[0].fbPageId, '999999999999999');
+  });
+
+  it('extracts and matches permanent Page Access Tokens from Meta /me/accounts responses', () => {
+    const existing = [
+      { _id: 'cfg-1', fbPageId: '1117599194780783', name: 'Ajker Dhaka' },
+      { _id: 'cfg-2', fbPageId: '1412208615306694', name: 'Dhaka News' },
+    ];
+    const extracted = extractPermanentPageTokensFromAccounts(
+      [
+        { id: '1117599194780783', name: 'Ajker Dhaka', access_token: 'EAAG_PERM_AJKER_DHAKA' },
+        { id: '1412208615306694', name: 'Dhaka News', access_token: 'EAAG_PERM_DHAKA_NEWS' },
+        { id: '999888777666555', name: 'Unconnected Side Page', access_token: 'EAAG_OTHER' },
+        { id: '888777666555444', name: 'No Token Entry' },
+      ],
+      existing,
+    );
+    assert.equal(extracted.matchedItems.length, 2);
+    assert.equal(extracted.matchedItems[0].pageId, 'cfg-1');
+    assert.equal(extracted.matchedItems[0].accessToken, 'EAAG_PERM_AJKER_DHAKA');
+    assert.equal(extracted.matchedItems[1].pageId, 'cfg-2');
+    assert.equal(extracted.unmatchedAccounts.length, 1);
+    assert.equal(extracted.unmatchedAccounts[0].fbPageId, '999888777666555');
+  });
+
+  it('formats video sizes across KB, MB, and GB and provides actionable Meta error hints', () => {
+    assert.equal(formatVideoFileSize(512), '1 KB');
+    assert.equal(formatVideoFileSize(25 * 1024 * 1024), '25.0 MB');
+    assert.equal(formatVideoFileSize(1.5 * 1024 * 1024 * 1024), '1.50 GB');
+
+    assert.match(
+      getFacebookGraphErrorActionHint('Meta API 400 (code 200): API access blocked.') || '',
+      /Meta for Developers/i,
+    );
+    assert.match(
+      getFacebookGraphErrorActionHint('Meta API 400 (code 190): The session is invalid') || '',
+      /Never-Expiring System User Token/i,
+    );
+    assert.equal(getFacebookGraphErrorActionHint('Unknown generic error'), null);
   });
 });
 

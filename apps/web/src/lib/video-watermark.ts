@@ -5,6 +5,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import {
   MAX_FACEBOOK_VIDEO_UPLOAD_BYTES,
+  MAX_FACEBOOK_WATERMARK_VIDEO_BYTES,
   assertSafeExternalVideoUrl,
   buildFfmpegWatermarkFilterComplex,
   parseWatermarkLogoDataUrl,
@@ -12,7 +13,7 @@ import {
 } from '@newswork/shared';
 
 const execFileAsync = promisify(execFile);
-const FFMPEG_TIMEOUT_MS = 180_000;
+const FFMPEG_TIMEOUT_MS = 300_000;
 
 function ensureConfinedPath(baseDir: string, fileName: string): string {
   const resolvedBase = path.resolve(baseDir);
@@ -23,14 +24,19 @@ function ensureConfinedPath(baseDir: string, fileName: string): string {
   return resolvedTarget;
 }
 
-export async function stampWatermarkOnVideoBuffer(params: {
+/**
+ * Stamps a page's logo onto a video while preserving the exact input resolution,
+ * aspect ratio, and audio track. Returns a temp file path for streaming uploads
+ * without loading large videos into Node heap memory.
+ */
+export async function stampWatermarkOnVideoToTempFile(params: {
   videoBuffer?: Uint8Array;
   videoFilePath?: string;
   logoDataUrl: string;
   position?: FacebookWatermarkPosition;
   scalePct?: number;
   opacity?: number;
-}): Promise<Buffer> {
+}): Promise<{ filePath: string; size: number; cleanup: () => Promise<void> }> {
   if (!params.videoBuffer && !params.videoFilePath) {
     throw new Error('Video source buffer or file path is required.');
   }
@@ -42,6 +48,10 @@ export async function stampWatermarkOnVideoBuffer(params: {
   });
 
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'newswork-fb-wm-'));
+  const cleanup = async () => {
+    await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => null);
+  };
+
   try {
     const inputPath = params.videoFilePath
       ? path.resolve(params.videoFilePath)
@@ -78,7 +88,7 @@ export async function stampWatermarkOnVideoBuffer(params: {
       '-preset',
       'veryfast',
       '-crf',
-      '22',
+      '20',
       '-pix_fmt',
       'yuv420p',
       '-c:a',
@@ -95,22 +105,39 @@ export async function stampWatermarkOnVideoBuffer(params: {
       maxBuffer: 4 * 1024 * 1024,
     });
 
-    const branded = await fs.readFile(outputPath);
-    if (branded.length === 0) {
+    const stat = await fs.stat(outputPath);
+    if (stat.size === 0) {
       throw new Error('FFmpeg produced an empty video file.');
     }
-    if (branded.length > MAX_FACEBOOK_VIDEO_UPLOAD_BYTES) {
-      throw new Error('Branded video exceeds the 200 MB upload limit.');
+    if (stat.size > MAX_FACEBOOK_VIDEO_UPLOAD_BYTES) {
+      throw new Error('Branded video exceeds Facebook’s 10 GB upload limit.');
     }
-    return branded;
+    return { filePath: outputPath, size: stat.size, cleanup };
+  } catch (err) {
+    await cleanup();
+    throw err;
+  }
+}
+
+export async function stampWatermarkOnVideoBuffer(params: {
+  videoBuffer?: Uint8Array;
+  videoFilePath?: string;
+  logoDataUrl: string;
+  position?: FacebookWatermarkPosition;
+  scalePct?: number;
+  opacity?: number;
+}): Promise<Buffer> {
+  const result = await stampWatermarkOnVideoToTempFile(params);
+  try {
+    return await fs.readFile(result.filePath);
   } finally {
-    await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => null);
+    await result.cleanup();
   }
 }
 
 export async function downloadSafeExternalVideoBuffer(
   rawUrl: string,
-  maxBytes: number = MAX_FACEBOOK_VIDEO_UPLOAD_BYTES,
+  maxBytes: number = MAX_FACEBOOK_WATERMARK_VIDEO_BYTES,
 ): Promise<{ buffer: Buffer; mimeType: string }> {
   let currentUrl = assertSafeExternalVideoUrl(rawUrl);
 
@@ -118,7 +145,7 @@ export async function downloadSafeExternalVideoBuffer(
     const res = await fetch(currentUrl, {
       method: 'GET',
       redirect: 'manual',
-      signal: AbortSignal.timeout(120_000),
+      signal: AbortSignal.timeout(180_000),
     });
 
     if (res.status >= 300 && res.status < 400) {
@@ -137,7 +164,7 @@ export async function downloadSafeExternalVideoBuffer(
 
     const declaredLength = Number(res.headers.get('content-length') || '0');
     if (declaredLength > maxBytes) {
-      throw new Error('Source video exceeds the 200 MB limit for automatic logo stamping.');
+      throw new Error('Source video exceeds the 500 MB limit for automatic server logo stamping. Turn off auto-watermarking to post the original URL directly.');
     }
 
     const mimeType =
@@ -158,7 +185,7 @@ export async function downloadSafeExternalVideoBuffer(
         total += value.byteLength;
         if (total > maxBytes) {
           await reader.cancel().catch(() => null);
-          throw new Error('Source video exceeds the 200 MB limit for automatic logo stamping.');
+          throw new Error('Source video exceeds the 500 MB limit for automatic server logo stamping. Turn off auto-watermarking to post the original URL directly.');
         }
         chunks.push(value);
       }

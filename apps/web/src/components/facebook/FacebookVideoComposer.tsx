@@ -4,9 +4,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CATEGORIES,
   MAX_FACEBOOK_VIDEO_UPLOAD_BYTES,
+  MAX_FACEBOOK_WATERMARK_VIDEO_BYTES,
   canUserEditFacebookVideoBroadcast,
   classifyVideoOrientation,
   formatVideoDuration,
+  formatVideoFileSize,
   isAllowedFacebookVideoFile,
   suggestTitleFromFilename,
   summarizeLocalTokenSyncReadiness,
@@ -99,8 +101,7 @@ function getPageInitials(name: string): string {
 }
 
 function formatFileSize(bytes: number): string {
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return formatVideoFileSize(bytes);
 }
 
 function createIdempotencyKey(): string {
@@ -540,7 +541,7 @@ async function uploadFilesAndPublishChunked(params: {
     return {
       success: false,
       message:
-        'Server load-balancing cleared the temporary watermark session (>25 MB). Turn off "Apply per-page logo watermarks" for 200 MB stateless upload, or upload a video 25 MB or smaller.',
+        'Server load-balancing cleared the temporary watermark session. Turn off "Auto-stamp each page\'s own logo watermark" for direct 10 GB stateless upload, or upload a video 500 MB or smaller.',
     };
   }
   return retry;
@@ -786,7 +787,7 @@ export function FacebookVideoComposer({
       return;
     }
     if (file.size > MAX_FACEBOOK_VIDEO_UPLOAD_BYTES) {
-      setFileError('File exceeds 200 MB upload cap. For larger videos, switch to "Video URL" mode.');
+      setFileError('File exceeds Facebook’s 10 GB maximum video upload limit.');
       return;
     }
     setVideoFile(file);
@@ -812,7 +813,7 @@ export function FacebookVideoComposer({
     if (file.size > MAX_FACEBOOK_VIDEO_UPLOAD_BYTES) {
       setPageVideoErrors((prev) => ({
         ...prev,
-        [pageId]: 'File exceeds 200 MB cap. Use an HTTPS URL instead.',
+        [pageId]: 'File exceeds Facebook’s 10 GB maximum video upload limit.',
       }));
       return;
     }
@@ -904,6 +905,12 @@ export function FacebookVideoComposer({
     (sourceMode === 'upload' ||
       (sourceMode === 'per-page' &&
         selectedPagesObjects.some((p) => Boolean(pageVideoFiles[p._id]))));
+
+  const hasExpiredSelectedTokens =
+    !isEditing &&
+    selectedPagesObjects.length > 0 &&
+    tokenSyncSummary.unsyncedCount === 0 &&
+    tokenSyncSummary.errorCount > 0;
 
   const readiness = useMemo(() => {
     if (isEditing) {
@@ -1136,6 +1143,18 @@ export function FacebookVideoComposer({
         setUploadProgress({ loaded: 0, total: videoFile.size, percent: 0 });
         const needsServerWatermark = applyPageWatermarks && selectedWithLogosCount > 0;
 
+        if (needsServerWatermark && videoFile.size > MAX_FACEBOOK_WATERMARK_VIDEO_BYTES) {
+          onFeedback({
+            type: 'error',
+            message:
+              'Automatic server logo stamping supports videos up to 500 MB. Uncheck "Auto-stamp each page\'s own logo watermark" to upload this full-size video (up to 10 GB) directly to Facebook, or use Per-Page Videos.',
+          });
+          publishingLockRef.current = false;
+          setIsPublishing(false);
+          setUploadProgress(null);
+          return;
+        }
+
         if (videoFile.size <= DIRECT_MULTIPART_LIMIT_BYTES) {
           const formData = new FormData();
           formData.append('title', title.trim());
@@ -1361,7 +1380,7 @@ export function FacebookVideoComposer({
                 <p className="mt-0.5 text-xs text-slate-500">
                   {isEditing
                     ? 'Edit title, caption, or category for all posted Facebook videos.'
-                    : 'Upload one video once (up to 200 MB) or use a CDN URL to broadcast everywhere.'}
+                    : 'Upload any size video (up to 10 GB, original resolution & quality preserved) or paste a CDN URL.'}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1531,7 +1550,7 @@ export function FacebookVideoComposer({
                             Drop your video here or click to browse
                           </span>
                           <span className="text-xs text-slate-500">
-                            Supports MP4, MOV, WebM, AVI (up to 200 MB). Use Video URL for larger files.
+                            Supports MP4, MOV, WebM, AVI — any size up to 10 GB (original resolution kept).
                           </span>
                         </label>
                       )}
@@ -1592,7 +1611,7 @@ export function FacebookVideoComposer({
                             Assign Separate Pre-Branded Video Per Page
                           </p>
                           <p className="text-[11px] text-slate-500">
-                            Attach each page&apos;s own logo-burned MP4 file (up to 200 MB) or HTTPS CDN link.
+                            Attach each page&apos;s own logo-burned MP4 file (up to 500 MB) or HTTPS CDN link.
                           </p>
                         </div>
                         <span className="text-[11px] font-bold text-[#1877F2] tabular-nums">
@@ -1749,6 +1768,19 @@ export function FacebookVideoComposer({
                             ))}
                         </div>
                       )}
+
+                      {applyPageWatermarks &&
+                        selectedWithLogosCount > 0 &&
+                        sourceMode === 'upload' &&
+                        videoFile &&
+                        videoFile.size > MAX_FACEBOOK_WATERMARK_VIDEO_BYTES && (
+                          <div className="mt-2.5 flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900">
+                            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                            <span>
+                              This video is {formatFileSize(videoFile.size)} (over 500 MB server watermark limit). Uncheck the box above to upload the exact full-size file directly to Facebook (up to 10 GB), or upload pre-branded files in Per-Page Videos.
+                            </span>
+                          </div>
+                        )}
                     </div>
                   )}
                 </div>
@@ -2027,12 +2059,12 @@ export function FacebookVideoComposer({
                       const checked = effectiveSelectedIds.includes(page._id);
                       const needsSync = page.localUploadSynced === false;
                       const statusColor =
-                        needsSync
-                          ? 'text-amber-700'
-                          : page.lastStatus === 'connected'
-                            ? 'text-emerald-700'
-                            : page.lastStatus === 'error'
-                              ? 'text-rose-700'
+                        page.lastStatus === 'error'
+                          ? 'text-rose-700'
+                          : needsSync
+                            ? 'text-amber-700'
+                            : page.lastStatus === 'connected'
+                              ? 'text-emerald-700'
                               : 'text-slate-500';
                       return (
                         <label
@@ -2079,12 +2111,12 @@ export function FacebookVideoComposer({
                             </div>
                           </div>
                           <span className={`shrink-0 text-[11px] font-semibold ${statusColor}`}>
-                            {needsSync
-                              ? 'Sync token'
-                              : page.lastStatus === 'connected'
-                                ? 'Ready'
-                                : page.lastStatus === 'error'
-                                  ? 'Check token'
+                            {page.lastStatus === 'error'
+                              ? 'Check token'
+                              : needsSync
+                                ? 'Sync token'
+                                : page.lastStatus === 'connected'
+                                  ? 'Ready'
                                   : 'Untested'}
                           </span>
                         </label>
@@ -2094,27 +2126,81 @@ export function FacebookVideoComposer({
                 )}
 
                 {needsDirectUploadTokens && (
-                  <div className="rounded-2xl border border-amber-300/90 bg-amber-50/85 p-3 text-xs text-amber-950">
+                  <div
+                    className={`rounded-2xl border p-3 text-xs ${
+                      tokenSyncSummary.errorCount > 0
+                        ? 'border-rose-200 bg-rose-50/85 text-rose-950'
+                        : 'border-amber-300/90 bg-amber-50/85 text-amber-950'
+                    }`}
+                  >
                     <div className="flex items-start gap-2">
-                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                      {tokenSyncSummary.errorCount > 0 ? (
+                        <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                      ) : (
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                      )}
                       <div className="flex-1 space-y-2">
                         <p className="font-bold">
-                          {tokenSyncSummary.unsyncedCount} of {tokenSyncSummary.totalActive} selected page
-                          {tokenSyncSummary.totalActive === 1 ? '' : 's'} need token sync for direct upload
+                          {tokenSyncSummary.errorCount > 0
+                            ? `${tokenSyncSummary.errorCount} of ${tokenSyncSummary.totalActive} selected page${tokenSyncSummary.totalActive === 1 ? '' : 's'} need token fix & sync`
+                            : `${tokenSyncSummary.unsyncedCount} of ${tokenSyncSummary.totalActive} selected page${tokenSyncSummary.totalActive === 1 ? '' : 's'} need initial token sync`}
                         </p>
-                        <p className="text-[11px] leading-relaxed text-amber-900/90">
+                        <p
+                          className={`text-[11px] leading-relaxed ${
+                            tokenSyncSummary.errorCount > 0 ? 'text-rose-900/90' : 'text-amber-900/90'
+                          }`}
+                        >
                           {isAdminOrManager
-                            ? 'Paste each page’s Access Token once here so direct MP4 upload & logo watermarking run smoothly.'
-                            : 'Ask an Admin or Manager to sync page tokens once, or switch to Video URL mode.'}
+                            ? tokenSyncSummary.errorCount > 0
+                              ? 'Save new Permanent / System User Tokens once here — this fixes Meta errors (code 190/200) and enables direct MP4 upload & logo watermarking together.'
+                              : 'Sync those missing page tokens once here so direct MP4 upload & logo watermarking run smoothly.'
+                            : 'Ask an Admin or Manager to fix and sync page tokens once, or switch to Video URL mode.'}
                         </p>
                         {isAdminOrManager && onOpenSyncTokens && (
                           <button
                             type="button"
                             onClick={onOpenSyncTokens}
-                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-amber-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-xs transition hover:bg-amber-700"
+                            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-bold text-white shadow-xs transition ${
+                              tokenSyncSummary.errorCount > 0
+                                ? 'bg-rose-600 hover:bg-rose-700'
+                                : 'bg-amber-600 hover:bg-amber-700'
+                            }`}
                           >
                             <KeyRound className="h-3.5 w-3.5" />
-                            <span>Sync Page Tokens ({tokenSyncSummary.unsyncedCount})</span>
+                            <span>
+                              {tokenSyncSummary.errorCount > 0
+                                ? `Fix & Sync Tokens (${tokenSyncSummary.errorCount})`
+                                : `Sync Page Tokens (${tokenSyncSummary.unsyncedCount})`}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {hasExpiredSelectedTokens && (
+                  <div className="rounded-2xl border border-rose-200 bg-rose-50/85 p-3 text-xs text-rose-950">
+                    <div className="flex items-start gap-2">
+                      <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                      <div className="flex-1 space-y-2">
+                        <p className="font-bold">
+                          {tokenSyncSummary.errorCount} selected page
+                          {tokenSyncSummary.errorCount === 1 ? ' has' : 's have'} Meta token or access errors
+                        </p>
+                        <p className="text-[11px] leading-relaxed text-rose-900/90">
+                          {isAdminOrManager
+                            ? 'Only those failed pages need attention — healthy green pages stay working.'
+                            : 'Ask an Admin or Manager to fix failed page tokens, or uncheck them using "Connected Only".'}
+                        </p>
+                        {isAdminOrManager && onOpenSyncTokens && (
+                          <button
+                            type="button"
+                            onClick={onOpenSyncTokens}
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-rose-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-xs transition hover:bg-rose-700"
+                          >
+                            <KeyRound className="h-3.5 w-3.5" />
+                            <span>Fix Expired Tokens ({tokenSyncSummary.errorCount})</span>
                           </button>
                         )}
                       </div>

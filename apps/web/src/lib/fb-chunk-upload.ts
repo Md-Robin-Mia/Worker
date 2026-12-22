@@ -3,13 +3,13 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  MAX_FACEBOOK_VIDEO_UPLOAD_BYTES,
+  MAX_FACEBOOK_WATERMARK_VIDEO_BYTES,
   isAllowedFacebookVideoFile,
 } from '@newswork/shared';
 
 export const FB_UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024; // 4 MB (safely below Cloud Run 32 MiB proxy limit)
 export const MAX_FB_UPLOAD_SESSION_FILES = 16;
-export const MAX_FB_UPLOAD_SESSION_TOTAL_BYTES = MAX_FACEBOOK_VIDEO_UPLOAD_BYTES * 6;
+export const MAX_FB_UPLOAD_SESSION_TOTAL_BYTES = MAX_FACEBOOK_WATERMARK_VIDEO_BYTES * 2;
 const UPLOAD_SESSION_TTL_MS = 30 * 60 * 1000;
 
 const UPLOAD_ROOT_DIR = path.join(os.tmpdir(), 'newswork-fb-uploads');
@@ -139,12 +139,12 @@ export function validateChunkUploadInitFiles(
     if (!Number.isFinite(size) || !Number.isInteger(size) || size <= 0) {
       throw new Error(`Invalid file size for "${name}".`);
     }
-    if (size > MAX_FACEBOOK_VIDEO_UPLOAD_BYTES) {
-      throw new Error(`"${name}" exceeds the 200 MB direct upload limit. Use Video URL for larger files.`);
+    if (size > MAX_FACEBOOK_WATERMARK_VIDEO_BYTES) {
+      throw new Error(`"${name}" exceeds the 500 MB limit for automatic server watermarking. Turn off auto-watermarking to upload original files up to 10 GB directly to Facebook.`);
     }
     totalBytes += size;
     if (totalBytes > MAX_FB_UPLOAD_SESSION_TOTAL_BYTES) {
-      throw new Error('Combined upload size exceeds the session limit. Upload fewer files or use Video URL.');
+      throw new Error('Combined watermark upload size exceeds the session limit. Upload fewer files or disable server watermarking.');
     }
     const totalChunks = Math.ceil(size / chunkSizeBytes);
     if (totalChunks <= 0) {

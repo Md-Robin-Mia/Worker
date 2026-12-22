@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { NextRequest } from 'next/server';
 import {
   CreateFacebookPublisherPageSchema,
+  ExchangePermanentFacebookTokensSchema,
   FACEBOOK_GRAPH_API_VERSION,
   FacebookVideoBroadcastSchema,
   FacebookVideoBroadcastUpdateSchema,
@@ -14,6 +15,7 @@ import {
   assertSafeExternalVideoUrl,
   buildFacebookVideoUrl,
   canUserEditFacebookVideoBroadcast,
+  extractPermanentPageTokensFromAccounts,
   isAllowedFacebookVideoFile,
   isFacebookVideoAlreadyDeletedError,
   maskFacebookTokenHint,
@@ -38,7 +40,7 @@ import {
 } from './wordpress-server';
 import {
   downloadSafeExternalVideoBuffer,
-  stampWatermarkOnVideoBuffer,
+  stampWatermarkOnVideoToTempFile,
 } from './video-watermark';
 import type { ResolvedSessionVideoFile } from './fb-chunk-upload';
 
@@ -356,6 +358,12 @@ export async function enrichUpstreamPagesWithLocalWatermarks(
       };
     }
     const wmLogo = u.watermarkLogoDataUrl ?? local.watermarkLogoDataUrl ?? null;
+    const uCheckedMs = u.lastCheckedAt ? Date.parse(u.lastCheckedAt) : 0;
+    const lCheckedMs = local.lastCheckedAt ? Date.parse(local.lastCheckedAt) : 0;
+    const preferLocalStatus =
+      Boolean(local.lastStatus && local.lastStatus !== 'untested') &&
+      (!u.lastStatus || u.lastStatus === 'untested' || lCheckedMs > uCheckedMs);
+
     return {
       ...u,
       tokenHint: u.tokenHint || local.tokenHint,
@@ -375,12 +383,12 @@ export async function enrichUpstreamPagesWithLocalWatermarks(
           : typeof local.watermarkOpacity === 'number'
             ? local.watermarkOpacity
             : 92,
-      lastStatus:
-        local.lastStatus && local.lastStatus !== 'untested' && (!u.lastStatus || u.lastStatus === 'untested')
-          ? local.lastStatus
-          : u.lastStatus,
-      lastError: u.lastError ?? local.lastError ?? null,
-      followerCount: u.followerCount ?? local.followerCount ?? null,
+      lastCheckedAt: preferLocalStatus ? local.lastCheckedAt || u.lastCheckedAt : u.lastCheckedAt,
+      lastStatus: preferLocalStatus ? local.lastStatus : u.lastStatus,
+      lastError: preferLocalStatus ? local.lastError ?? null : u.lastError ?? local.lastError ?? null,
+      followerCount: preferLocalStatus
+        ? local.followerCount ?? u.followerCount ?? null
+        : u.followerCount ?? local.followerCount ?? null,
     };
   });
 }
@@ -1113,7 +1121,7 @@ export async function fallbackPublishVideoBroadcast(
     }
     if (pFile.size <= 0 || pFile.size > MAX_FACEBOOK_VIDEO_UPLOAD_BYTES) {
       return Response.json(
-        { success: false, message: `"${pFile.name}" must be 200 MB or smaller.` },
+        { success: false, message: `"${pFile.name}" must be 10 GB or smaller.` },
         { status: 400 },
       );
     }
@@ -1128,7 +1136,7 @@ export async function fallbackPublishVideoBroadcast(
     }
     if (dFile.size <= 0 || dFile.size > MAX_FACEBOOK_VIDEO_UPLOAD_BYTES) {
       return Response.json(
-        { success: false, message: `"${dFile.fileName}" must be 200 MB or smaller.` },
+        { success: false, message: `"${dFile.fileName}" must be 10 GB or smaller.` },
         { status: 400 },
       );
     }
@@ -1167,7 +1175,7 @@ export async function fallbackPublishVideoBroadcast(
       options.videoDiskFile.size > MAX_FACEBOOK_VIDEO_UPLOAD_BYTES
     ) {
       return Response.json(
-        { success: false, message: 'Uploaded video must be 200 MB or smaller. Use Video URL for larger files.' },
+        { success: false, message: 'Uploaded video must be 10 GB or smaller.' },
         { status: 400 },
       );
     }
@@ -1183,7 +1191,7 @@ export async function fallbackPublishVideoBroadcast(
     }
     if (options.videoFile.size <= 0 || options.videoFile.size > MAX_FACEBOOK_VIDEO_UPLOAD_BYTES) {
       return Response.json(
-        { success: false, message: 'Uploaded video must be 200 MB or smaller. Use Video URL for larger files.' },
+        { success: false, message: 'Uploaded video must be 10 GB or smaller.' },
         { status: 400 },
       );
     }
@@ -1478,7 +1486,7 @@ export async function fallbackPublishVideoBroadcast(
           });
         } else if (applyPageWatermarks && page.watermarkLogoDataUrl) {
           const master = await getMasterVideoForWatermark();
-          const brandedBuffer = await stampWatermarkOnVideoBuffer({
+          const branded = await stampWatermarkOnVideoToTempFile({
             videoBuffer: master.bytes,
             videoFilePath: master.filePath,
             logoDataUrl: page.watermarkLogoDataUrl,
@@ -1486,26 +1494,30 @@ export async function fallbackPublishVideoBroadcast(
             scalePct: page.watermarkScalePct || 14,
             opacity: page.watermarkOpacity || 92,
           });
-          item.logoApplied = true;
-          const brandedBytes = new Uint8Array(brandedBuffer);
-          const form = new FormData();
-          form.append('access_token', token);
-          form.append('title', parsedMeta.data.title.trim());
-          if (parsedMeta.data.description.trim()) {
-            form.append('description', parsedMeta.data.description.trim());
+          try {
+            item.logoApplied = true;
+            const form = new FormData();
+            form.append('access_token', token);
+            form.append('title', parsedMeta.data.title.trim());
+            if (parsedMeta.data.description.trim()) {
+              form.append('description', parsedMeta.data.description.trim());
+            }
+            if (parsedMeta.data.status === 'draft') {
+              form.append('published', 'false');
+              form.append('unpublished_content_type', 'DRAFT');
+            } else {
+              form.append('published', 'true');
+            }
+            const brandedBlob = await openAsBlob(branded.filePath, { type: 'video/mp4' });
+            form.append('source', brandedBlob, `${cleanId}_branded.mp4`);
+            res = await fetch(endpoint, {
+              method: 'POST',
+              body: form,
+              signal: AbortSignal.timeout(GRAPH_VIDEO_TIMEOUT_MS),
+            });
+          } finally {
+            await branded.cleanup();
           }
-          if (parsedMeta.data.status === 'draft') {
-            form.append('published', 'false');
-            form.append('unpublished_content_type', 'DRAFT');
-          } else {
-            form.append('published', 'true');
-          }
-          form.append('source', new Blob([brandedBytes], { type: 'video/mp4' }), `${cleanId}_branded.mp4`);
-          res = await fetch(endpoint, {
-            method: 'POST',
-            body: form,
-            signal: AbortSignal.timeout(GRAPH_VIDEO_TIMEOUT_MS),
-          });
         } else if (videoDiskPath || videoBytes) {
           const form = new FormData();
           form.append('access_token', token);
@@ -2046,7 +2058,7 @@ export async function startMetaResumableVideoSessions(
     }
     if (!Number.isInteger(size) || size <= 0 || size > MAX_FACEBOOK_VIDEO_UPLOAD_BYTES) {
       return Response.json(
-        { success: false, message: `"${name}" must be 200 MB or smaller.` },
+        { success: false, message: `"${name}" must be 10 GB or smaller.` },
         { status: 400 },
       );
     }
@@ -2747,7 +2759,7 @@ export async function syncFacebookPageTokensCore(options: {
     }
 
     if (upstreamIdSet.has(match.pageId)) {
-      await fetch(
+      const putRes = await fetch(
         `${getBackendOrigin()}/api/facebook-publisher/pages/${encodeURIComponent(match.pageId)}`,
         {
           method: 'PUT',
@@ -2756,6 +2768,16 @@ export async function syncFacebookPageTokensCore(options: {
           signal: AbortSignal.timeout(12000),
         },
       ).catch(() => null);
+      if (putRes?.ok) {
+        await fetch(
+          `${getBackendOrigin()}/api/facebook-publisher/pages/${encodeURIComponent(match.pageId)}/test`,
+          {
+            method: 'POST',
+            headers: authHeaders,
+            signal: AbortSignal.timeout(12000),
+          },
+        ).catch(() => null);
+      }
     }
 
     const nowIso = new Date().toISOString();
@@ -2870,6 +2892,208 @@ export async function syncFacebookPageTokens(
         syncedCount: outcome.syncedCount,
         failedCount: outcome.failedCount,
         results: outcome.results,
+      },
+    },
+    { status: outcome.syncedCount > 0 ? 200 : 400 },
+  );
+}
+
+/**
+ * Exchanges a short-lived User Access Token + Meta App ID/Secret for a Long-Lived
+ * User Token, then queries `/me/accounts` to obtain Permanent (Never-Expiring)
+ * Page Access Tokens for every connected page in one step. App Secret & User Token
+ * are used strictly in memory and never logged or saved.
+ */
+export async function exchangeAndSyncPermanentFacebookTokens(
+  req: NextRequest,
+  user: SessionUser,
+  body: unknown,
+) {
+  if (user.role !== UserRole.SUPER_ADMIN && user.role !== UserRole.MANAGER) {
+    return Response.json(
+      { success: false, message: 'Forbidden: Admin or Manager permission required' },
+      { status: 403 },
+    );
+  }
+
+  const parsed = ExchangePermanentFacebookTokensSchema.safeParse(body);
+  if (!parsed.success) {
+    return Response.json(
+      {
+        success: false,
+        message: parsed.error.errors[0]?.message || 'App ID, App Secret, and User Access Token are required.',
+      },
+      { status: 400 },
+    );
+  }
+
+  const { appId, appSecret, userAccessToken } = parsed.data;
+
+  // 1. Exchange short-lived User Access Token for a 60-day Long-Lived User Token
+  const exchangeBody = new URLSearchParams({
+    grant_type: 'fb_exchange_token',
+    client_id: appId,
+    client_secret: appSecret,
+    fb_exchange_token: userAccessToken,
+  });
+
+  let longLivedUserToken = '';
+  try {
+    const exchangeRes = await fetch(
+      `https://graph.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/oauth/access_token`,
+      {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: exchangeBody.toString(),
+        signal: AbortSignal.timeout(GRAPH_TIMEOUT_MS),
+      },
+    );
+    const exchangeText = await exchangeRes.text();
+    if (!exchangeRes.ok) {
+      return Response.json(
+        {
+          success: false,
+          message: `${formatGraphError(exchangeRes.status, exchangeText)} — Check that App ID, App Secret, and User Access Token belong to the same Meta App.`,
+        },
+        { status: 400 },
+      );
+    }
+    const exchangeJson = JSON.parse(exchangeText) as { access_token?: string };
+    longLivedUserToken = String(exchangeJson?.access_token || '').trim();
+  } catch (err: any) {
+    return Response.json(
+      {
+        success: false,
+        message: err?.message || 'Unable to contact Meta Graph API for token exchange.',
+      },
+      { status: 502 },
+    );
+  }
+
+  if (!longLivedUserToken) {
+    return Response.json(
+      { success: false, message: 'Meta Graph API did not return a long-lived user access token.' },
+      { status: 400 },
+    );
+  }
+
+  // 2. Fetch permanent Page Access Tokens for all managed pages
+  const accountEntries: Array<{ id?: string; name?: string; access_token?: string }> = [];
+  let nextUrl: string | null =
+    `https://graph.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/me/accounts?fields=id,name,access_token&limit=200`;
+
+  try {
+    let pageHops = 0;
+    while (nextUrl && pageHops < 4) {
+      pageHops += 1;
+      const accRes = await fetch(nextUrl, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${longLivedUserToken}`,
+        },
+        signal: AbortSignal.timeout(GRAPH_TIMEOUT_MS),
+      });
+      const accText = await accRes.text();
+      if (!accRes.ok) {
+        return Response.json(
+          {
+            success: false,
+            message: `${formatGraphError(accRes.status, accText)} — Ensure the token includes pages_show_list permission.`,
+          },
+          { status: 400 },
+        );
+      }
+      const accJson = JSON.parse(accText) as {
+        data?: Array<{ id?: string; name?: string; access_token?: string }>;
+        paging?: { next?: string };
+      };
+      if (Array.isArray(accJson?.data)) {
+        accountEntries.push(...accJson.data);
+      }
+      nextUrl =
+        typeof accJson?.paging?.next === 'string' &&
+        accJson.paging.next.startsWith('https://graph.facebook.com/')
+          ? accJson.paging.next
+          : null;
+    }
+  } catch (err: any) {
+    return Response.json(
+      {
+        success: false,
+        message: err?.message || 'Unable to fetch Facebook Pages from Meta /me/accounts.',
+      },
+      { status: 502 },
+    );
+  }
+
+  if (accountEntries.length === 0) {
+    return Response.json(
+      {
+        success: false,
+        message:
+          'Meta returned 0 Facebook Pages for this User Token. Make sure pages_show_list and pages_manage_posts are selected in Graph API Explorer.',
+      },
+      { status: 400 },
+    );
+  }
+
+  const [localPages, fetchedUpstream] = await Promise.all([
+    readStore<StoredFacebookPublisherPage[]>('fb-pages.enc.json', []),
+    fetchUpstreamFbPublisherPages(req),
+  ]);
+  const combinedById = new Map<string, { _id: string; fbPageId: string; name: string }>();
+  for (const l of localPages) {
+    combinedById.set(l._id, { _id: l._id, fbPageId: l.fbPageId, name: l.name });
+  }
+  for (const u of fetchedUpstream) {
+    combinedById.set(u._id, { _id: u._id, fbPageId: u.fbPageId, name: u.name });
+  }
+
+  const { matchedItems, unmatchedAccounts } = extractPermanentPageTokensFromAccounts(
+    accountEntries,
+    Array.from(combinedById.values()),
+  );
+
+  if (matchedItems.length === 0) {
+    const sampleReturned = accountEntries
+      .slice(0, 4)
+      .map((a) => `${a.name || 'Page'} (${a.id || '?'})`)
+      .join(', ');
+    return Response.json(
+      {
+        success: false,
+        message: `Meta returned ${accountEntries.length} page(s) [${sampleReturned}], but none matched your connected Page IDs.`,
+        data: { unmatchedAccounts },
+      },
+      { status: 400 },
+    );
+  }
+
+  const outcome = await syncFacebookPageTokensCore({
+    req,
+    items: matchedItems,
+    upstreamPages: fetchedUpstream,
+  });
+
+  const missingConnectedCount = Math.max(0, combinedById.size - matchedItems.length);
+  const fullMessage =
+    outcome.syncedCount > 0
+      ? `Activated permanent Page Access Tokens for ${outcome.syncedCount} page(s)${missingConnectedCount > 0 ? ` (${missingConnectedCount} page(s) not under this Facebook account)` : ''}.`
+      : outcome.message;
+
+  return Response.json(
+    {
+      success: outcome.syncedCount > 0,
+      message: fullMessage,
+      data: {
+        syncedCount: outcome.syncedCount,
+        failedCount: outcome.failedCount,
+        results: outcome.results,
+        unmatchedAccounts,
       },
     },
     { status: outcome.syncedCount > 0 ? 200 : 400 },

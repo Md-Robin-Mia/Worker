@@ -5,6 +5,7 @@ import {
   CATEGORIES,
   FACEBOOK_WATERMARK_POSITIONS,
   MAX_FACEBOOK_WATERMARK_LOGO_BYTES,
+  getFacebookGraphErrorActionHint,
   parseBulkFacebookPagesText,
   parseWatermarkLogoDataUrl,
   summarizeLocalTokenSyncReadiness,
@@ -406,14 +407,22 @@ export function FacebookPagesManager({
                 type="button"
                 onClick={onOpenSyncTokens}
                 className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition whitespace-nowrap ${
-                  counts.unsynced > 0
-                    ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100/80'
-                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  counts.attention > 0
+                    ? 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100/80'
+                    : counts.unsynced > 0
+                      ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100/80'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                 }`}
               >
                 <KeyRound className="h-3.5 w-3.5" />
                 <span>
-                  {counts.unsynced > 0 ? `Sync Upload Tokens (${counts.unsynced})` : 'Sync Upload Tokens'}
+                  {counts.attention > 0 && counts.unsynced > 0
+                    ? `Fix & Sync Tokens (${counts.attention})`
+                    : counts.attention > 0
+                      ? `Fix Expired Tokens (${counts.attention})`
+                      : counts.unsynced > 0
+                        ? `Sync Upload Tokens (${counts.unsynced})`
+                        : 'Manage Page Tokens'}
                 </span>
               </button>
             )}
@@ -878,18 +887,6 @@ export function FacebookPagesManager({
         </div>
       )}
 
-      {/* Setup Hint */}
-      <details className="rounded-2xl border border-slate-200/80 bg-white/85 px-4 py-3 text-xs text-slate-600">
-        <summary className="cursor-pointer font-bold text-slate-900">
-          How to get Page ID &amp; Page Access Token for your 6 Facebook Pages
-        </summary>
-        <p className="mt-2 leading-relaxed">
-          Open Meta for Developers (Graph API Explorer) or Business Suite → create/select an App with{' '}
-          <strong>pages_show_list</strong>, <strong>pages_read_engagement</strong>, and{' '}
-          <strong>pages_manage_posts</strong> permissions → generate a long-lived Page Access Token for each of your 6 pages. Tokens are stored encrypted on the server and never exposed in the browser.
-        </p>
-      </details>
-
       {/* Pages Table */}
       {filteredPages.length === 0 ? (
         <div className="rounded-[24px] border border-slate-200/80 bg-white/95 px-6 py-14 text-center shadow-[0_16px_44px_-24px_rgba(30,64,175,0.16)]">
@@ -980,19 +977,27 @@ export function FacebookPagesManager({
                             )}
                           </div>
                         ) : page.lastStatus === 'error' ? (
-                          <div>
+                          <div className="max-w-[300px] space-y-0.5">
                             <span className="inline-flex items-center gap-1 font-bold text-rose-700">
-                              <XCircle className="h-3.5 w-3.5" />
+                              <XCircle className="h-3.5 w-3.5 shrink-0" />
                               <span>Error</span>
                             </span>
-                            <p className="max-w-[220px] truncate text-[11px] text-rose-600">
+                            <p
+                              className="break-words text-[11px] font-medium text-rose-600"
+                              title={page.lastError || 'Check token'}
+                            >
                               {page.lastError || 'Check token'}
                             </p>
+                            {getFacebookGraphErrorActionHint(page.lastError) && (
+                              <p className="text-[11px] leading-snug text-slate-600">
+                                {getFacebookGraphErrorActionHint(page.lastError)}
+                              </p>
+                            )}
                           </div>
                         ) : (
                           <span className="font-medium text-slate-500">Not tested</span>
                         )}
-                        {page.active && page.localUploadSynced === false && (
+                        {page.active && page.lastStatus !== 'error' && page.localUploadSynced === false && (
                           <p className="mt-0.5 text-[11px] font-semibold text-amber-700">
                             Sync token for MP4 upload
                           </p>

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  parseBulkFacebookPagesText,
+  getFacebookGraphErrorActionHint,
   summarizeLocalTokenSyncReadiness,
   type IFacebookPublisherPage,
 } from '@newswork/shared';
@@ -12,9 +12,11 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  Info,
   KeyRound,
   Loader2,
   ShieldCheck,
+  Sparkles,
   X,
   XCircle,
 } from 'lucide-react';
@@ -42,10 +44,14 @@ export function SyncPageTokensModal({
   onSynced,
   onFeedback,
 }: SyncPageTokensModalProps) {
-  const [mode, setMode] = useState<'list' | 'bulk'>('list');
+  const [mode, setMode] = useState<'list' | 'permanent'>('list');
   const [tokensByPageId, setTokensByPageId] = useState<Record<string, string>>({});
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
-  const [bulkText, setBulkText] = useState('');
+  const [appId, setAppId] = useState('');
+  const [appSecret, setAppSecret] = useState('');
+  const [showAppSecret, setShowAppSecret] = useState(false);
+  const [userAccessToken, setUserAccessToken] = useState('');
+  const [showUserToken, setShowUserToken] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
   const [rowResults, setRowResults] = useState<Record<string, SyncRowResult>>({});
@@ -53,20 +59,27 @@ export function SyncPageTokensModal({
   const summary = useMemo(() => summarizeLocalTokenSyncReadiness(pages), [pages]);
 
   const orderedPages = useMemo(() => {
+    const rank = (p: IFacebookPublisherPage) => {
+      if (p.lastStatus === 'error') return 0;
+      if (p.localUploadSynced === false) return 1;
+      return 2;
+    };
     return [...pages].sort((a, b) => {
-      const aUnsynced = a.localUploadSynced === false ? 0 : 1;
-      const bUnsynced = b.localUploadSynced === false ? 0 : 1;
-      if (aUnsynced !== bUnsynced) return aUnsynced - bUnsynced;
+      const diff = rank(a) - rank(b);
+      if (diff !== 0) return diff;
       return a.name.localeCompare(b.name);
     });
   }, [pages]);
-
-  const bulkParsed = useMemo(() => parseBulkFacebookPagesText(bulkText), [bulkText]);
 
   const enteredCount = useMemo(
     () => Object.values(tokensByPageId).filter((v) => v.trim().length > 0).length,
     [tokensByPageId],
   );
+
+  const canSubmitPermanent =
+    appId.trim().length >= 5 &&
+    appSecret.trim().length >= 8 &&
+    userAccessToken.trim().length >= 10;
 
   useEffect(() => {
     if (!open) return;
@@ -88,25 +101,74 @@ export function SyncPageTokensModal({
     if (submitting) return;
     setModalError(null);
 
-    const payload =
-      mode === 'bulk'
-        ? { bulkText }
-        : {
-            items: orderedPages
-              .map((p) => ({
-                pageId: p._id,
-                fbPageId: p.fbPageId,
-                accessToken: (tokensByPageId[p._id] || '').trim(),
-              }))
-              .filter((item) => item.accessToken.length > 0),
-          };
+    if (mode === 'permanent') {
+      if (!canSubmitPermanent) {
+        setModalError('Enter your Meta App ID, App Secret, and User Access Token first.');
+        return;
+      }
 
-    if (mode === 'list' && payload.items && payload.items.length === 0) {
-      setModalError('Paste at least one Page Access Token before saving.');
+      setSubmitting(true);
+      try {
+        const res = await apiRequest<{
+          syncedCount: number;
+          failedCount: number;
+          results: SyncRowResult[];
+        }>('/facebook-publisher/pages/exchange-permanent-tokens', {
+          method: 'POST',
+          body: JSON.stringify({
+            appId: appId.trim(),
+            appSecret: appSecret.trim(),
+            userAccessToken: userAccessToken.trim(),
+          }),
+        });
+
+        const nextMap: Record<string, SyncRowResult> = {};
+        if (Array.isArray(res.data?.results)) {
+          for (const r of res.data.results) {
+            if (r.pageId) nextMap[r.pageId] = r;
+          }
+        }
+        setRowResults(nextMap);
+
+        if (res.success && (res.data?.syncedCount || 0) > 0) {
+          setAppSecret('');
+          setUserAccessToken('');
+          await onSynced();
+
+          if ((res.data?.failedCount || 0) === 0) {
+            onFeedback({
+              type: 'success',
+              message:
+                res.message ||
+                'Permanent never-expiring Page Access Tokens activated across connected pages.',
+            });
+            onClose();
+          } else {
+            setModalError(res.message || 'Some pages could not be updated automatically.');
+          }
+        } else {
+          setModalError(res.message || 'Could not exchange token with Meta Graph API.');
+        }
+      } catch (err: any) {
+        setModalError(err?.message || 'Permanent token exchange failed.');
+      } finally {
+        setSubmitting(false);
+      }
       return;
     }
-    if (mode === 'bulk' && bulkParsed.pages.length === 0) {
-      setModalError('Paste at least one valid line with a Page Access Token.');
+
+    const payload = {
+      items: orderedPages
+        .map((p) => ({
+          pageId: p._id,
+          fbPageId: p.fbPageId,
+          accessToken: (tokensByPageId[p._id] || '').trim(),
+        }))
+        .filter((item) => item.accessToken.length > 0),
+    };
+
+    if (payload.items.length === 0) {
+      setModalError('Paste a fresh token for at least one page before saving.');
       return;
     }
 
@@ -130,7 +192,6 @@ export function SyncPageTokensModal({
       setRowResults(nextMap);
 
       if (res.success && (res.data?.syncedCount || 0) > 0) {
-        // Clear succeeded inputs while keeping any failed ones editable
         setTokensByPageId((prev) => {
           const updated = { ...prev };
           for (const [id, result] of Object.entries(nextMap)) {
@@ -144,9 +205,8 @@ export function SyncPageTokensModal({
         if ((res.data?.failedCount || 0) === 0) {
           onFeedback({
             type: 'success',
-            message: res.message || 'All submitted Page Access Tokens verified and synced.',
+            message: res.message || 'Submitted Page Access Tokens verified and synced.',
           });
-          setBulkText('');
           onClose();
         } else {
           setModalError(
@@ -182,17 +242,29 @@ export function SyncPageTokensModal({
         {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-slate-200/80 px-5 py-4 sm:px-6">
           <div className="flex items-start gap-3">
-            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+            <span
+              className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                summary.errorCount > 0
+                  ? 'bg-rose-100 text-rose-700'
+                  : summary.unsyncedCount > 0
+                    ? 'bg-amber-100 text-amber-700'
+                    : 'bg-emerald-100 text-emerald-700'
+              }`}
+            >
               <KeyRound className="h-4 w-4" />
             </span>
             <div>
               <h3 id="fb-sync-tokens-title" className="text-base font-extrabold text-slate-950">
-                Sync Page Access Tokens for Direct Upload &amp; Watermarking
+                Manage Page Access Tokens &amp; Permanent Fix
               </h3>
               <p className="mt-0.5 text-xs text-slate-500">
-                {summary.unsyncedCount > 0
-                  ? `${summary.unsyncedCount} of ${summary.totalActive} active page(s) need their Access Token synced here once. Tokens are verified live with Meta and encrypted server-side.`
-                  : 'All active pages are synced and ready. Paste a fresh token below anytime to rotate or renew.'}
+                {summary.unsyncedCount > 0 && summary.errorCount > 0
+                  ? `${summary.errorCount} page(s) have Meta token/access errors and need local sync. Save Permanent / System User Tokens once below — this fixes the errors and enables direct MP4 upload & logo watermarking in one step.`
+                  : summary.unsyncedCount > 0
+                    ? `${summary.unsyncedCount} page(s) need initial sync for direct MP4 upload & logo watermarking. Leave green Connected rows untouched.`
+                    : summary.errorCount > 0
+                      ? `${summary.errorCount} page(s) reported Meta token or access errors (code 190/200). Fix only the red rows below — working green rows do not need re-entering.`
+                      : 'All active pages are connected & synced. No action needed unless rotating a token.'}
               </p>
             </div>
           </div>
@@ -209,7 +281,7 @@ export function SyncPageTokensModal({
 
         {/* Mode Switcher */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-5 py-2.5 sm:px-6">
-          <div className="inline-flex rounded-xl border border-slate-200/90 bg-white p-0.5 text-xs font-semibold">
+          <div className="inline-flex flex-wrap rounded-xl border border-slate-200/90 bg-white p-0.5 text-xs font-semibold">
             <button
               type="button"
               onClick={() => {
@@ -222,26 +294,27 @@ export function SyncPageTokensModal({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Paste per Page ({orderedPages.length})
+              Replace Expired / Per Page ({orderedPages.length})
             </button>
             <button
               type="button"
               onClick={() => {
-                setMode('bulk');
+                setMode('permanent');
                 setModalError(null);
               }}
-              className={`cursor-pointer rounded-lg px-3 py-1.5 transition ${
-                mode === 'bulk'
+              className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-3 py-1.5 transition ${
+                mode === 'permanent'
                   ? 'bg-[#1877F2] font-bold text-white shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Bulk Paste Lines
+              <Sparkles className="h-3 w-3" />
+              <span>Auto-Get Permanent Tokens</span>
             </button>
           </div>
           <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700">
             <ShieldCheck className="h-3.5 w-3.5" />
-            <span>Encrypted server-side · never exposed in browser</span>
+            <span>Encrypted server-side</span>
           </span>
         </div>
 
@@ -264,15 +337,21 @@ export function SyncPageTokensModal({
                 {orderedPages.map((page) => {
                   const needsSync = page.localUploadSynced === false;
                   const result = rowResults[page._id];
+                  const isErrorRow =
+                    (result && !result.success) ||
+                    (!result?.success && page.lastStatus === 'error');
+                  const isHealthyRow =
+                    result?.success || (!needsSync && page.lastStatus !== 'error');
                   const val = tokensByPageId[page._id] || '';
                   const revealed = Boolean(revealedIds[page._id]);
+
                   return (
                     <div
                       key={page._id}
                       className={`rounded-2xl border p-3 transition ${
-                        result && !result.success
-                          ? 'border-rose-300 bg-rose-50/40'
-                          : result?.success || !needsSync
+                        isErrorRow
+                          ? 'border-rose-300 bg-rose-50/45'
+                          : isHealthyRow
                             ? 'border-emerald-200/90 bg-emerald-50/35'
                             : 'border-amber-200/90 bg-amber-50/45'
                       }`}
@@ -283,15 +362,20 @@ export function SyncPageTokensModal({
                             <p className="truncate text-xs font-extrabold text-slate-900">
                               {page.name}
                             </p>
-                            {result?.success || !needsSync ? (
+                            {isErrorRow ? (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-800">
+                                <XCircle className="h-3 w-3" />
+                                <span>Token Expired / Error</span>
+                              </span>
+                            ) : isHealthyRow ? (
                               <span className="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
                                 <CheckCircle2 className="h-3 w-3" />
-                                <span>Synced</span>
+                                <span>Connected &amp; Synced</span>
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
                                 <AlertTriangle className="h-3 w-3" />
-                                <span>Needs token</span>
+                                <span>Needs sync</span>
                               </span>
                             )}
                           </div>
@@ -318,9 +402,9 @@ export function SyncPageTokensModal({
                               }
                             }}
                             placeholder={
-                              needsSync
-                                ? 'Paste Page Access Token (EAAG...)'
-                                : 'Optional: paste new token to update'
+                              isErrorRow || needsSync
+                                ? 'Paste fresh Page Access Token (EAAG...)'
+                                : 'Already working — leave blank to keep'
                             }
                             className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-3 pr-9 font-mono text-xs text-slate-900 placeholder:font-sans placeholder:text-slate-400 outline-none focus:border-[#1877F2] focus:ring-2 focus:ring-[#1877F2]/15"
                           />
@@ -341,46 +425,114 @@ export function SyncPageTokensModal({
                         </div>
                       </div>
 
-                      {result && !result.success && result.error && (
-                        <p className="mt-2 flex items-center gap-1.5 text-[11px] font-semibold text-rose-700">
-                          <XCircle className="h-3.5 w-3.5 shrink-0" />
-                          <span>{result.error}</span>
-                        </p>
-                      )}
+                      {result && !result.success && result.error ? (
+                        <div className="mt-2 space-y-0.5 text-[11px]">
+                          <p className="flex items-start gap-1.5 font-semibold text-rose-700">
+                            <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                            <span>{result.error}</span>
+                          </p>
+                          {getFacebookGraphErrorActionHint(result.error) && (
+                            <p className="pl-5 text-slate-600">
+                              {getFacebookGraphErrorActionHint(result.error)}
+                            </p>
+                          )}
+                        </div>
+                      ) : !result?.success && page.lastStatus === 'error' && page.lastError ? (
+                        <div className="mt-2 space-y-0.5 text-[11px]">
+                          <p className="flex items-start gap-1.5 font-semibold text-rose-700">
+                            <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                            <span>{page.lastError}</span>
+                          </p>
+                          {getFacebookGraphErrorActionHint(page.lastError) && (
+                            <p className="pl-5 text-slate-600">
+                              {getFacebookGraphErrorActionHint(page.lastError)}
+                            </p>
+                          )}
+                        </div>
+                      ) : null}
                     </div>
                   );
                 })}
               </div>
             )
           ) : (
-            <div className="space-y-2.5">
-              <p className="text-xs text-slate-600">
-                Paste one line per page using the same bulk format:{' '}
-                <code className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-800">
-                  Page Name | Numeric Page ID | Page Access Token
-                </code>{' '}
-                (or 4-column with Page URL).
-              </p>
-              <textarea
-                rows={7}
-                value={bulkText}
-                onChange={(e) => setBulkText(e.target.value)}
-                placeholder={`দৈনিক সবুজ বিপ্লব | 102938475612341 | EAAG...\nAmader SomoyKal | 102938475612342 | EAAG...`}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 font-mono text-xs text-slate-900 outline-none focus:border-[#1877F2] focus:bg-white"
-              />
-              {bulkText.trim() && (
-                <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs">
-                  <span className="font-bold text-emerald-700 tabular-nums">
-                    {bulkParsed.pages.length} valid token line
-                    {bulkParsed.pages.length === 1 ? '' : 's'} detected
-                  </span>
-                  {bulkParsed.errors.length > 0 && (
-                    <span className="ml-3 font-bold text-rose-700 tabular-nums">
-                      · {bulkParsed.errors.length} line{bulkParsed.errors.length === 1 ? '' : 's'} invalid
-                    </span>
-                  )}
+            <div className="space-y-3.5">
+              <div className="rounded-2xl border border-blue-200/90 bg-blue-50/70 p-3.5 text-xs text-slate-700 space-y-1.5">
+                <p className="flex items-center gap-1.5 font-extrabold text-slate-900">
+                  <Info className="h-4 w-4 shrink-0 text-[#1877F2]" />
+                  <span>Why &ldquo;code 190 / logged out&rdquo; happens &amp; how to fix permanently</span>
+                </p>
+                <p className="leading-relaxed">
+                  Short-lived Page Tokens expire in ~2 hours, or get revoked instantly if your Facebook account logs out. Convert a User Token into <strong>Never-Expiring Permanent Page Tokens</strong> below (your App Secret is never saved), or generate a <strong>System User Token</strong> in Meta Business Manager (survives even if you log out of Facebook).
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="fb-perm-app-id" className="mb-1 block text-xs font-bold text-slate-700">
+                    Meta App ID
+                  </label>
+                  <input
+                    id="fb-perm-app-id"
+                    type="text"
+                    value={appId}
+                    onChange={(e) => setAppId(e.target.value)}
+                    placeholder="e.g. 123456789012345"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-900 placeholder:font-sans outline-none focus:border-[#1877F2] focus:bg-white"
+                  />
                 </div>
-              )}
+                <div>
+                  <label htmlFor="fb-perm-app-secret" className="mb-1 block text-xs font-bold text-slate-700">
+                    Meta App Secret <span className="font-normal text-slate-400">(used once, never saved)</span>
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="fb-perm-app-secret"
+                      type={showAppSecret ? 'text' : 'password'}
+                      value={appSecret}
+                      onChange={(e) => setAppSecret(e.target.value)}
+                      placeholder="Paste App Secret from Meta App Settings"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-3 pr-9 font-mono text-xs text-slate-900 placeholder:font-sans outline-none focus:border-[#1877F2] focus:bg-white"
+                    />
+                    <button
+                      type="button"
+                      aria-label={showAppSecret ? 'Hide App Secret' : 'Show App Secret'}
+                      onClick={() => setShowAppSecret((prev) => !prev)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer text-slate-400 hover:text-slate-700"
+                    >
+                      {showAppSecret ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="fb-perm-user-token" className="mb-1 block text-xs font-bold text-slate-700">
+                  User Access Token <span className="font-normal text-slate-500">(from Graph API Explorer with pages_show_list &amp; pages_manage_posts)</span>
+                </label>
+                <div className="relative">
+                  <input
+                    id="fb-perm-user-token"
+                    type={showUserToken ? 'text' : 'password'}
+                    value={userAccessToken}
+                    onChange={(e) => setUserAccessToken(e.target.value)}
+                    placeholder="EAAG..."
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-3 pr-9 font-mono text-xs text-slate-900 placeholder:font-sans outline-none focus:border-[#1877F2] focus:bg-white"
+                  />
+                  <button
+                    type="button"
+                    aria-label={showUserToken ? 'Hide User Access Token' : 'Show User Access Token'}
+                    onClick={() => setShowUserToken((prev) => !prev)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer text-slate-400 hover:text-slate-700"
+                  >
+                    {showUserToken ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                  </button>
+                </div>
+              </div>
+
+              <p className="text-[11px] text-slate-500">
+                Tip: If your 6 pages belong to 2 different Facebook accounts, run this once while logged in as Account A (updates its pages), then run once for Account B (updates the rest — existing healthy pages stay untouched).
+              </p>
             </div>
           )}
         </div>
@@ -390,7 +542,7 @@ export function SyncPageTokensModal({
           <p className="text-[11px] font-medium text-slate-500 tabular-nums">
             {mode === 'list'
               ? `${enteredCount} token${enteredCount === 1 ? '' : 's'} ready to verify`
-              : `${bulkParsed.pages.length} bulk row${bulkParsed.pages.length === 1 ? '' : 's'} ready`}
+              : 'Fetches & activates never-expiring tokens for all matched pages'}
           </p>
           <div className="flex gap-2">
             <button
@@ -404,13 +556,16 @@ export function SyncPageTokensModal({
             <button
               type="submit"
               disabled={
-                submitting ||
-                (mode === 'list' ? enteredCount === 0 : bulkParsed.pages.length === 0)
+                submitting || (mode === 'list' ? enteredCount === 0 : !canSubmitPermanent)
               }
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#1877F2] to-[#2D49D8] px-4 py-2 text-xs font-bold text-white shadow-xs disabled:cursor-not-allowed disabled:opacity-55"
             >
               {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              <span>Save &amp; Verify Tokens</span>
+              <span>
+                {mode === 'permanent'
+                  ? 'Generate & Sync Permanent Tokens'
+                  : 'Save & Verify Tokens'}
+              </span>
             </button>
           </div>
         </div>

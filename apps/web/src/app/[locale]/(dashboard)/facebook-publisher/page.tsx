@@ -21,7 +21,6 @@ import {
   History,
   KeyRound,
   Link2,
-  Send,
   Upload,
 } from 'lucide-react';
 
@@ -217,7 +216,6 @@ export default function FacebookPublisherPage() {
     const activeCount = pages.filter((p) => p.active).length;
     const connectedCount = pages.filter((p) => p.lastStatus === 'connected').length;
     const errorCount = pages.filter((p) => p.lastStatus === 'error').length;
-    const linkedCount = pages.filter((p) => Boolean(p.linkedFacebookPageId)).length;
     const totalSubmittedVideos = history.reduce(
       (sum, item) => sum + (item.submittedCount || 0),
       0,
@@ -226,7 +224,6 @@ export default function FacebookPublisherPage() {
       activeCount,
       connectedCount,
       errorCount,
-      linkedCount,
       totalSubmittedVideos,
     };
   }, [pages, history]);
@@ -235,7 +232,7 @@ export default function FacebookPublisherPage() {
     <div className="mx-auto max-w-[1600px] space-y-5 pb-16">
       <PageHero
         title="Facebook Multi-Page Video Auto-Poster"
-        description="Upload a single video up to 200 MB or paste a direct video URL to publish across all connected Facebook Pages automatically — every live video link is submitted to NewsWork instantly."
+        description="Upload any size video (up to 10 GB, original resolution preserved) or paste a direct video URL to publish across all connected Facebook Pages automatically — every live video link is submitted to NewsWork instantly."
         eyebrow="Multi-page video workflow"
         icon={Clapperboard}
       >
@@ -284,7 +281,7 @@ export default function FacebookPublisherPage() {
       {!loading && (
         <section
           aria-label="Facebook video publishing overview"
-          className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4"
+          className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4"
         >
           <button
             type="button"
@@ -368,42 +365,6 @@ export default function FacebookPublisherPage() {
 
           <button
             type="button"
-            onClick={() => setActiveTab('pages')}
-            className="group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-[22px] border border-white/35 bg-gradient-to-br from-[#8B5CF6]/95 via-[#7C3AED]/95 to-[#5B21B6]/95 p-4 text-left text-white shadow-[0_14px_34px_-12px_rgba(124,58,237,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)] backdrop-blur-xl transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_18px_38px_-12px_rgba(124,58,237,0.7),inset_0_1px_1px_rgba(255,255,255,0.6)] sm:p-5"
-          >
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 via-white/[0.06] to-transparent"
-            />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full bg-white/20 blur-2xl transition-colors group-hover:bg-white/25"
-            />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute -bottom-7 -left-5 h-16 w-16 rounded-full bg-black/15 blur-xl"
-            />
-            <div className="relative flex w-full items-center justify-between gap-2">
-              <p className="text-xs font-bold text-white/95">Linked Pages</p>
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/35 bg-white/20 text-white shadow-inner backdrop-blur-md transition-transform duration-200 group-hover:scale-105">
-                <Send className="h-4 w-4" />
-              </span>
-            </div>
-            <div className="relative mt-3">
-              <p className="text-3xl font-black leading-none tracking-tight text-white tabular-nums">
-                {overviewStats.linkedCount}{' '}
-                <span className="text-xs font-semibold tracking-normal text-white/85">
-                  synced
-                </span>
-              </p>
-              <p className="mt-1.5 text-xs font-medium text-white/85">
-                Mapped to NewsWork pages
-              </p>
-            </div>
-          </button>
-
-          <button
-            type="button"
             onClick={() => setActiveTab('history')}
             className="group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-[22px] border border-white/35 bg-gradient-to-br from-[#F43F5E]/95 via-[#E11D48]/95 to-[#BE123C]/95 p-4 text-left text-white shadow-[0_14px_34px_-12px_rgba(244,63,94,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)] backdrop-blur-xl transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_18px_38px_-12px_rgba(244,63,94,0.7),inset_0_1px_1px_rgba(255,255,255,0.6)] sm:p-5"
           >
@@ -480,8 +441,8 @@ export default function FacebookPublisherPage() {
 
       {loading ? (
         <div className="space-y-5">
-          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-            {[0, 1, 2, 3].map((idx) => (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
+            {[0, 1, 2].map((idx) => (
               <div
                 key={idx}
                 className="h-28 animate-pulse rounded-[22px] border border-slate-200/80 bg-white/75"
