@@ -31,9 +31,12 @@ import {
   deleteFacebookVideoBroadcastResults,
   encryptFacebookToken,
   exchangeAndSyncPermanentFacebookTokensService,
+  finalizeMetaResumableBroadcastService,
   publishFacebookVideoBroadcast,
+  startMetaResumableSessionsService,
   syncFacebookPageTokensService,
   testFacebookPageConnection,
+  transferMetaResumableChunkService,
   updateFacebookVideoBroadcastResults,
 } from '../services/facebook-publisher.service';
 import { runWithConcurrency } from '../services/wordpress.service';
@@ -1020,6 +1023,212 @@ export async function exchangePermanentFacebookPublisherTokens(
       success: outcome.success,
       message: outcome.message,
       data: outcome.data,
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+export async function startMetaResumableVideoUpload(
+  req: AuthRequest,
+  res: Response,
+): Promise<void> {
+  try {
+    if (!req.user) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
+      return;
+    }
+
+    const pageConfigIds = Array.isArray(req.body?.pageConfigIds)
+      ? req.body.pageConfigIds.map((v: any) => String(v))
+      : [];
+    const files = Array.isArray(req.body?.files) ? req.body.files : [];
+
+    const outcome = await startMetaResumableSessionsService({ pageConfigIds, files });
+    res.status(outcome.statusCode).json({
+      success: outcome.success,
+      message: outcome.message,
+      data: outcome.data,
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+export async function transferMetaResumableVideoChunk(
+  req: AuthRequest,
+  res: Response,
+): Promise<void> {
+  try {
+    if (!req.user) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
+      return;
+    }
+
+    const offsetHeader = String(req.headers['x-meta-offset'] || '').trim();
+    const targetsHeader = String(req.headers['x-meta-targets'] || '').trim();
+    const offset = Number(offsetHeader);
+
+    let targets: any[] = [];
+    try {
+      targets = JSON.parse(decodeURIComponent(targetsHeader));
+    } catch {
+      res.status(400).json({ success: false, message: 'Invalid x-meta-targets header.' });
+      return;
+    }
+
+    const chunkBytes = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    const outcome = await transferMetaResumableChunkService({
+      targets,
+      offset,
+      chunkBytes,
+    });
+
+    res.status(outcome.statusCode).json({
+      success: outcome.success,
+      message: outcome.message,
+      data: outcome.data,
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+export async function finishMetaResumableVideoUpload(
+  req: AuthRequest,
+  res: Response,
+): Promise<void> {
+  try {
+    if (!req.user) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
+      return;
+    }
+
+    const {
+      title,
+      description = '',
+      category = 'National',
+      status = 'publish',
+      pageConfigIds = [],
+      autoSubmit = true,
+      creditWorkerId,
+      idempotencyKey,
+      sourceMode = 'upload',
+      metaReadyTargets = [],
+      metaFailedTargets = [],
+    } = req.body || {};
+
+    if (!title || String(title).trim().length < 3) {
+      res.status(400).json({ success: false, message: 'Video title must be at least 3 characters.' });
+      return;
+    }
+
+    const cleanIdem =
+      typeof idempotencyKey === 'string' && idempotencyKey.trim().length >= 8
+        ? idempotencyKey.trim()
+        : undefined;
+
+    if (cleanIdem) {
+      const existing = await FacebookVideoBroadcastModel.findOne({ idempotencyKey: cleanIdem });
+      if (existing) {
+        res.json({
+          success: existing.publishedCount > 0,
+          message: `Broadcast already processed (${existing.publishedCount} of ${existing.totalPages} published).`,
+          data: existing,
+        });
+        return;
+      }
+    }
+
+    let creditUser = {
+      _id: req.user._id,
+      name: req.user.name,
+      role: req.user.role,
+      departmentId: req.user.departmentId || null,
+    };
+    if (
+      creditWorkerId &&
+      mongoose.Types.ObjectId.isValid(String(creditWorkerId)) &&
+      (req.user.role === UserRole.SUPER_ADMIN || req.user.role === UserRole.MANAGER)
+    ) {
+      const worker = await UserModel.findById(String(creditWorkerId)).select('_id name role departmentId');
+      if (worker) {
+        creditUser = {
+          _id: worker._id,
+          name: worker.name,
+          role: worker.role,
+          departmentId: worker.departmentId || null,
+        };
+      }
+    }
+
+    const results = await finalizeMetaResumableBroadcastService({
+      pageConfigIds: Array.isArray(pageConfigIds) ? pageConfigIds.map(String) : [],
+      readyTargets: Array.isArray(metaReadyTargets) ? metaReadyTargets : [],
+      failedTargets: Array.isArray(metaFailedTargets) ? metaFailedTargets : [],
+      title: String(title).trim(),
+      description: String(description || ''),
+      category: String(category || 'National'),
+      status: status === 'draft' ? 'draft' : 'publish',
+      autoSubmit: autoSubmit !== false,
+      sourceMode: sourceMode === 'per-page' ? 'per-page' : 'upload',
+      creditUser,
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+
+    const publishedCount = results.filter((r) => r.publishSuccess).length;
+    const submittedCount = results.filter((r) => r.submitSuccess).length;
+    const failedCount = results.filter((r) => !r.publishSuccess).length;
+
+    const broadcast = await FacebookVideoBroadcastModel.create({
+      title: String(title).trim(),
+      description: String(description || ''),
+      category: String(category || 'National'),
+      videoSourceType: sourceMode === 'per-page' ? 'per-page' : 'upload',
+      videoUrl: null,
+      thumbnailUrl: null,
+      applyPageWatermarks: false,
+      status: status === 'draft' ? 'draft' : 'publish',
+      autoSubmit: autoSubmit !== false,
+      authorId: req.user._id,
+      authorName: req.user.name,
+      creditWorkerId: creditUser._id,
+      creditWorkerName: creditUser.name,
+      totalPages: results.length,
+      publishedCount,
+      submittedCount,
+      failedCount,
+      idempotencyKey: cleanIdem,
+      results,
+    });
+
+    await logActivity({
+      userId: req.user._id,
+      userName: req.user.name,
+      userRole: req.user.role,
+      action: ActivityAction.PUBLISH_FACEBOOK_VIDEO,
+      recordId: broadcast._id.toString(),
+      recordType: 'FacebookVideoBroadcast',
+      metadata: {
+        title: String(title).trim(),
+        totalPages: results.length,
+        publishedCount,
+        submittedCount,
+        failedCount,
+        sourceMode,
+      },
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+
+    res.status(publishedCount > 0 ? 200 : 400).json({
+      success: publishedCount > 0,
+      message:
+        publishedCount > 0
+          ? `Published to ${publishedCount} of ${results.length} Facebook page(s)${submittedCount > 0 ? ` · ${submittedCount} auto-submitted` : ''}.`
+          : results.find((r) => !r.publishSuccess)?.publishError || 'Failed to publish video to Facebook.',
+      data: broadcast,
     });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });

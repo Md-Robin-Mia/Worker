@@ -37,7 +37,19 @@ app.use(
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'x-meta-offset',
+      'x-meta-targets',
+      'x-upload-id',
+      'x-upload-field',
+      'x-chunk-index',
+      'x-total-chunks',
+      'x-file-name',
+      'x-file-mime',
+      'x-file-size',
+    ],
   })
 );
 

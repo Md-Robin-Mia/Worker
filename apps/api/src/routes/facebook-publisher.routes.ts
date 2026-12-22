@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
 import {
   FacebookVideoBroadcastSchema,
   FacebookVideoBroadcastUpdateSchema,
@@ -11,12 +11,15 @@ import {
   deleteFacebookPublisherPage,
   deleteFacebookVideoBroadcast,
   exchangePermanentFacebookPublisherTokens,
+  finishMetaResumableVideoUpload,
   getFacebookVideoHistory,
   listFacebookPublisherPages,
   publishFacebookVideo,
+  startMetaResumableVideoUpload,
   syncFacebookPublisherPageTokens,
   testAllFacebookPublisherPages,
   testFacebookPublisherPageConnection,
+  transferMetaResumableVideoChunk,
   updateFacebookPublisherPage,
   updateFacebookVideoBroadcast,
 } from '../controllers/facebook-publisher.controller';
@@ -35,6 +38,13 @@ router.delete('/pages/:id', requireRole(UserRole.SUPER_ADMIN, UserRole.MANAGER),
 router.post('/pages/:id/delete', requireRole(UserRole.SUPER_ADMIN, UserRole.MANAGER), deleteFacebookPublisherPage);
 router.post('/pages/:id/test', requireRole(UserRole.SUPER_ADMIN, UserRole.MANAGER), testFacebookPublisherPageConnection);
 router.post('/publish', validateBody(FacebookVideoBroadcastSchema), publishFacebookVideo);
+router.post('/upload/meta-start', startMetaResumableVideoUpload);
+router.post(
+  '/upload/meta-chunk',
+  express.raw({ type: '*/*', limit: '5mb' }),
+  transferMetaResumableVideoChunk,
+);
+router.post('/upload/meta-finish', finishMetaResumableVideoUpload);
 router.get('/history', getFacebookVideoHistory);
 router.put('/history/:id', validateBody(FacebookVideoBroadcastUpdateSchema), updateFacebookVideoBroadcast);
 router.patch('/history/:id', validateBody(FacebookVideoBroadcastUpdateSchema), updateFacebookVideoBroadcast);

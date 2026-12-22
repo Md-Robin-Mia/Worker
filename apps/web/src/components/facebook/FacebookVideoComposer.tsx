@@ -16,7 +16,7 @@ import {
   type IFacebookVideoBroadcast,
 } from '@newswork/shared';
 import { Link } from '@/i18n/routing';
-import { apiRequest } from '@/lib/api';
+import { apiRequest, getApiBaseUrl } from '@/lib/api';
 import { FacebookFeedPreviewModal } from './FacebookFeedPreviewModal';
 import {
   AlertTriangle,
@@ -111,7 +111,7 @@ function createIdempotencyKey(): string {
   return `fb-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-const DIRECT_MULTIPART_LIMIT_BYTES = 25 * 1024 * 1024;
+const DIRECT_MULTIPART_LIMIT_BYTES = 3 * 1024 * 1024;
 
 function uploadDirectMultipartWithProgress(
   formData: FormData,
@@ -256,21 +256,59 @@ async function uploadViaMetaResumableAndPublish(params: {
     authHeaders['Authorization'] = `Bearer ${params.token}`;
   }
 
-  // 1. Initialize stateless resumable upload sessions directly with Meta Graph API
-  const startRes = await fetch('/api/facebook-publisher/upload/meta-start', {
-    method: 'POST',
-    credentials: 'include',
-    headers: authHeaders,
-    body: JSON.stringify({
-      pageConfigIds: params.pageConfigIds,
-      files: params.files.map((item) => ({
-        field: item.field,
-        name: item.file.name || 'video.mp4',
-        mime: item.file.type || 'video/mp4',
-        size: item.file.size,
-      })),
-    }),
-  });
+  // Try Render API first (reads real Page Access Tokens directly from MongoDB — no Vercel local sync needed!).
+  // Automatically fall back to same-origin Next.js /api routes if Render returns 404/405/502/503/504.
+  const apiBase = getApiBaseUrl();
+  const useRemoteFirst = apiBase !== '/api';
+  const startCandidates = useRemoteFirst
+    ? [`${apiBase}/facebook-publisher/upload/meta-start`, '/api/facebook-publisher/upload/meta-start']
+    : ['/api/facebook-publisher/upload/meta-start'];
+
+  let startRes: Response | null = null;
+  let activeChunkUrl = '/api/facebook-publisher/upload/meta-chunk';
+  let activeFinishUrl = '/api/facebook-publisher/publish';
+
+  for (const candidateUrl of startCandidates) {
+    try {
+      const attempt = await fetch(candidateUrl, {
+        method: 'POST',
+        credentials: 'include',
+        headers: authHeaders,
+        body: JSON.stringify({
+          pageConfigIds: params.pageConfigIds,
+          files: params.files.map((item) => ({
+            field: item.field,
+            name: item.file.name || 'video.mp4',
+            mime: item.file.type || 'video/mp4',
+            size: item.file.size,
+          })),
+        }),
+      });
+      const fallbackStatus =
+        attempt.status === 404 ||
+        attempt.status === 405 ||
+        attempt.status === 502 ||
+        attempt.status === 503 ||
+        attempt.status === 504;
+      if (fallbackStatus && candidateUrl !== startCandidates[startCandidates.length - 1]) {
+        continue;
+      }
+      startRes = attempt;
+      if (candidateUrl.startsWith(apiBase) && useRemoteFirst) {
+        activeChunkUrl = `${apiBase}/facebook-publisher/upload/meta-chunk`;
+        activeFinishUrl = `${apiBase}/facebook-publisher/upload/meta-finish`;
+      }
+      break;
+    } catch {
+      if (candidateUrl === startCandidates[startCandidates.length - 1]) {
+        return { success: false, message: 'Could not reach server to start video upload.' };
+      }
+    }
+  }
+
+  if (!startRes) {
+    return { success: false, message: 'Could not start video upload.' };
+  }
   const startJson = await startRes.json().catch(() => null);
   if (!startRes.ok || !startJson?.success || !Array.isArray(startJson?.data?.readyTargets)) {
     return {
@@ -325,7 +363,7 @@ async function uploadViaMetaResumableAndPublish(params: {
       let chunkResult: { ok: boolean; status: number; data?: any; message?: string };
       while (true) {
         chunkResult = await uploadChunkViaXhr({
-          url: '/api/facebook-publisher/upload/meta-chunk',
+          url: activeChunkUrl,
           chunk,
           token: params.token,
           headers: {
@@ -376,7 +414,7 @@ async function uploadViaMetaResumableAndPublish(params: {
   }
 
   // 3. Finalize Meta upload_phase=finish + auto-submit + history
-  const publishRes = await fetch('/api/facebook-publisher/publish', {
+  const publishRes = await fetch(activeFinishUrl, {
     method: 'POST',
     credentials: 'include',
     headers: authHeaders,
@@ -898,8 +936,16 @@ export function FacebookVideoComposer({
     [selectedPagesObjects],
   );
 
+  const isRemoteBackend = getApiBaseUrl() !== '/api';
+  const requiresLocalServerWatermark =
+    sourceMode === 'upload' &&
+    Boolean(videoFile) &&
+    applyPageWatermarks &&
+    selectedWithLogosCount > 0;
+
   const needsDirectUploadTokens =
     !isEditing &&
+    (!isRemoteBackend || requiresLocalServerWatermark) &&
     selectedPagesObjects.length > 0 &&
     tokenSyncSummary.unsyncedCount > 0 &&
     (sourceMode === 'upload' ||
@@ -1023,6 +1069,7 @@ export function FacebookVideoComposer({
 
     if (
       hasAnyUploadFile &&
+      (!isRemoteBackend || requiresLocalServerWatermark) &&
       tokenSyncSummary.totalActive > 0 &&
       tokenSyncSummary.syncedCount === 0
     ) {
@@ -1076,7 +1123,7 @@ export function FacebookVideoComposer({
           const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
           setUploadProgress({ loaded: 0, total: Math.max(1, totalUploadBytes), percent: 0 });
 
-          if (totalUploadBytes <= DIRECT_MULTIPART_LIMIT_BYTES) {
+          if (!isRemoteBackend && totalUploadBytes <= DIRECT_MULTIPART_LIMIT_BYTES) {
             const formData = new FormData();
             formData.append('title', title.trim());
             formData.append('description', description.trim());
@@ -1155,7 +1202,10 @@ export function FacebookVideoComposer({
           return;
         }
 
-        if (videoFile.size <= DIRECT_MULTIPART_LIMIT_BYTES) {
+        if (
+          (!isRemoteBackend || needsServerWatermark) &&
+          videoFile.size <= DIRECT_MULTIPART_LIMIT_BYTES
+        ) {
           const formData = new FormData();
           formData.append('title', title.trim());
           formData.append('description', description.trim());
@@ -2057,7 +2107,9 @@ export function FacebookVideoComposer({
                   <div className="max-h-[430px] space-y-2 overflow-y-auto pr-1">
                     {filteredPages.map((page) => {
                       const checked = effectiveSelectedIds.includes(page._id);
-                      const needsSync = page.localUploadSynced === false;
+                      const needsSync =
+                        (!isRemoteBackend || requiresLocalServerWatermark) &&
+                        page.localUploadSynced === false;
                       const statusColor =
                         page.lastStatus === 'error'
                           ? 'text-rose-700'
