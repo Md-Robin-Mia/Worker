@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import {
   ActivityAction,
   CreateFacebookPublisherPageSchema,
+  ExchangePermanentFacebookTokensSchema,
   UpdateFacebookPublisherPageSchema,
   UserRole,
   assertSafeExternalVideoUrl,
@@ -29,7 +30,9 @@ import {
   decryptFacebookToken,
   deleteFacebookVideoBroadcastResults,
   encryptFacebookToken,
+  exchangeAndSyncPermanentFacebookTokensService,
   publishFacebookVideoBroadcast,
+  syncFacebookPageTokensService,
   testFacebookPageConnection,
   updateFacebookVideoBroadcastResults,
 } from '../services/facebook-publisher.service';
@@ -888,6 +891,135 @@ export async function deleteFacebookVideoBroadcast(
         failedCount: summary.failedCount,
         broadcast: summary.removedBroadcast ? null : broadcast,
       },
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+export async function syncFacebookPublisherPageTokens(
+  req: AuthRequest,
+  res: Response,
+): Promise<void> {
+  try {
+    if (!req.user) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
+      return;
+    }
+
+    const body = req.body || {};
+    let items: Array<{ pageId?: string; fbPageId?: string; name?: string; accessToken: string }> = [];
+
+    if (typeof body.bulkText === 'string' && body.bulkText.trim()) {
+      const parsedBulk = parseBulkFacebookPagesText(body.bulkText);
+      if (parsedBulk.errors.length > 0 && parsedBulk.pages.length === 0) {
+        res.status(400).json({
+          success: false,
+          message: parsedBulk.errors[0].error,
+          errors: parsedBulk.errors,
+        });
+        return;
+      }
+      items = parsedBulk.pages.map((p) => ({
+        fbPageId: p.fbPageId,
+        name: p.name,
+        accessToken: p.accessToken,
+      }));
+    } else if (Array.isArray(body.items)) {
+      items = body.items
+        .filter((item: any) => item && typeof item.accessToken === 'string' && item.accessToken.trim().length > 0)
+        .map((item: any) => ({
+          pageId: item.pageId ? String(item.pageId).trim() : undefined,
+          fbPageId: item.fbPageId ? String(item.fbPageId).trim() : undefined,
+          accessToken: String(item.accessToken).trim(),
+        }));
+    }
+
+    if (items.length === 0) {
+      res.status(400).json({
+        success: false,
+        message: 'Paste at least one Page Access Token to sync.',
+      });
+      return;
+    }
+
+    const outcome = await syncFacebookPageTokensService(items);
+
+    if (outcome.syncedCount > 0) {
+      await logActivity({
+        userId: req.user._id,
+        userName: req.user.name,
+        userRole: req.user.role,
+        action: ActivityAction.UPDATE_FACEBOOK_PUBLISHER_PAGE,
+        recordId: 'batch-token-sync',
+        recordType: 'FacebookPublisherPage',
+        metadata: {
+          syncedCount: outcome.syncedCount,
+          failedCount: outcome.failedCount,
+        },
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+    }
+
+    res.status(outcome.syncedCount > 0 ? 200 : 400).json({
+      success: outcome.syncedCount > 0,
+      message: outcome.message,
+      data: {
+        syncedCount: outcome.syncedCount,
+        failedCount: outcome.failedCount,
+        results: outcome.results,
+      },
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+export async function exchangePermanentFacebookPublisherTokens(
+  req: AuthRequest,
+  res: Response,
+): Promise<void> {
+  try {
+    if (!req.user) {
+      res.status(401).json({ success: false, message: 'Unauthorized' });
+      return;
+    }
+
+    const parsed = ExchangePermanentFacebookTokensSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        message:
+          parsed.error.errors[0]?.message ||
+          'App ID, App Secret, and User Access Token are required.',
+      });
+      return;
+    }
+
+    const outcome = await exchangeAndSyncPermanentFacebookTokensService(parsed.data);
+
+    if (outcome.success && (outcome.data?.syncedCount || 0) > 0) {
+      await logActivity({
+        userId: req.user._id,
+        userName: req.user.name,
+        userRole: req.user.role,
+        action: ActivityAction.UPDATE_FACEBOOK_PUBLISHER_PAGE,
+        recordId: 'permanent-token-exchange',
+        recordType: 'FacebookPublisherPage',
+        metadata: {
+          syncedCount: outcome.data?.syncedCount || 0,
+          failedCount: outcome.data?.failedCount || 0,
+        },
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+    }
+
+    res.status(outcome.statusCode).json({
+      success: outcome.success,
+      message: outcome.message,
+      data: outcome.data,
     });
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });

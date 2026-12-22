@@ -10,9 +10,11 @@ import {
   createFacebookPublisherPages,
   deleteFacebookPublisherPage,
   deleteFacebookVideoBroadcast,
+  exchangePermanentFacebookPublisherTokens,
   getFacebookVideoHistory,
   listFacebookPublisherPages,
   publishFacebookVideo,
+  syncFacebookPublisherPageTokens,
   testAllFacebookPublisherPages,
   testFacebookPublisherPageConnection,
   updateFacebookPublisherPage,
@@ -26,6 +28,8 @@ router.use(authenticate);
 router.get('/pages', listFacebookPublisherPages);
 router.post('/pages', requireRole(UserRole.SUPER_ADMIN, UserRole.MANAGER), createFacebookPublisherPages);
 router.post('/pages/test-all', requireRole(UserRole.SUPER_ADMIN, UserRole.MANAGER), testAllFacebookPublisherPages);
+router.post('/pages/sync-tokens', requireRole(UserRole.SUPER_ADMIN, UserRole.MANAGER), syncFacebookPublisherPageTokens);
+router.post('/pages/exchange-permanent-tokens', requireRole(UserRole.SUPER_ADMIN, UserRole.MANAGER), exchangePermanentFacebookPublisherTokens);
 router.put('/pages/:id', requireRole(UserRole.SUPER_ADMIN, UserRole.MANAGER), updateFacebookPublisherPage);
 router.delete('/pages/:id', requireRole(UserRole.SUPER_ADMIN, UserRole.MANAGER), deleteFacebookPublisherPage);
 router.post('/pages/:id/delete', requireRole(UserRole.SUPER_ADMIN, UserRole.MANAGER), deleteFacebookPublisherPage);

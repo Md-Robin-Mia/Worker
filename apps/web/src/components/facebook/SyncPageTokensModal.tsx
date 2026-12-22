@@ -37,6 +37,54 @@ interface SyncRowResult {
   error?: string;
 }
 
+type TokenApiResponse = {
+  success: boolean;
+  message?: string;
+  data?: {
+    syncedCount: number;
+    failedCount: number;
+    results: SyncRowResult[];
+  };
+};
+
+async function postFacebookTokenRoute(
+  subPath: 'exchange-permanent-tokens' | 'sync-tokens',
+  payload: Record<string, unknown>,
+): Promise<TokenApiResponse> {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+
+  try {
+    const res = await fetch(`/api/facebook-publisher/pages/${subPath}`, {
+      method: 'POST',
+      credentials: 'include',
+      headers,
+      body: JSON.stringify(payload),
+    });
+
+    if (res.status !== 404) {
+      const json = (await res.json().catch(() => null)) as TokenApiResponse | null;
+      if (json && typeof json === 'object') {
+        return json;
+      }
+      return {
+        success: false,
+        message: `Token request failed with status ${res.status}.`,
+      };
+    }
+  } catch {
+    // Fall through to configured API base URL (Render)
+  }
+
+  return apiRequest<TokenApiResponse['data']>(`/facebook-publisher/pages/${subPath}`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export function SyncPageTokensModal({
   open,
   pages,
@@ -109,17 +157,10 @@ export function SyncPageTokensModal({
 
       setSubmitting(true);
       try {
-        const res = await apiRequest<{
-          syncedCount: number;
-          failedCount: number;
-          results: SyncRowResult[];
-        }>('/facebook-publisher/pages/exchange-permanent-tokens', {
-          method: 'POST',
-          body: JSON.stringify({
-            appId: appId.trim(),
-            appSecret: appSecret.trim(),
-            userAccessToken: userAccessToken.trim(),
-          }),
+        const res = await postFacebookTokenRoute('exchange-permanent-tokens', {
+          appId: appId.trim(),
+          appSecret: appSecret.trim(),
+          userAccessToken: userAccessToken.trim(),
         });
 
         const nextMap: Record<string, SyncRowResult> = {};
@@ -174,14 +215,7 @@ export function SyncPageTokensModal({
 
     setSubmitting(true);
     try {
-      const res = await apiRequest<{
-        syncedCount: number;
-        failedCount: number;
-        results: SyncRowResult[];
-      }>('/facebook-publisher/pages/sync-tokens', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
+      const res = await postFacebookTokenRoute('sync-tokens', payload);
 
       const nextMap: Record<string, SyncRowResult> = {};
       if (Array.isArray(res.data?.results)) {
@@ -318,14 +352,18 @@ export function SyncPageTokensModal({
           </span>
         </div>
 
+        {modalError && (
+          <div
+            role="alert"
+            className="mx-5 mt-3 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800 sm:mx-6"
+          >
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+            <span className="break-words">{modalError}</span>
+          </div>
+        )}
+
         {/* Body */}
         <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4 sm:px-6">
-          {modalError && (
-            <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
-              <span>{modalError}</span>
-            </div>
-          )}
 
           {mode === 'list' ? (
             orderedPages.length === 0 ? (

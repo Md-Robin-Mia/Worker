@@ -8,8 +8,11 @@ import {
   UserRole,
   assertSafeExternalVideoUrl,
   buildFacebookVideoUrl,
+  extractPermanentPageTokensFromAccounts,
   isFacebookVideoAlreadyDeletedError,
+  maskFacebookTokenHint,
   matchFacebookPageRecord,
+  matchSubmittedItemsToExistingPages,
   normalizeFacebookPageId,
   normalizeUrl,
   type IFacebookVideoPublishResult,
@@ -850,4 +853,306 @@ export async function deleteFacebookVideoBroadcastResults(params: {
 
   const remainingResults = processed.filter((entry) => entry.keep).map((entry) => entry.item);
   return { remainingResults, deletedCount, alreadyMissingCount, failedCount };
+}
+
+export interface SyncPageTokenInputItem {
+  pageId?: string;
+  fbPageId?: string;
+  name?: string;
+  accessToken: string;
+}
+
+export interface SyncPageTokenResultRow {
+  pageId: string;
+  pageName: string;
+  fbPageId: string;
+  success: boolean;
+  error?: string;
+}
+
+export async function syncFacebookPageTokensService(
+  items: SyncPageTokenInputItem[],
+): Promise<{
+  syncedCount: number;
+  failedCount: number;
+  results: SyncPageTokenResultRow[];
+  message: string;
+}> {
+  const cleanInputs = items
+    .map((item) => ({ ...item, accessToken: String(item.accessToken || '').trim() }))
+    .filter((item) => item.accessToken.length > 0);
+
+  if (cleanInputs.length === 0) {
+    return {
+      syncedCount: 0,
+      failedCount: 0,
+      results: [],
+      message: 'Paste at least one Page Access Token to sync.',
+    };
+  }
+
+  const existingDocs = await FacebookPublisherPageModel.find().select('+encryptedAccessToken');
+  const existingList = existingDocs.map((doc) => ({
+    _id: doc._id.toString(),
+    fbPageId: doc.fbPageId,
+    name: doc.name,
+  }));
+  const docById = new Map(existingDocs.map((doc) => [doc._id.toString(), doc]));
+
+  const { matchedExisting, unmatched } = matchSubmittedItemsToExistingPages(
+    cleanInputs,
+    existingList,
+  );
+  const results: SyncPageTokenResultRow[] = [];
+
+  await runWithConcurrency(matchedExisting, 3, async (match) => {
+    const cleanToken = match.item.accessToken;
+    if (cleanToken.length < 10) {
+      results.push({
+        pageId: match.pageId,
+        pageName: match.pageName,
+        fbPageId: match.fbPageId,
+        success: false,
+        error: 'Page Access Token appears too short.',
+      });
+      return;
+    }
+
+    const check = await testFacebookPageConnection({
+      fbPageId: match.fbPageId,
+      accessToken: cleanToken,
+    });
+
+    if (!check.connected) {
+      results.push({
+        pageId: match.pageId,
+        pageName: match.pageName,
+        fbPageId: match.fbPageId,
+        success: false,
+        error: check.error || 'Meta Graph API rejected this token.',
+      });
+      return;
+    }
+
+    const doc = docById.get(match.pageId);
+    if (!doc) {
+      results.push({
+        pageId: match.pageId,
+        pageName: match.pageName,
+        fbPageId: match.fbPageId,
+        success: false,
+        error: 'Connected page record not found.',
+      });
+      return;
+    }
+
+    doc.encryptedAccessToken = encryptFacebookToken(cleanToken);
+    doc.tokenHint = maskFacebookTokenHint(cleanToken);
+    doc.lastStatus = 'connected';
+    doc.lastError = null;
+    doc.lastCheckedAt = new Date();
+    if (typeof check.followerCount === 'number') {
+      doc.followerCount = check.followerCount;
+    }
+    await doc.save();
+
+    results.push({
+      pageId: match.pageId,
+      pageName: match.pageName,
+      fbPageId: match.fbPageId,
+      success: true,
+    });
+  });
+
+  for (const item of unmatched) {
+    results.push({
+      pageId: item.pageId || '',
+      pageName: item.name || item.fbPageId || 'Unknown Page',
+      fbPageId: item.fbPageId || '',
+      success: false,
+      error: 'No matching connected Facebook Page found for this entry.',
+    });
+  }
+
+  const syncedCount = results.filter((r) => r.success).length;
+  const failedCount = results.filter((r) => !r.success).length;
+  const firstError = results.find((r) => !r.success)?.error;
+
+  const message =
+    syncedCount > 0
+      ? `Synced & verified Access Token${syncedCount === 1 ? '' : 's'} for ${syncedCount} Facebook page(s)${failedCount > 0 ? ` (${failedCount} failed: ${firstError})` : ''}.`
+      : firstError || 'Could not verify any of the submitted Page Access Tokens.';
+
+  return { syncedCount, failedCount, results, message };
+}
+
+/**
+ * Exchanges a short-lived User Access Token + Meta App ID/Secret for a Long-Lived
+ * User Token, then queries `/me/accounts` for Permanent Page Access Tokens and
+ * persists matched tokens encrypted in MongoDB. App Secret & User Token stay in memory only.
+ */
+export async function exchangeAndSyncPermanentFacebookTokensService(params: {
+  appId: string;
+  appSecret: string;
+  userAccessToken: string;
+}): Promise<{
+  statusCode: number;
+  success: boolean;
+  message: string;
+  data?: {
+    syncedCount: number;
+    failedCount: number;
+    results: SyncPageTokenResultRow[];
+    unmatchedAccounts?: Array<{ fbPageId: string; name: string }>;
+  };
+}> {
+  const exchangeBody = new URLSearchParams({
+    grant_type: 'fb_exchange_token',
+    client_id: params.appId,
+    client_secret: params.appSecret,
+    fb_exchange_token: params.userAccessToken,
+  });
+
+  let longLivedUserToken = '';
+  try {
+    const exchangeRes = await fetch(
+      `https://graph.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/oauth/access_token`,
+      {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: exchangeBody.toString(),
+        signal: AbortSignal.timeout(GRAPH_REQUEST_TIMEOUT_MS),
+      },
+    );
+    const exchangeText = await exchangeRes.text();
+    if (!exchangeRes.ok) {
+      return {
+        statusCode: 400,
+        success: false,
+        message: `${formatGraphError(exchangeRes.status, exchangeText)} — Check that App ID, App Secret, and User Access Token belong to the same Meta App.`,
+      };
+    }
+    const exchangeJson = JSON.parse(exchangeText) as { access_token?: string };
+    longLivedUserToken = String(exchangeJson?.access_token || '').trim();
+  } catch (err: any) {
+    return {
+      statusCode: 502,
+      success: false,
+      message: err?.message || 'Unable to contact Meta Graph API for token exchange.',
+    };
+  }
+
+  if (!longLivedUserToken) {
+    return {
+      statusCode: 400,
+      success: false,
+      message: 'Meta Graph API did not return a long-lived user access token.',
+    };
+  }
+
+  const accountEntries: Array<{ id?: string; name?: string; access_token?: string }> = [];
+  let nextUrl: string | null =
+    `https://graph.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/me/accounts?fields=id,name,access_token&limit=200`;
+
+  try {
+    let pageHops = 0;
+    while (nextUrl && pageHops < 4) {
+      pageHops += 1;
+      const accRes = await fetch(nextUrl, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${longLivedUserToken}`,
+        },
+        signal: AbortSignal.timeout(GRAPH_REQUEST_TIMEOUT_MS),
+      });
+      const accText = await accRes.text();
+      if (!accRes.ok) {
+        return {
+          statusCode: 400,
+          success: false,
+          message: `${formatGraphError(accRes.status, accText)} — Ensure the token includes pages_show_list permission.`,
+        };
+      }
+      const accJson = JSON.parse(accText) as {
+        data?: Array<{ id?: string; name?: string; access_token?: string }>;
+        paging?: { next?: string };
+      };
+      if (Array.isArray(accJson?.data)) {
+        accountEntries.push(...accJson.data);
+      }
+      nextUrl =
+        typeof accJson?.paging?.next === 'string' &&
+        accJson.paging.next.startsWith('https://graph.facebook.com/')
+          ? accJson.paging.next
+          : null;
+    }
+  } catch (err: any) {
+    return {
+      statusCode: 502,
+      success: false,
+      message: err?.message || 'Unable to fetch Facebook Pages from Meta /me/accounts.',
+    };
+  }
+
+  if (accountEntries.length === 0) {
+    return {
+      statusCode: 400,
+      success: false,
+      message:
+        'Meta returned 0 Facebook Pages for this User Token. Make sure pages_show_list and pages_manage_posts are selected in Graph API Explorer.',
+    };
+  }
+
+  const existingDocs = await FacebookPublisherPageModel.find().select('_id fbPageId name');
+  const existingList = existingDocs.map((doc) => ({
+    _id: doc._id.toString(),
+    fbPageId: doc.fbPageId,
+    name: doc.name,
+  }));
+
+  const { matchedItems, unmatchedAccounts } = extractPermanentPageTokensFromAccounts(
+    accountEntries,
+    existingList,
+  );
+
+  if (matchedItems.length === 0) {
+    const sampleReturned = accountEntries
+      .slice(0, 4)
+      .map((a) => `${a.name || 'Page'} (${a.id || '?'})`)
+      .join(', ');
+    return {
+      statusCode: 400,
+      success: false,
+      message: `Meta returned ${accountEntries.length} page(s) [${sampleReturned}], but none matched your connected Page IDs.`,
+      data: {
+        syncedCount: 0,
+        failedCount: 0,
+        results: [],
+        unmatchedAccounts,
+      },
+    };
+  }
+
+  const outcome = await syncFacebookPageTokensService(matchedItems);
+  const missingConnectedCount = Math.max(0, existingList.length - matchedItems.length);
+  const fullMessage =
+    outcome.syncedCount > 0
+      ? `Activated permanent Page Access Tokens for ${outcome.syncedCount} page(s)${missingConnectedCount > 0 ? ` (${missingConnectedCount} page(s) not under this Facebook account)` : ''}.`
+      : outcome.message;
+
+  return {
+    statusCode: outcome.syncedCount > 0 ? 200 : 400,
+    success: outcome.syncedCount > 0,
+    message: fullMessage,
+    data: {
+      syncedCount: outcome.syncedCount,
+      failedCount: outcome.failedCount,
+      results: outcome.results,
+      unmatchedAccounts,
+    },
+  };
 }
