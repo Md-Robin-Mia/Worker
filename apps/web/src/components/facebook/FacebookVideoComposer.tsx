@@ -4,13 +4,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CATEGORIES,
   MAX_FACEBOOK_VIDEO_UPLOAD_BYTES,
-  MAX_FACEBOOK_WATERMARK_VIDEO_BYTES,
   canUserEditFacebookVideoBroadcast,
-  classifyVideoOrientation,
-  formatVideoDuration,
   formatVideoFileSize,
   isAllowedFacebookVideoFile,
-  suggestTitleFromFilename,
   summarizeLocalTokenSyncReadiness,
   type IFacebookPublisherPage,
   type IFacebookVideoBroadcast,
@@ -26,10 +22,8 @@ import {
   Eraser,
   ExternalLink,
   Eye,
-  Film,
   KeyRound,
   Layers,
-  Link2,
   Loader2,
   Pencil,
   RefreshCw,
@@ -38,10 +32,8 @@ import {
   Search,
   Send,
   Settings2,
-  Sparkles,
   Trash2,
   Upload,
-  X,
   XCircle,
 } from 'lucide-react';
 
@@ -162,7 +154,7 @@ function uploadDirectMultipartWithProgress(
     xhr.ontimeout = () => {
       resolve({
         success: false,
-        message: 'Upload timed out. Try a smaller file or paste a Video URL.',
+        message: 'Upload timed out. Check your internet connection and retry.',
       });
     };
 
@@ -435,156 +427,6 @@ async function uploadViaMetaResumableAndPublish(params: {
   };
 }
 
-async function runSingleServerChunkAttempt(params: {
-  files: Array<{ field: string; file: File }>;
-  payload: Record<string, unknown>;
-  token: string | null;
-  onProgress: (info: { loaded: number; total: number; percent: number }) => void;
-}): Promise<{ success: boolean; data?: IFacebookVideoBroadcast; message?: string; sessionExpired?: boolean }> {
-  const totalBytes = Math.max(
-    1,
-    params.files.reduce((sum, item) => sum + item.file.size, 0),
-  );
-  const authHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (params.token) {
-    authHeaders['Authorization'] = `Bearer ${params.token}`;
-  }
-
-  const initRes = await fetch('/api/facebook-publisher/upload/init', {
-    method: 'POST',
-    credentials: 'include',
-    headers: authHeaders,
-    body: JSON.stringify({
-      files: params.files.map((item) => ({
-        field: item.field,
-        name: item.file.name || 'video.mp4',
-        mime: item.file.type || 'video/mp4',
-        size: item.file.size,
-      })),
-    }),
-  });
-  const initJson = await initRes.json().catch(() => null);
-  if (!initRes.ok || !initJson?.success || !initJson?.data?.uploadId) {
-    return {
-      success: false,
-      message: initJson?.message || `Could not initialize upload (HTTP ${initRes.status}).`,
-    };
-  }
-
-  const uploadId = String(initJson.data.uploadId);
-  const chunkSizeBytes = Number(initJson.data.chunkSizeBytes) || 4 * 1024 * 1024;
-
-  let uploadedPriorBytes = 0;
-  for (const { field, file } of params.files) {
-    const totalChunks = Math.max(1, Math.ceil(file.size / chunkSizeBytes));
-    for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex += 1) {
-      const start = chunkIndex * chunkSizeBytes;
-      const end = Math.min(file.size, start + chunkSizeBytes);
-      const chunk = file.slice(start, end);
-
-      const headers: Record<string, string> = {
-        'x-upload-id': uploadId,
-        'x-upload-field': field,
-        'x-chunk-index': String(chunkIndex),
-        'x-total-chunks': String(totalChunks),
-      };
-      if (chunkIndex === 0) {
-        headers['x-file-name'] = encodeURIComponent(file.name || 'video.mp4');
-        headers['x-file-mime'] = file.type || 'video/mp4';
-        headers['x-file-size'] = String(file.size);
-      }
-
-      let attempt = 0;
-      let chunkResult: { ok: boolean; status: number; message?: string };
-      while (true) {
-        chunkResult = await uploadChunkViaXhr({
-          url: '/api/facebook-publisher/upload/chunk',
-          chunk,
-          token: params.token,
-          headers,
-          onChunkProgress: (loadedInChunk) => {
-            const loaded = Math.min(totalBytes, uploadedPriorBytes + loadedInChunk);
-            const percent = Math.min(99, Math.round((loaded / totalBytes) * 100));
-            params.onProgress({ loaded, total: totalBytes, percent });
-          },
-        });
-        if (chunkResult.ok || attempt >= 1 || (chunkResult.status !== 0 && chunkResult.status < 502)) {
-          break;
-        }
-        attempt += 1;
-        await new Promise((r) => setTimeout(r, 700));
-      }
-
-      if (!chunkResult.ok) {
-        const msg = chunkResult.message || 'Failed while uploading video chunk.';
-        const sessionExpired = /session expired or not found/i.test(msg);
-        return { success: false, message: msg, sessionExpired };
-      }
-
-      uploadedPriorBytes += chunk.size;
-      const percent =
-        uploadedPriorBytes >= totalBytes
-          ? 100
-          : Math.min(99, Math.round((uploadedPriorBytes / totalBytes) * 100));
-      params.onProgress({
-        loaded: Math.min(totalBytes, uploadedPriorBytes),
-        total: totalBytes,
-        percent,
-      });
-    }
-  }
-
-  const publishRes = await fetch('/api/facebook-publisher/publish', {
-    method: 'POST',
-    credentials: 'include',
-    headers: authHeaders,
-    body: JSON.stringify({
-      ...params.payload,
-      uploadSessionId: uploadId,
-    }),
-  });
-  const publishJson = await publishRes.json().catch(() => null);
-  if (publishJson && typeof publishJson === 'object') {
-    const msg = String(publishJson.message || '');
-    if (!publishJson.success && /session expired or not found/i.test(msg)) {
-      return { ...publishJson, sessionExpired: true };
-    }
-    return publishJson;
-  }
-  return {
-    success: false,
-    message: `Publish failed with status ${publishRes.status || 500}`,
-  };
-}
-
-async function uploadFilesAndPublishChunked(params: {
-  files: Array<{ field: string; file: File }>;
-  payload: Record<string, unknown>;
-  token: string | null;
-  onProgress: (info: { loaded: number; total: number; percent: number }) => void;
-}): Promise<{ success: boolean; data?: IFacebookVideoBroadcast; message?: string }> {
-  const first = await runSingleServerChunkAttempt(params);
-  if (first.success || !first.sessionExpired) {
-    return first;
-  }
-
-  // Retry once automatically if server restarted mid-session
-  params.onProgress({
-    loaded: 0,
-    total: Math.max(1, params.files.reduce((sum, item) => sum + item.file.size, 0)),
-    percent: 0,
-  });
-  const retry = await runSingleServerChunkAttempt(params);
-  if (!retry.success && retry.sessionExpired) {
-    return {
-      success: false,
-      message:
-        'Server load-balancing cleared the temporary watermark session. Turn off "Auto-stamp each page\'s own logo watermark" for direct 10 GB stateless upload, or upload a video 500 MB or smaller.',
-    };
-  }
-  return retry;
-}
-
 export function FacebookVideoComposer({
   pages,
   workers,
@@ -614,26 +456,10 @@ export function FacebookVideoComposer({
     return selectedIds.filter((id) => activeSet.has(id));
   }, [activePages, hasCustomizedSelection, selectedIds]);
 
-  const [sourceMode, setSourceMode] = useState<'url' | 'upload' | 'per-page'>('upload');
-  const [videoUrl, setVideoUrl] = useState('');
-  const [thumbnailUrl, setThumbnailUrl] = useState('');
-  const [thumbPreviewError, setThumbPreviewError] = useState(false);
-  const [videoFile, setVideoFile] = useState<File | null>(null);
-  const [videoPreviewUrl, setVideoPreviewUrl] = useState<string | null>(null);
-  const [applyPageWatermarks, setApplyPageWatermarks] = useState(true);
   const [pageVideoFiles, setPageVideoFiles] = useState<Record<string, File | null>>({});
   const [pageVideoUrls, setPageVideoUrls] = useState<Record<string, string>>({});
   const [pageVideoErrors, setPageVideoErrors] = useState<Record<string, string>>({});
   const [pageVideoPreviewUrls, setPageVideoPreviewUrls] = useState<Record<string, string | null>>({});
-  const [videoMeta, setVideoMeta] = useState<{
-    duration: number;
-    width: number;
-    height: number;
-    orientationLabel: string;
-  } | null>(null);
-  const [isDraggingVideo, setIsDraggingVideo] = useState(false);
-  const [fileError, setFileError] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -680,23 +506,11 @@ export function FacebookVideoComposer({
       if (saved && typeof saved === 'object') {
         if (typeof saved.title === 'string') setTitle(saved.title);
         if (typeof saved.description === 'string') setDescription(saved.description);
-        if (typeof saved.videoUrl === 'string') setVideoUrl(saved.videoUrl);
-        if (typeof saved.thumbnailUrl === 'string') setThumbnailUrl(saved.thumbnailUrl);
         if (typeof saved.category === 'string' && CATEGORIES.includes(saved.category)) {
           setCategory(saved.category);
         }
         if (saved.postStatus === 'draft' || saved.postStatus === 'publish') {
           setPostStatus(saved.postStatus);
-        }
-        if (
-          saved.sourceMode === 'url' ||
-          saved.sourceMode === 'upload' ||
-          saved.sourceMode === 'per-page'
-        ) {
-          setSourceMode(saved.sourceMode);
-        }
-        if (typeof saved.applyPageWatermarks === 'boolean') {
-          setApplyPageWatermarks(saved.applyPageWatermarks);
         }
         if (typeof saved.autoSubmit === 'boolean') setAutoSubmit(saved.autoSubmit);
         if (typeof saved.creditWorkerId === 'string') setCreditWorkerId(saved.creditWorkerId);
@@ -716,11 +530,7 @@ export function FacebookVideoComposer({
           title,
           description,
           category,
-          videoUrl,
-          thumbnailUrl,
           postStatus,
-          sourceMode,
-          applyPageWatermarks,
           autoSubmit,
           creditWorkerId,
         }),
@@ -733,25 +543,10 @@ export function FacebookVideoComposer({
     title,
     description,
     category,
-    videoUrl,
-    thumbnailUrl,
     postStatus,
-    sourceMode,
-    applyPageWatermarks,
     autoSubmit,
     creditWorkerId,
   ]);
-
-  useEffect(() => {
-    if (!videoFile) {
-      setVideoPreviewUrl(null);
-      setVideoMeta(null);
-      return;
-    }
-    const objectUrl = URL.createObjectURL(videoFile);
-    setVideoPreviewUrl(objectUrl);
-    return () => URL.revokeObjectURL(objectUrl);
-  }, [videoFile]);
 
   useEffect(() => {
     const createdUrls: string[] = [];
@@ -779,10 +574,6 @@ export function FacebookVideoComposer({
   }, [pageVideoFiles, pageVideoUrls]);
 
   useEffect(() => {
-    setThumbPreviewError(false);
-  }, [thumbnailUrl]);
-
-  useEffect(() => {
     if (!editingBroadcast) return;
     setTitle(editingBroadcast.title || '');
     setDescription(editingBroadcast.description || '');
@@ -793,16 +584,10 @@ export function FacebookVideoComposer({
   const clearComposer = (clearDraftStorage = true) => {
     setTitle('');
     setDescription('');
-    setVideoUrl('');
-    setThumbnailUrl('');
-    setVideoFile(null);
-    setVideoMeta(null);
-    setFileError(null);
     setPageVideoFiles({});
     setPageVideoUrls({});
     setPageVideoErrors({});
     setUploadProgress(null);
-    if (fileInputRef.current) fileInputRef.current.value = '';
     idempotencyKeyRef.current = createIdempotencyKey();
     if (clearDraftStorage && typeof window !== 'undefined') {
       try {
@@ -811,24 +596,6 @@ export function FacebookVideoComposer({
         // Ignore
       }
     }
-  };
-
-  const handleVideoFileSelect = (file: File | null) => {
-    setFileError(null);
-    if (!file) {
-      setVideoFile(null);
-      setVideoMeta(null);
-      return;
-    }
-    if (!isAllowedFacebookVideoFile(file.type, file.name)) {
-      setFileError('Please select a valid video file (MP4, MOV, WebM, AVI, or 3GP).');
-      return;
-    }
-    if (file.size > MAX_FACEBOOK_VIDEO_UPLOAD_BYTES) {
-      setFileError('File exceeds Facebook’s 10 GB maximum video upload limit.');
-      return;
-    }
-    setVideoFile(file);
   };
 
   const handlePerPageFileSelect = (pageId: string, file: File | null) => {
@@ -927,30 +694,19 @@ export function FacebookVideoComposer({
     ).length;
   }, [selectedPagesObjects, pageVideoFiles, pageVideoUrls]);
 
-  const selectedWithLogosCount = useMemo(() => {
-    return selectedPagesObjects.filter((p) => Boolean(p.hasWatermarkLogo || p.watermarkLogoDataUrl)).length;
-  }, [selectedPagesObjects]);
-
   const tokenSyncSummary = useMemo(
     () => summarizeLocalTokenSyncReadiness(selectedPagesObjects),
     [selectedPagesObjects],
   );
 
   const isRemoteBackend = getApiBaseUrl() !== '/api';
-  const requiresLocalServerWatermark =
-    sourceMode === 'upload' &&
-    Boolean(videoFile) &&
-    applyPageWatermarks &&
-    selectedWithLogosCount > 0;
 
   const needsDirectUploadTokens =
     !isEditing &&
-    (!isRemoteBackend || requiresLocalServerWatermark) &&
+    !isRemoteBackend &&
     selectedPagesObjects.length > 0 &&
     tokenSyncSummary.unsyncedCount > 0 &&
-    (sourceMode === 'upload' ||
-      (sourceMode === 'per-page' &&
-        selectedPagesObjects.some((p) => Boolean(pageVideoFiles[p._id]))));
+    selectedPagesObjects.some((p) => Boolean(pageVideoFiles[p._id]));
 
   const hasExpiredSelectedTokens =
     !isEditing &&
@@ -967,34 +723,19 @@ export function FacebookVideoComposer({
       };
     }
     const hasVideo =
-      sourceMode === 'upload'
-        ? Boolean(videoFile)
-        : sourceMode === 'url'
-          ? /^https?:\/\//i.test(videoUrl.trim())
-          : selectedPagesObjects.length > 0 && perPageReadyCount === selectedPagesObjects.length;
+      selectedPagesObjects.length > 0 && perPageReadyCount === selectedPagesObjects.length;
 
     return {
       hasTitle: title.trim().length >= 3,
       hasVideo,
       hasPages: effectiveSelectedIds.length > 0,
     };
-  }, [
-    isEditing,
-    title,
-    sourceMode,
-    videoFile,
-    videoUrl,
-    effectiveSelectedIds.length,
-    selectedPagesObjects.length,
-    perPageReadyCount,
-  ]);
+  }, [isEditing, title, effectiveSelectedIds.length, selectedPagesObjects.length, perPageReadyCount]);
 
   const canSubmit = readiness.hasTitle && readiness.hasVideo && readiness.hasPages && !isPublishing;
   const hasDraftInput = Boolean(
     title.trim() ||
       description.trim() ||
-      videoUrl.trim() ||
-      videoFile ||
       Object.values(pageVideoFiles).some(Boolean) ||
       Object.values(pageVideoUrls).some((u) => Boolean(u.trim())),
   );
@@ -1049,12 +790,7 @@ export function FacebookVideoComposer({
     if (!readiness.hasVideo) {
       onFeedback({
         type: 'error',
-        message:
-          sourceMode === 'upload'
-            ? 'Please choose a video file to upload.'
-            : sourceMode === 'per-page'
-              ? `Attach a video file or HTTPS URL for all ${selectedPagesObjects.length} selected page(s).`
-              : 'Please enter a valid public HTTPS video URL.',
+        message: `Attach a video file or HTTPS URL for all ${selectedPagesObjects.length} selected page(s).`,
       });
       return;
     }
@@ -1063,13 +799,11 @@ export function FacebookVideoComposer({
       return;
     }
 
-    const hasAnyUploadFile =
-      (sourceMode === 'upload' && Boolean(videoFile)) ||
-      (sourceMode === 'per-page' && selectedPagesObjects.some((p) => Boolean(pageVideoFiles[p._id])));
+    const hasAnyUploadFile = selectedPagesObjects.some((p) => Boolean(pageVideoFiles[p._id]));
 
     if (
       hasAnyUploadFile &&
-      (!isRemoteBackend || requiresLocalServerWatermark) &&
+      !isRemoteBackend &&
       tokenSyncSummary.totalActive > 0 &&
       tokenSyncSummary.syncedCount === 0
     ) {
@@ -1079,7 +813,7 @@ export function FacebookVideoComposer({
         .join(', ');
       onFeedback({
         type: 'error',
-        message: `Direct video upload needs each page's Access Token synced once here (${sampleNames}${tokenSyncSummary.unsyncedCount > 3 ? ` +${tokenSyncSummary.unsyncedCount - 3} more` : ''}). Click "Sync Page Tokens" to paste them in one step (or switch to Video URL mode).`,
+        message: `Direct video upload needs each page's Access Token synced once here (${sampleNames}${tokenSyncSummary.unsyncedCount > 3 ? ` +${tokenSyncSummary.unsyncedCount - 3} more` : ''}). Click "Sync Page Tokens" to paste them in one step.`,
       });
       if (isAdminOrManager && onOpenSyncTokens) {
         onOpenSyncTokens();
@@ -1095,163 +829,67 @@ export function FacebookVideoComposer({
     try {
       let res: { success: boolean; data?: IFacebookVideoBroadcast; message?: string };
 
-      if (sourceMode === 'per-page') {
-        const urlsMap: Record<string, string> = {};
-        let totalUploadBytes = 0;
-        let hasAnyFile = false;
+      const urlsMap: Record<string, string> = {};
+      let totalUploadBytes = 0;
+      let hasAnyFile = false;
 
+      for (const p of selectedPagesObjects) {
+        const f = pageVideoFiles[p._id];
+        const u = (pageVideoUrls[p._id] || '').trim();
+        if (f) {
+          hasAnyFile = true;
+          totalUploadBytes += f.size;
+        } else if (/^https?:\/\//i.test(u)) {
+          urlsMap[p._id] = u;
+        }
+      }
+
+      if (hasAnyFile) {
+        const uploadFiles: Array<{ field: string; file: File }> = [];
         for (const p of selectedPagesObjects) {
           const f = pageVideoFiles[p._id];
-          const u = (pageVideoUrls[p._id] || '').trim();
           if (f) {
-            hasAnyFile = true;
-            totalUploadBytes += f.size;
-          } else if (/^https?:\/\//i.test(u)) {
-            urlsMap[p._id] = u;
+            uploadFiles.push({ field: `page:${p._id}`, file: f });
           }
         }
 
-        if (hasAnyFile) {
-          const uploadFiles: Array<{ field: string; file: File }> = [];
-          for (const p of selectedPagesObjects) {
-            const f = pageVideoFiles[p._id];
-            if (f) {
-              uploadFiles.push({ field: `page:${p._id}`, file: f });
-            }
-          }
-
-          const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
-          setUploadProgress({ loaded: 0, total: Math.max(1, totalUploadBytes), percent: 0 });
-
-          if (!isRemoteBackend && totalUploadBytes <= DIRECT_MULTIPART_LIMIT_BYTES) {
-            const formData = new FormData();
-            formData.append('title', title.trim());
-            formData.append('description', description.trim());
-            formData.append('category', category);
-            formData.append('status', postStatus);
-            formData.append('autoSubmit', String(autoSubmit));
-            formData.append('applyPageWatermarks', 'false');
-            formData.append('pageConfigIds', JSON.stringify(effectiveSelectedIds));
-            formData.append('pageVideoUrls', JSON.stringify(urlsMap));
-            formData.append('idempotencyKey', idempotencyKeyRef.current);
-            if (creditWorkerId) formData.append('creditWorkerId', creditWorkerId);
-            for (const p of selectedPagesObjects) {
-              const f = pageVideoFiles[p._id];
-              if (f) {
-                formData.append(`videoFile_${p._id}`, f);
-              }
-            }
-            res = await uploadDirectMultipartWithProgress(formData, token, (progress) => {
-              setUploadProgress(progress);
-            });
-          } else {
-            res = await uploadViaMetaResumableAndPublish({
-              files: uploadFiles,
-              pageConfigIds: effectiveSelectedIds,
-              sourceMode: 'per-page',
-              payload: {
-                title: title.trim(),
-                description: description.trim(),
-                category,
-                thumbnailUrl: thumbnailUrl.trim() || '',
-                status: postStatus,
-                pageConfigIds: effectiveSelectedIds,
-                pageVideoUrls: urlsMap,
-                autoSubmit,
-                creditWorkerId: creditWorkerId || null,
-                idempotencyKey: idempotencyKeyRef.current,
-              },
-              token,
-              onProgress: (progress) => {
-                setUploadProgress(progress);
-              },
-            });
-          }
-        } else {
-          res = await apiRequest<IFacebookVideoBroadcast>('/facebook-publisher/publish', {
-            method: 'POST',
-            body: JSON.stringify({
-              title: title.trim(),
-              description: description.trim(),
-              category,
-              thumbnailUrl: thumbnailUrl.trim() || '',
-              status: postStatus,
-              pageConfigIds: effectiveSelectedIds,
-              pageVideoUrls: urlsMap,
-              applyPageWatermarks: false,
-              autoSubmit,
-              creditWorkerId: creditWorkerId || null,
-              idempotencyKey: idempotencyKeyRef.current,
-            }),
-          });
-        }
-      } else if (sourceMode === 'upload' && videoFile) {
         const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
-        setUploadProgress({ loaded: 0, total: videoFile.size, percent: 0 });
-        const needsServerWatermark = applyPageWatermarks && selectedWithLogosCount > 0;
+        setUploadProgress({ loaded: 0, total: Math.max(1, totalUploadBytes), percent: 0 });
 
-        if (needsServerWatermark && videoFile.size > MAX_FACEBOOK_WATERMARK_VIDEO_BYTES) {
-          onFeedback({
-            type: 'error',
-            message:
-              'Automatic server logo stamping supports videos up to 500 MB. Uncheck "Auto-stamp each page\'s own logo watermark" to upload this full-size video (up to 10 GB) directly to Facebook, or use Per-Page Videos.',
-          });
-          publishingLockRef.current = false;
-          setIsPublishing(false);
-          setUploadProgress(null);
-          return;
-        }
-
-        if (
-          (!isRemoteBackend || needsServerWatermark) &&
-          videoFile.size <= DIRECT_MULTIPART_LIMIT_BYTES
-        ) {
+        if (!isRemoteBackend && totalUploadBytes <= DIRECT_MULTIPART_LIMIT_BYTES) {
           const formData = new FormData();
           formData.append('title', title.trim());
           formData.append('description', description.trim());
           formData.append('category', category);
           formData.append('status', postStatus);
           formData.append('autoSubmit', String(autoSubmit));
-          formData.append('applyPageWatermarks', String(applyPageWatermarks));
+          formData.append('applyPageWatermarks', 'false');
           formData.append('pageConfigIds', JSON.stringify(effectiveSelectedIds));
+          formData.append('pageVideoUrls', JSON.stringify(urlsMap));
           formData.append('idempotencyKey', idempotencyKeyRef.current);
           if (creditWorkerId) formData.append('creditWorkerId', creditWorkerId);
-          formData.append('videoFile', videoFile);
+          for (const p of selectedPagesObjects) {
+            const f = pageVideoFiles[p._id];
+            if (f) {
+              formData.append(`videoFile_${p._id}`, f);
+            }
+          }
           res = await uploadDirectMultipartWithProgress(formData, token, (progress) => {
             setUploadProgress(progress);
           });
-        } else if (!needsServerWatermark) {
-          res = await uploadViaMetaResumableAndPublish({
-            files: [{ field: 'master', file: videoFile }],
-            pageConfigIds: effectiveSelectedIds,
-            sourceMode: 'upload',
-            payload: {
-              title: title.trim(),
-              description: description.trim(),
-              category,
-              thumbnailUrl: thumbnailUrl.trim() || '',
-              status: postStatus,
-              pageConfigIds: effectiveSelectedIds,
-              autoSubmit,
-              creditWorkerId: creditWorkerId || null,
-              idempotencyKey: idempotencyKeyRef.current,
-            },
-            token,
-            onProgress: (progress) => {
-              setUploadProgress(progress);
-            },
-          });
         } else {
-          res = await uploadFilesAndPublishChunked({
-            files: [{ field: 'master', file: videoFile }],
+          res = await uploadViaMetaResumableAndPublish({
+            files: uploadFiles,
+            pageConfigIds: effectiveSelectedIds,
+            sourceMode: 'per-page',
             payload: {
               title: title.trim(),
               description: description.trim(),
               category,
-              thumbnailUrl: thumbnailUrl.trim() || '',
+              thumbnailUrl: '',
               status: postStatus,
               pageConfigIds: effectiveSelectedIds,
-              applyPageWatermarks,
+              pageVideoUrls: urlsMap,
               autoSubmit,
               creditWorkerId: creditWorkerId || null,
               idempotencyKey: idempotencyKeyRef.current,
@@ -1269,11 +907,11 @@ export function FacebookVideoComposer({
             title: title.trim(),
             description: description.trim(),
             category,
-            videoUrl: videoUrl.trim(),
-            thumbnailUrl: thumbnailUrl.trim() || '',
+            thumbnailUrl: '',
             status: postStatus,
             pageConfigIds: effectiveSelectedIds,
-            applyPageWatermarks,
+            pageVideoUrls: urlsMap,
+            applyPageWatermarks: false,
             autoSubmit,
             creditWorkerId: creditWorkerId || null,
             idempotencyKey: idempotencyKeyRef.current,
@@ -1327,26 +965,10 @@ export function FacebookVideoComposer({
     setCategory(broadcast.category || CATEGORIES[0]);
     setPostStatus(broadcast.status || 'publish');
     setAutoSubmit(broadcast.autoSubmit);
-    if (typeof broadcast.applyPageWatermarks === 'boolean') {
-      setApplyPageWatermarks(broadcast.applyPageWatermarks);
-    }
-    if (broadcast.videoSourceType === 'per-page') {
-      setSourceMode('per-page');
-    } else if (broadcast.videoSourceType === 'url' && broadcast.videoUrl) {
-      setSourceMode('url');
-      setVideoUrl(broadcast.videoUrl);
-      setThumbnailUrl(broadcast.thumbnailUrl || '');
-    } else {
-      setSourceMode('upload');
-    }
     idempotencyKeyRef.current = createIdempotencyKey();
     onFeedback({
       type: 'success',
-      message: `Prepared retry for ${retryIds.length} failed Facebook page(s).${
-        broadcast.videoSourceType === 'upload' || broadcast.videoSourceType === 'per-page'
-          ? ' Re-select the video file(s) to upload.'
-          : ' Click Publish Video to retry.'
-      }`,
+      message: `Prepared retry for ${retryIds.length} failed Facebook page(s). Re-select the video file(s) to upload.`,
     });
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1383,15 +1005,6 @@ export function FacebookVideoComposer({
       ? Math.round((effectiveSelectedIds.length / activePages.length) * 100)
       : 0;
 
-  const previewVideoSrc =
-    sourceMode === 'upload'
-      ? videoPreviewUrl
-      : sourceMode === 'url' && /^https?:\/\//i.test(videoUrl.trim())
-        ? videoUrl.trim()
-        : null;
-
-  const durationLabel = videoMeta ? formatVideoDuration(videoMeta.duration) : null;
-  const orientationLabel = videoMeta?.orientationLabel || null;
   const isDeletingLatest = Boolean(latestBroadcast && deletingBroadcastId === latestBroadcast._id);
 
   return (
@@ -1456,218 +1069,28 @@ export function FacebookVideoComposer({
             </div>
 
             <div className="space-y-4">
-              {/* Video Source Switcher */}
+              {/* Per-Page Videos */}
               {!isEditing && (
                 <div>
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-slate-700">Video Source</span>
-                    <div className="inline-flex flex-wrap rounded-xl border border-slate-200/90 bg-slate-100/90 p-0.5 text-[11px] font-bold">
-                      <button
-                        type="button"
-                        onClick={() => setSourceMode('upload')}
-                        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
-                          sourceMode === 'upload'
-                            ? 'bg-white text-[#14213D] shadow-xs'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        <Upload className="h-3 w-3" />
-                        <span>Upload File</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSourceMode('url')}
-                        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
-                          sourceMode === 'url'
-                            ? 'bg-white text-[#14213D] shadow-xs'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        <Link2 className="h-3 w-3" />
-                        <span>Video URL</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSourceMode('per-page')}
-                        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
-                          sourceMode === 'per-page'
-                            ? 'bg-white text-[#14213D] shadow-xs'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        <Layers className="h-3 w-3" />
-                        <span>Per-Page Videos</span>
-                      </button>
-                    </div>
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                      <Layers className="h-3.5 w-3.5 text-[#1877F2]" />
+                      <span>Per-Page Videos</span>
+                    </span>
+                    <span className="text-[11px] font-bold text-[#1877F2] tabular-nums">
+                      {perPageReadyCount} / {selectedPagesObjects.length} ready
+                    </span>
                   </div>
 
-                  {sourceMode === 'upload' ? (
-                    <div
-                      onDragOver={(e) => {
-                        e.preventDefault();
-                        setIsDraggingVideo(true);
-                      }}
-                      onDragLeave={() => setIsDraggingVideo(false)}
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        setIsDraggingVideo(false);
-                        const dropped = e.dataTransfer.files?.[0] || null;
-                        handleVideoFileSelect(dropped);
-                      }}
-                      className={`rounded-2xl border-2 border-dashed p-5 text-center transition ${
-                        isDraggingVideo
-                          ? 'border-[#1877F2] bg-blue-50/70'
-                          : 'border-slate-200 bg-slate-50/70 hover:border-blue-300'
-                      }`}
-                    >
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept="video/mp4,video/quicktime,video/webm,video/x-msvideo,video/3gpp,.mp4,.mov,.webm,.avi,.3gp"
-                        onChange={(e) => handleVideoFileSelect(e.target.files?.[0] || null)}
-                        className="sr-only"
-                        id="fb-video-file-input"
-                      />
-
-                      {videoFile && videoPreviewUrl ? (
-                        <div className="space-y-3 text-left">
-                          <video
-                            src={videoPreviewUrl}
-                            controls
-                            onLoadedMetadata={(e) => {
-                              const el = e.currentTarget;
-                              const orientation = classifyVideoOrientation(
-                                el.videoWidth,
-                                el.videoHeight,
-                              );
-                              setVideoMeta({
-                                duration: el.duration,
-                                width: el.videoWidth,
-                                height: el.videoHeight,
-                                orientationLabel: orientation.label,
-                              });
-                            }}
-                            className="mx-auto max-h-60 w-full rounded-xl bg-slate-950 object-contain"
-                          />
-                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs">
-                            <div className="min-w-0 flex-1">
-                              <p className="truncate font-bold text-slate-900">{videoFile.name}</p>
-                              <p className="mt-0.5 text-[11px] text-slate-500 tabular-nums">
-                                {formatFileSize(videoFile.size)}
-                                {videoMeta && (
-                                  <>
-                                    <span aria-hidden="true"> · </span>
-                                    {formatVideoDuration(videoMeta.duration)}
-                                    <span aria-hidden="true"> · </span>
-                                    {videoMeta.width}×{videoMeta.height}
-                                    <span aria-hidden="true"> · </span>
-                                    {videoMeta.orientationLabel}
-                                  </>
-                                )}
-                              </p>
-                            </div>
-                            <div className="flex items-center gap-1.5">
-                              {!title.trim() && (
-                                <button
-                                  type="button"
-                                  onClick={() => setTitle(suggestTitleFromFilename(videoFile.name))}
-                                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-[#1877F2] hover:bg-blue-100/70 whitespace-nowrap"
-                                >
-                                  <Sparkles className="h-3 w-3" />
-                                  <span>Use filename as title</span>
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                aria-label="Remove selected video"
-                                onClick={() => handleVideoFileSelect(null)}
-                                className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
-                              >
-                                <X className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      ) : (
-                        <label
-                          htmlFor="fb-video-file-input"
-                          className="flex cursor-pointer flex-col items-center gap-2 py-3"
-                        >
-                          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-100 text-[#1877F2]">
-                            <Upload className="h-5 w-5" />
-                          </span>
-                          <span className="text-sm font-bold text-slate-900">
-                            Drop your video here or click to browse
-                          </span>
-                          <span className="text-xs text-slate-500">
-                            Supports MP4, MOV, WebM, AVI — any size up to 10 GB (original resolution kept).
-                          </span>
-                        </label>
-                      )}
-                      {fileError && (
-                        <p className="mt-2 text-xs font-semibold text-rose-600">{fileError}</p>
-                      )}
+                  <div className="space-y-2.5 rounded-2xl border border-slate-200/90 bg-slate-50/70 p-4">
+                    <div>
+                      <p className="text-xs font-extrabold text-slate-900">
+                        Assign Separate Pre-Branded Video Per Page
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        Attach each page&apos;s own logo-burned MP4 file (up to 10 GB) or HTTPS CDN link.
+                      </p>
                     </div>
-                  ) : sourceMode === 'url' ? (
-                    <div className="space-y-3 rounded-2xl border border-slate-200/90 bg-slate-50/50 p-4">
-                      <div>
-                        <label
-                          htmlFor="fb-video-url"
-                          className="mb-1.5 block text-xs font-bold text-slate-700"
-                        >
-                          Direct HTTPS Video URL (MP4 / CDN link)
-                        </label>
-                        <input
-                          id="fb-video-url"
-                          type="url"
-                          value={videoUrl}
-                          onChange={(e) => setVideoUrl(e.target.value)}
-                          placeholder="https://cdn.example.com/videos/news-report.mp4"
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-[#1877F2] focus:ring-2 focus:ring-[#1877F2]/15"
-                        />
-                      </div>
-                      <div className="flex flex-wrap items-end gap-3">
-                        <div className="min-w-[220px] flex-1">
-                          <label
-                            htmlFor="fb-video-thumb"
-                            className="mb-1.5 block text-xs font-bold text-slate-700"
-                          >
-                            Custom Thumbnail URL <span className="font-normal text-slate-400">(optional)</span>
-                          </label>
-                          <input
-                            id="fb-video-thumb"
-                            type="url"
-                            value={thumbnailUrl}
-                            onChange={(e) => setThumbnailUrl(e.target.value)}
-                            placeholder="https://cdn.example.com/thumbs/cover.jpg"
-                            className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-[#1877F2] focus:ring-2 focus:ring-[#1877F2]/15"
-                          />
-                        </div>
-                        {/^https?:\/\//i.test(thumbnailUrl.trim()) && !thumbPreviewError && (
-                          <img
-                            src={thumbnailUrl.trim()}
-                            alt="Thumbnail preview"
-                            onError={() => setThumbPreviewError(true)}
-                            className="h-12 w-20 shrink-0 rounded-lg border border-slate-200 bg-slate-950 object-cover"
-                          />
-                        )}
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="space-y-2.5 rounded-2xl border border-slate-200/90 bg-slate-50/70 p-4">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <p className="text-xs font-extrabold text-slate-900">
-                            Assign Separate Pre-Branded Video Per Page
-                          </p>
-                          <p className="text-[11px] text-slate-500">
-                            Attach each page&apos;s own logo-burned MP4 file (up to 500 MB) or HTTPS CDN link.
-                          </p>
-                        </div>
-                        <span className="text-[11px] font-bold text-[#1877F2] tabular-nums">
-                          {perPageReadyCount} / {selectedPagesObjects.length} ready
-                        </span>
-                      </div>
 
                       {selectedPagesObjects.length === 0 ? (
                         <p className="rounded-xl border border-dashed border-slate-200 bg-white px-3 py-4 text-center text-xs text-slate-500">
@@ -1766,73 +1189,6 @@ export function FacebookVideoComposer({
                         </div>
                       )}
                     </div>
-                  )}
-
-                  {/* Auto-Apply Each Page's Saved Logo Watermark Panel */}
-                  {sourceMode !== 'per-page' && (
-                    <div className="mt-3 rounded-2xl border border-blue-200/80 bg-blue-50/55 px-4 py-3">
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <label className="flex flex-1 cursor-pointer items-start gap-2.5">
-                          <input
-                            type="checkbox"
-                            checked={applyPageWatermarks}
-                            onChange={(e) => setApplyPageWatermarks(e.target.checked)}
-                            className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#1877F2] focus:ring-[#1877F2]"
-                          />
-                          <span className="text-xs">
-                            <span className="block font-bold text-slate-900">
-                              Auto-stamp each page&apos;s own logo watermark
-                            </span>
-                            <span className="text-slate-600 tabular-nums">
-                              {selectedWithLogosCount > 0
-                                ? `${selectedWithLogosCount} of ${selectedPagesObjects.length} selected page(s) have saved logos and will receive custom branded copies.`
-                                : 'No page logos uploaded yet. Add each page’s PNG/WebP logo in Connected Pages.'}
-                            </span>
-                          </span>
-                        </label>
-                        <button
-                          type="button"
-                          onClick={onManagePages}
-                          className="cursor-pointer rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-[11px] font-bold text-[#1877F2] hover:bg-blue-50 whitespace-nowrap"
-                        >
-                          Configure Logos
-                        </button>
-                      </div>
-
-                      {applyPageWatermarks && selectedWithLogosCount > 0 && (
-                        <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-blue-200/60 pt-2">
-                          {selectedPagesObjects
-                            .filter((p) => Boolean(p.watermarkLogoDataUrl))
-                            .map((p) => (
-                              <span
-                                key={p._id}
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700"
-                              >
-                                <img
-                                  src={p.watermarkLogoDataUrl!}
-                                  alt={`${p.name} logo`}
-                                  className="h-4 w-4 rounded-xs bg-slate-900 object-contain p-0.5"
-                                />
-                                <span className="max-w-[110px] truncate">{p.name}</span>
-                              </span>
-                            ))}
-                        </div>
-                      )}
-
-                      {applyPageWatermarks &&
-                        selectedWithLogosCount > 0 &&
-                        sourceMode === 'upload' &&
-                        videoFile &&
-                        videoFile.size > MAX_FACEBOOK_WATERMARK_VIDEO_BYTES && (
-                          <div className="mt-2.5 flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900">
-                            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
-                            <span>
-                              This video is {formatFileSize(videoFile.size)} (over 500 MB server watermark limit). Uncheck the box above to upload the exact full-size file directly to Facebook (up to 10 GB), or upload pre-branded files in Per-Page Videos.
-                            </span>
-                          </div>
-                        )}
-                    </div>
-                  )}
                 </div>
               )}
 
@@ -2107,9 +1463,7 @@ export function FacebookVideoComposer({
                   <div className="max-h-[430px] space-y-2 overflow-y-auto pr-1">
                     {filteredPages.map((page) => {
                       const checked = effectiveSelectedIds.includes(page._id);
-                      const needsSync =
-                        (!isRemoteBackend || requiresLocalServerWatermark) &&
-                        page.localUploadSynced === false;
+                      const needsSync = !isRemoteBackend && page.localUploadSynced === false;
                       const statusColor =
                         page.lastStatus === 'error'
                           ? 'text-rose-700'
@@ -2206,7 +1560,7 @@ export function FacebookVideoComposer({
                             ? tokenSyncSummary.errorCount > 0
                               ? 'Save new Permanent / System User Tokens once here — this fixes Meta errors (code 190/200) and enables direct MP4 upload & logo watermarking together.'
                               : 'Sync those missing page tokens once here so direct MP4 upload & logo watermarking run smoothly.'
-                            : 'Ask an Admin or Manager to fix and sync page tokens once, or switch to Video URL mode.'}
+                            : 'Ask an Admin or Manager to fix and sync page tokens once.'}
                         </p>
                         {isAdminOrManager && onOpenSyncTokens && (
                           <button
@@ -2281,11 +1635,7 @@ export function FacebookVideoComposer({
                       <XCircle className="h-3.5 w-3.5 text-slate-400" />
                     )}
                     <span>
-                      {sourceMode === 'upload'
-                        ? 'Video file selected'
-                        : sourceMode === 'url'
-                          ? 'Public HTTPS video URL added'
-                          : `Per-page videos ready (${perPageReadyCount}/${selectedPagesObjects.length})`}
+                      {`Per-page videos ready (${perPageReadyCount}/${selectedPagesObjects.length})`}
                     </span>
                   </p>
                   <p className="flex items-center gap-1.5">
@@ -2543,13 +1893,13 @@ export function FacebookVideoComposer({
         description={description}
         category={category}
         postStatus={postStatus}
-        videoSrc={previewVideoSrc}
-        perPageVideoSrcs={sourceMode === 'per-page' ? pageVideoPreviewUrls : undefined}
-        applyPageWatermarks={sourceMode !== 'per-page' && applyPageWatermarks}
-        thumbnailUrl={thumbnailUrl}
+        videoSrc={null}
+        perPageVideoSrcs={pageVideoPreviewUrls}
+        applyPageWatermarks={false}
+        thumbnailUrl=""
         targetPages={selectedPagesObjects.length > 0 ? selectedPagesObjects : activePages}
-        durationLabel={durationLabel}
-        orientationLabel={orientationLabel}
+        durationLabel={null}
+        orientationLabel={null}
       />
     </div>
   );
