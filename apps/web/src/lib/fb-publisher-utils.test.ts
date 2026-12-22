@@ -553,6 +553,12 @@ describe('Facebook Multi-Page Video Auto-Post helpers', () => {
       /Meta for Developers/i,
     );
     assert.match(
+      getFacebookGraphErrorActionHint(
+        'Meta API 400 (code 190): Error validating application. Application has been deleted.',
+      ) || '',
+      /old Meta App for this token was deleted/i,
+    );
+    assert.match(
       getFacebookGraphErrorActionHint('Meta API 400 (code 190): The session is invalid') || '',
       /Never-Expiring System User Token/i,
     );

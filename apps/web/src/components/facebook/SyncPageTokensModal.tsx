@@ -65,7 +65,14 @@ async function postFacebookTokenRoute(
       body: JSON.stringify(payload),
     });
 
-    if (res.status !== 404) {
+    const shouldFallback =
+      res.status === 404 ||
+      res.status === 405 ||
+      res.status === 502 ||
+      res.status === 503 ||
+      res.status === 504;
+
+    if (!shouldFallback) {
       const json = (await res.json().catch(() => null)) as TokenApiResponse | null;
       if (json && typeof json === 'object') {
         return json;
@@ -568,6 +575,19 @@ export function SyncPageTokensModal({
                 </div>
               </div>
 
+              {!canSubmitPermanent && (
+                <p className="rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-[11px] font-semibold text-amber-900">
+                  Fill all 3 fields above to enable the button:{' '}
+                  {[
+                    appId.trim().length < 5 ? 'Meta App ID (5+ chars)' : null,
+                    appSecret.trim().length < 8 ? 'Meta App Secret (8+ chars)' : null,
+                    userAccessToken.trim().length < 10 ? 'User Access Token (10+ chars)' : null,
+                  ]
+                    .filter(Boolean)
+                    .join(', ')}
+                </p>
+              )}
+
               <p className="text-[11px] text-slate-500">
                 Tip: If your 6 pages belong to 2 different Facebook accounts, run this once while logged in as Account A (updates its pages), then run once for Account B (updates the rest — existing healthy pages stay untouched).
               </p>
@@ -600,9 +620,13 @@ export function SyncPageTokensModal({
             >
               {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               <span>
-                {mode === 'permanent'
-                  ? 'Generate & Sync Permanent Tokens'
-                  : 'Save & Verify Tokens'}
+                {submitting
+                  ? mode === 'permanent'
+                    ? 'Generating & Syncing...'
+                    : 'Verifying & Saving...'
+                  : mode === 'permanent'
+                    ? 'Generate & Sync Permanent Tokens'
+                    : 'Save & Verify Tokens'}
               </span>
             </button>
           </div>

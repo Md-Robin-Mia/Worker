@@ -2759,25 +2759,47 @@ export async function syncFacebookPageTokensCore(options: {
     }
 
     if (upstreamIdSet.has(match.pageId)) {
+      let putError = '';
       const putRes = await fetch(
         `${getBackendOrigin()}/api/facebook-publisher/pages/${encodeURIComponent(match.pageId)}`,
         {
           method: 'PUT',
           headers: { ...authHeaders, 'Content-Type': 'application/json' },
           body: JSON.stringify({ accessToken: cleanToken }),
-          signal: AbortSignal.timeout(12000),
+          signal: AbortSignal.timeout(25000),
+        },
+      ).catch((err: any) => {
+        putError = err?.message || 'Backend server did not respond in time.';
+        return null;
+      });
+      if (!putRes || !putRes.ok) {
+        let serverMessage = putError;
+        if (putRes) {
+          const text = await putRes.text().catch(() => '');
+          try {
+            const parsed = JSON.parse(text) as { message?: string };
+            serverMessage = parsed?.message || `HTTP ${putRes.status}`;
+          } catch {
+            serverMessage = `HTTP ${putRes.status}`;
+          }
+        }
+        results.push({
+          pageId: match.pageId,
+          pageName: match.pageName,
+          fbPageId: match.fbPageId,
+          success: false,
+          error: `Token verified with Meta, but failed to save to backend (${serverMessage}).`,
+        });
+        return;
+      }
+      await fetch(
+        `${getBackendOrigin()}/api/facebook-publisher/pages/${encodeURIComponent(match.pageId)}/test`,
+        {
+          method: 'POST',
+          headers: authHeaders,
+          signal: AbortSignal.timeout(25000),
         },
       ).catch(() => null);
-      if (putRes?.ok) {
-        await fetch(
-          `${getBackendOrigin()}/api/facebook-publisher/pages/${encodeURIComponent(match.pageId)}/test`,
-          {
-            method: 'POST',
-            headers: authHeaders,
-            signal: AbortSignal.timeout(12000),
-          },
-        ).catch(() => null);
-      }
     }
 
     const nowIso = new Date().toISOString();

@@ -286,7 +286,7 @@ export async function verifySessionUser(req: NextRequest): Promise<SessionUser |
     const res = await fetch(`${getBackendOrigin()}/api/auth/me`, {
       method: 'GET',
       headers: authHeaders,
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(15000),
     });
     if (!res.ok) return null;
     const payload = await res.json().catch(() => null);

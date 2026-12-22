@@ -786,6 +786,9 @@ export function getFacebookGraphErrorActionHint(rawError?: string | null): strin
   if (text.includes('code 200') || text.includes('api access blocked')) {
     return 'Meta blocked API access for this App or Facebook account. Check Meta for Developers → Alerts/App Status (verify no checkpoint/restriction, App is Live or account is Admin/Tester, and remove temporary rate-limit blocks).';
   }
+  if (text.includes('application has been deleted') || text.includes('error validating application')) {
+    return 'The old Meta App for this token was deleted. Generate a new Page Access Token from your active Meta App (or Business Manager System User) and replace it here once.';
+  }
   if (
     text.includes('code 190') ||
     text.includes('session is invalid') ||
