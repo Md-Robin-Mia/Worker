@@ -7,6 +7,10 @@ import {
   calculateTargetCompletion,
   aggregateTargetCompletion,
   validateAvatarValue,
+  UpdateUserOffDaysSchema,
+  diffOffDays,
+  isWorkerOffDay,
+  normalizeOffDays,
 } from '@newswork/shared';
 import { applyProfileOverridesToPayload } from '@/lib/profile-override-utils';
 import {
@@ -14,6 +18,13 @@ import {
   getProfileOverrides,
   setProfileOverride,
 } from '@/lib/server-avatar-store';
+import { applyOffDayOverridesToPayload } from '@/lib/offday-override-utils';
+import {
+  deleteWorkerOffDayOverride,
+  getOffDayOverrides,
+  getWorkerOffDayOverride,
+  setWorkerOffDayOverride,
+} from '@/lib/server-offday-store';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -165,12 +176,19 @@ async function persistMissingDefaultTargets(
   backendOrigin: string,
   authHeaders: Record<string, string>,
   date: string,
-  workers: Array<{ workerId?: string; name?: string; newsTarget: number; videoTarget: number }>,
+  workers: Array<{
+    workerId?: string;
+    name?: string;
+    newsTarget: number;
+    videoTarget: number;
+    isOffDay?: boolean;
+  }>,
 ): Promise<boolean> {
   if (Object.keys(authHeaders).length === 0) return false;
 
   const missing = workers
     .map((w) => {
+      if (w.isOffDay) return null;
       const preset = getDefaultTargetForWorkerName(w.name);
       if (!w.workerId || !preset) return null;
       const isUnset = w.newsTarget === 0 && w.videoTarget === 0;
@@ -222,6 +240,7 @@ function patchDashboardPayloadInPlace(
       const preset = getDefaultTargetForWorkerName(w.name);
 
       if (
+        !w.isOffDay &&
         (isUnset || isLegacy) &&
         preset &&
         !(w.workerId && persistedDefaultTargets.has(`${todayDhaka}:${w.workerId}`))
@@ -272,6 +291,7 @@ function patchDashboardPayloadInPlace(
     const videoCount = Number(data.todayVideoCount) || 0;
 
     if (
+      !data.isOffDay &&
       (isUnset || isLegacy) &&
       preset &&
       !(workerUser.id && persistedDefaultTargets.has(`${todayDhaka}:${workerUser.id}`))
@@ -324,6 +344,7 @@ function patchDailyReportPayloadInPlace(payload: any): boolean {
 
   let changed = false;
   payload.data.workers.forEach((w: any) => {
+    if (w.isOffDay) return;
     const currentNewsTarget = Number(w.newsTarget) || 0;
     const currentVideoTarget = Number(w.videoTarget) || 0;
     const isUnset = currentNewsTarget === 0 && currentVideoTarget === 0;
@@ -535,12 +556,25 @@ async function handleProxy(req: NextRequest) {
   const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
   const body = hasBody ? await req.arrayBuffer() : undefined;
 
-  // Track explicit manual target assignment so we never override a manual 0/0 target for that day
+  // Track explicit manual target assignment & block nonzero targets on saved offday overrides
   if (req.method === 'POST' && pathname === '/api/targets' && body) {
     try {
       const parsed = JSON.parse(Buffer.from(body).toString('utf8'));
       if (parsed?.workerId) {
         const targetDate = parsed.date || formatDateInBangladesh();
+        const overrideOffDays = await getWorkerOffDayOverride(String(parsed.workerId));
+        if (
+          isWorkerOffDay(overrideOffDays, targetDate) &&
+          (Number(parsed.newsTarget) > 0 || Number(parsed.videoTarget) > 0)
+        ) {
+          return Response.json(
+            {
+              success: false,
+              message: `Cannot assign a daily target on ${targetDate} because it is marked as an offday.`,
+            },
+            { status: 400 },
+          );
+        }
         persistedDefaultTargets.add(`${targetDate}:${parsed.workerId}`);
         const auth = extractAuthHeaders(headers);
         if (Object.keys(auth).length > 0) {
@@ -550,6 +584,216 @@ async function handleProxy(req: NextRequest) {
     } catch {
       // Ignore malformed JSON body here; backend validates it
     }
+  }
+
+  // Handle PUT /api/users/:id/offdays with fallback persistence when remote Render API returns 404/405
+  const offdaysRouteMatch =
+    req.method === 'PUT' ? pathname.match(/^\/api\/users\/([^/]+)\/offdays$/) : null;
+  if (offdaysRouteMatch) {
+    const workerId = decodeURIComponent(offdaysRouteMatch[1]);
+    if (!/^[a-fA-F0-9]{24}$/.test(workerId)) {
+      return Response.json({ success: false, message: 'Invalid worker ID' }, { status: 400 });
+    }
+
+    let parsedBody: unknown = null;
+    try {
+      parsedBody = body ? JSON.parse(Buffer.from(body).toString('utf8')) : {};
+    } catch {
+      return Response.json(
+        { success: false, message: 'Invalid JSON request body.' },
+        { status: 400 },
+      );
+    }
+
+    const validation = UpdateUserOffDaysSchema.safeParse(parsedBody);
+    if (!validation.success) {
+      return Response.json(
+        {
+          success: false,
+          message: validation.error.issues[0]?.message || 'Invalid offdays payload.',
+        },
+        { status: 400 },
+      );
+    }
+
+    const normalizedOffDays = normalizeOffDays(validation.data.offDays);
+    const authHeaders = extractAuthHeaders(headers);
+    if (Object.keys(authHeaders).length === 0) {
+      return Response.json({ success: false, message: 'Unauthorized' }, { status: 401 });
+    }
+
+    // Try upstream /api/users/:id/offdays first (works directly once Render API is redeployed)
+    try {
+      const upstreamOffdaysRes = await fetch(targetUrl, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ offDays: normalizedOffDays }),
+        redirect: 'manual',
+      });
+
+      if (upstreamOffdaysRes.ok) {
+        await deleteWorkerOffDayOverride(workerId);
+        const cloned = upstreamOffdaysRes.clone();
+        const resJson = await cloned.json().catch(() => null);
+        if (resJson?.success && resJson?.data) {
+          const added: string[] = Array.isArray(resJson.data.added) ? resJson.data.added : [];
+          const removed: string[] = Array.isArray(resJson.data.removed) ? resJson.data.removed : [];
+          added.forEach((d) => persistedDefaultTargets.add(`${d}:${workerId}`));
+          removed.forEach((d) => persistedDefaultTargets.delete(`${d}:${workerId}`));
+        }
+        return new Response(upstreamOffdaysRes.body, {
+          status: upstreamOffdaysRes.status,
+          statusText: upstreamOffdaysRes.statusText,
+          headers: buildFilteredResponseHeaders(upstreamOffdaysRes),
+        });
+      }
+
+      if (upstreamOffdaysRes.status !== 404 && upstreamOffdaysRes.status !== 405) {
+        return new Response(upstreamOffdaysRes.body, {
+          status: upstreamOffdaysRes.status,
+          statusText: upstreamOffdaysRes.statusText,
+          headers: buildFilteredResponseHeaders(upstreamOffdaysRes),
+        });
+      }
+    } catch {
+      // Fall through to remote-compatible persistence fallback
+    }
+
+    // Verify caller identity & role (SUPER_ADMIN or MANAGER only) against upstream backend
+    let meUser: any = null;
+    try {
+      const meRes = await fetch(`${backendOrigin}/api/auth/me`, { headers: authHeaders });
+      if (!meRes.ok) {
+        return Response.json(
+          { success: false, message: 'Unauthorized' },
+          { status: meRes.status === 401 ? 401 : 403 },
+        );
+      }
+      const meJson = await meRes.json().catch(() => null);
+      if (meJson?.success && meJson?.data) {
+        meUser = meJson.data;
+      }
+    } catch {
+      return Response.json(
+        { success: false, message: 'Could not verify account session.' },
+        { status: 502 },
+      );
+    }
+
+    if (!meUser || (meUser.role !== 'SUPER_ADMIN' && meUser.role !== 'MANAGER')) {
+      return Response.json(
+        { success: false, message: 'Only Admin or Manager can update worker offdays.' },
+        { status: 403 },
+      );
+    }
+
+    // Verify target user exists, is a WORKER, and respects manager department scoping
+    let targetWorker: any = null;
+    try {
+      const workerRes = await fetch(
+        `${backendOrigin}/api/users/${encodeURIComponent(workerId)}/profile`,
+        { headers: authHeaders },
+      );
+      if (!workerRes.ok) {
+        return Response.json(
+          { success: false, message: workerRes.status === 404 ? 'Worker not found' : 'Could not verify worker.' },
+          { status: workerRes.status === 404 ? 404 : 502 },
+        );
+      }
+      const workerJson = await workerRes.json().catch(() => null);
+      targetWorker = workerJson?.data?.worker || null;
+    } catch {
+      return Response.json(
+        { success: false, message: 'Could not verify worker.' },
+        { status: 502 },
+      );
+    }
+
+    if (!targetWorker || targetWorker.role !== 'WORKER') {
+      return Response.json(
+        { success: false, message: 'Offdays can only be configured for workers' },
+        { status: 400 },
+      );
+    }
+
+    if (meUser.role === 'MANAGER') {
+      const managerDeptId = meUser.department?.id || meUser.department?._id || meUser.departmentId;
+      const workerDeptId =
+        targetWorker.department?.id || targetWorker.department?._id || targetWorker.departmentId;
+      if (managerDeptId && workerDeptId && String(managerDeptId) !== String(workerDeptId)) {
+        return Response.json(
+          {
+            success: false,
+            message: 'You can only manage offdays for workers in your department',
+          },
+          { status: 403 },
+        );
+      }
+    }
+
+    const previousOffDays = (await getWorkerOffDayOverride(workerId)) ?? [];
+    const { added, removed } = diffOffDays(previousOffDays, normalizedOffDays);
+    const savedOffDays = await setWorkerOffDayOverride(workerId, normalizedOffDays);
+
+    // Sync 0/0 daily targets directly into MongoDB on upstream Render API for added offdays
+    if (added.length > 0) {
+      await Promise.all(
+        added.map(async (dateStr) => {
+          persistedDefaultTargets.add(`${dateStr}:${workerId}`);
+          await fetch(`${backendOrigin}/api/targets`, {
+            method: 'POST',
+            headers: {
+              ...authHeaders,
+              'content-type': 'application/json',
+            },
+            body: JSON.stringify({
+              workerId,
+              date: dateStr,
+              newsTarget: 0,
+              videoTarget: 0,
+            }),
+          }).catch(() => {});
+        }),
+      );
+    }
+
+    // Clear cache for removed offdays and restore today's preset target if applicable
+    if (removed.length > 0) {
+      const todayDhaka = formatDateInBangladesh();
+      const preset = getDefaultTargetForWorkerName(targetWorker.name);
+      await Promise.all(
+        removed.map(async (dateStr) => {
+          persistedDefaultTargets.delete(`${dateStr}:${workerId}`);
+          if (dateStr === todayDhaka && preset) {
+            await fetch(`${backendOrigin}/api/targets`, {
+              method: 'POST',
+              headers: {
+                ...authHeaders,
+                'content-type': 'application/json',
+              },
+              body: JSON.stringify({
+                workerId,
+                date: dateStr,
+                newsTarget: preset.newsTarget,
+                videoTarget: preset.videoTarget,
+              }),
+            }).catch(() => {});
+            persistedDefaultTargets.add(`${dateStr}:${workerId}`);
+          }
+        }),
+      );
+    }
+
+    return Response.json({
+      success: true,
+      message: `Offdays updated for ${targetWorker.name}`,
+      data: {
+        id: workerId,
+        offDays: savedOffDays,
+        added,
+        removed,
+      },
+    });
   }
 
   const isAuthProfileUpdate =
@@ -844,6 +1088,8 @@ async function handleProxy(req: NextRequest) {
       const authHeaders = extractAuthHeaders(headers);
 
       if (isDashboardStatsRoute && payload?.success && payload?.data) {
+        const offDayOverrides = await getOffDayOverrides();
+        applyOffDayOverridesToPayload(pathname, payload, offDayOverrides, todayDhaka);
         if (Array.isArray(payload.data.dailyWorkersProgress)) {
           const persistedAny = await persistMissingDefaultTargets(
             backendOrigin,
@@ -854,6 +1100,7 @@ async function handleProxy(req: NextRequest) {
               name: w.name,
               newsTarget: Number(w.todayNewsTarget) || 0,
               videoTarget: Number(w.todayVideoTarget) || 0,
+              isOffDay: Boolean(w.isOffDay),
             })),
           );
 
@@ -865,6 +1112,7 @@ async function handleProxy(req: NextRequest) {
             });
             const refreshedText = await upstreamRes.text();
             const refreshedPayload = JSON.parse(refreshedText);
+            applyOffDayOverridesToPayload(pathname, refreshedPayload, offDayOverrides, todayDhaka);
             patchDashboardPayloadInPlace(refreshedPayload);
             applyProfileOverridesToPayload(pathname, refreshedPayload, await getProfileOverrides());
             return new Response(JSON.stringify(refreshedPayload), {
@@ -881,6 +1129,7 @@ async function handleProxy(req: NextRequest) {
           const workerNewsTarget = Number(payload.data.todayNewsTarget) || 0;
           const workerVideoTarget = Number(payload.data.todayVideoTarget) || 0;
           if (
+            !payload.data.isOffDay &&
             ((workerNewsTarget === 0 && workerVideoTarget === 0) ||
               (workerNewsTarget <= 306 && workerVideoTarget <= 130)) &&
             Object.keys(authHeaders).length > 0
@@ -898,6 +1147,11 @@ async function handleProxy(req: NextRequest) {
               }
             }
           }
+          if (workerUser?.id && isWorkerOffDay(offDayOverrides[workerUser.id], todayDhaka)) {
+            payload.data.isOffDay = true;
+            payload.data.todayNewsTarget = 0;
+            payload.data.todayVideoTarget = 0;
+          }
           patchDashboardPayloadInPlace(payload, workerUser);
         }
 
@@ -912,39 +1166,44 @@ async function handleProxy(req: NextRequest) {
       if (
         isDailyReportRoute &&
         payload?.success &&
-        Array.isArray(payload?.data?.workers) &&
-        (!payload.data.date || payload.data.date === todayDhaka)
+        Array.isArray(payload?.data?.workers)
       ) {
-        const persistedAny = await persistMissingDefaultTargets(
-          backendOrigin,
-          authHeaders,
-          todayDhaka,
-          payload.data.workers.map((w: any) => ({
-            workerId: w.workerId,
-            name: w.name,
-            newsTarget: Number(w.newsTarget) || 0,
-            videoTarget: Number(w.videoTarget) || 0,
-          })),
-        );
+        const offDayOverrides = await getOffDayOverrides();
+        applyOffDayOverridesToPayload(pathname, payload, offDayOverrides, todayDhaka);
+        if (!payload.data.date || payload.data.date === todayDhaka) {
+          const persistedAny = await persistMissingDefaultTargets(
+            backendOrigin,
+            authHeaders,
+            todayDhaka,
+            payload.data.workers.map((w: any) => ({
+              workerId: w.workerId,
+              name: w.name,
+              newsTarget: Number(w.newsTarget) || 0,
+              videoTarget: Number(w.videoTarget) || 0,
+              isOffDay: Boolean(w.isOffDay),
+            })),
+          );
 
-        if (persistedAny) {
-          upstreamRes = await fetch(targetUrl, {
-            method: 'GET',
-            headers,
-            redirect: 'manual',
-          });
-          const refreshedText = await upstreamRes.text();
-          const refreshedPayload = JSON.parse(refreshedText);
-          patchDailyReportPayloadInPlace(refreshedPayload);
-          applyProfileOverridesToPayload(pathname, refreshedPayload, await getProfileOverrides());
-          return new Response(JSON.stringify(refreshedPayload), {
-            status: upstreamRes.status,
-            statusText: upstreamRes.statusText,
-            headers: buildFilteredResponseHeaders(upstreamRes),
-          });
+          if (persistedAny) {
+            upstreamRes = await fetch(targetUrl, {
+              method: 'GET',
+              headers,
+              redirect: 'manual',
+            });
+            const refreshedText = await upstreamRes.text();
+            const refreshedPayload = JSON.parse(refreshedText);
+            applyOffDayOverridesToPayload(pathname, refreshedPayload, offDayOverrides, todayDhaka);
+            patchDailyReportPayloadInPlace(refreshedPayload);
+            applyProfileOverridesToPayload(pathname, refreshedPayload, await getProfileOverrides());
+            return new Response(JSON.stringify(refreshedPayload), {
+              status: upstreamRes.status,
+              statusText: upstreamRes.statusText,
+              headers: buildFilteredResponseHeaders(upstreamRes),
+            });
+          }
+
+          patchDailyReportPayloadInPlace(payload);
         }
-
-        patchDailyReportPayloadInPlace(payload);
         applyProfileOverridesToPayload(pathname, payload, await getProfileOverrides());
         return new Response(JSON.stringify(payload), {
           status: upstreamRes.status,
@@ -954,8 +1213,18 @@ async function handleProxy(req: NextRequest) {
       }
 
       if (isProfilePatchedRoute) {
-        const overrides = await getProfileOverrides();
-        if (applyProfileOverridesToPayload(pathname, payload, overrides)) {
+        const [overrides, offDayOverrides] = await Promise.all([
+          getProfileOverrides(),
+          getOffDayOverrides(),
+        ]);
+        const profileChanged = applyProfileOverridesToPayload(pathname, payload, overrides);
+        const offDayChanged = applyOffDayOverridesToPayload(
+          pathname,
+          payload,
+          offDayOverrides,
+          todayDhaka,
+        );
+        if (profileChanged || offDayChanged) {
           return new Response(JSON.stringify(payload), {
             status: upstreamRes.status,
             statusText: upstreamRes.statusText,

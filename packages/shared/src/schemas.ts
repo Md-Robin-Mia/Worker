@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { UserRole, SubmissionStatus } from './enums';
+import { isValidDateKey } from './targets';
 
 export const LoginSchema = z.object({
   email: z.string().email('Invalid email address'),
@@ -90,3 +91,15 @@ export const AssignDailyTargetSchema = z.object({
   newsTarget: z.number().int().min(0, 'News target must be 0 or greater'),
   videoTarget: z.number().int().min(0, 'Video target must be 0 or greater'),
 });
+
+export const UpdateUserOffDaysSchema = z.object({
+  offDays: z
+    .array(
+      z
+        .string()
+        .trim()
+        .refine((val) => isValidDateKey(val), 'Each offday must be a valid YYYY-MM-DD date'),
+    )
+    .max(366, 'Cannot assign more than 366 offdays at once'),
+});
+

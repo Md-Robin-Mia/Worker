@@ -10,7 +10,7 @@ import {
   getAdminTargetMissOverview,
   getWorkerActiveThreeDayMissPoster,
 } from '../services/target-miss-alert.service';
-import { ActivityAction, NotificationType, UserRole } from '@newswork/shared';
+import { ActivityAction, NotificationType, UserRole, isWorkerOffDay } from '@newswork/shared';
 import mongoose from 'mongoose';
 
 export async function assignDailyTarget(req: AuthRequest, res: Response): Promise<void> {
@@ -29,6 +29,17 @@ export async function assignDailyTarget(req: AuthRequest, res: Response): Promis
     }
 
     const targetDate = date || getDhakaDateString();
+
+    if (
+      isWorkerOffDay(worker.offDays, targetDate) &&
+      (Number(newsTarget) > 0 || Number(videoTarget) > 0)
+    ) {
+      res.status(400).json({
+        success: false,
+        message: `Cannot assign a daily target to ${worker.name} on ${targetDate} because it is marked as an offday.`,
+      });
+      return;
+    }
 
     // Upsert target for worker on specified date
     const target = await DailyTargetModel.findOneAndUpdate(

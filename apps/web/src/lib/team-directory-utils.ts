@@ -19,6 +19,7 @@ export interface TeamMemberRecord {
   phone?: string | null;
   avatarUrl?: string | null;
   active: boolean;
+  offDays?: string[];
   createdAt?: string | null;
 }
 

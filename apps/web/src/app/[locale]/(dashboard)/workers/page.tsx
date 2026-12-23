@@ -2,13 +2,15 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { UserRole } from '@newswork/shared';
+import { UserRole, isWorkerOffDay } from '@newswork/shared';
 import { apiRequest } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import PageHero from '@/components/layout/PageHero';
 import { WorkerFormModal } from '@/components/workers/WorkerFormModal';
 import { WorkerProfileModal } from '@/components/workers/WorkerProfileModal';
+import { WorkerOffdayModal } from '@/components/workers/WorkerOffdayModal';
 import { UserAvatar } from '@/components/profile/UserAvatar';
+import { getDhakaTodayKey } from '@/lib/offday-calendar-utils';
 import {
   computeTeamDirectorySummary,
   filterAndSortTeamMembers,
@@ -26,6 +28,7 @@ import {
   AlertCircle,
   Ban,
   Building2,
+  CalendarOff,
   CheckCircle2,
   Eye,
   Pencil,
@@ -64,6 +67,8 @@ export default function WorkersPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editingMember, setEditingMember] = useState<TeamMemberRecord | null>(null);
   const [profileMember, setProfileMember] = useState<TeamMemberRecord | null>(null);
+  const [offdayMember, setOffdayMember] = useState<TeamMemberRecord | null>(null);
+  const todayDhakaKey = useMemo(() => getDhakaTodayKey(), []);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -446,7 +451,7 @@ export default function WorkersPage() {
         <div className="bg-gradient-to-b from-[#EEF2FF]/75 via-white/85 to-[#EEF2FF]/50 backdrop-blur-xl">
           {/* Column Header Strip */}
           <div className="px-3 pt-3 sm:px-5">
-            <div className="hidden grid-cols-[minmax(0,1.5fr)_8.5rem_minmax(10rem,1fr)_8rem_12.5rem] items-center gap-4 rounded-xl bg-gradient-to-r from-[#314EE0] via-[#4664F9] to-[#5B78FF] px-5 py-3 text-[11px] font-bold uppercase tracking-[0.06em] text-white shadow-[0_6px_16px_-6px_rgba(70,100,249,0.45)] lg:grid">
+            <div className="hidden grid-cols-[minmax(0,1.4fr)_7.5rem_minmax(9.5rem,0.95fr)_7.5rem_18.5rem] items-center gap-4 rounded-xl bg-gradient-to-r from-[#314EE0] via-[#4664F9] to-[#5B78FF] px-5 py-3 text-[11px] font-bold uppercase tracking-[0.06em] text-white shadow-[0_6px_16px_-6px_rgba(70,100,249,0.45)] lg:grid">
               <span>{t('colMember')}</span>
               <span>{t('colRole')}</span>
               <span>{t('colDepartment')}</span>
@@ -497,13 +502,16 @@ export default function WorkersPage() {
               {visibleMembers.map((member) => {
                 const isAdmin = member.role === 'SUPER_ADMIN';
                 const isManager = member.role === 'MANAGER';
+                const isWorker = member.role === 'WORKER';
                 const isBusy = togglingId === member.id;
                 const deptName = getMemberDepartmentName(member);
+                const offDaysList = member.offDays || [];
+                const isOffToday = isWorker && isWorkerOffDay(offDaysList, todayDhakaKey);
 
                 return (
                   <div
                     key={member.id}
-                    className="grid grid-cols-1 items-center gap-x-4 gap-y-3 rounded-2xl border border-white/90 bg-white/85 px-4 py-3.5 shadow-[0_8px_22px_-12px_rgba(45,73,216,0.18),inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur-md transition hover:border-indigo-200/90 hover:bg-white lg:grid-cols-[minmax(0,1.5fr)_8.5rem_minmax(10rem,1fr)_8rem_12.5rem] lg:px-5"
+                    className="grid grid-cols-1 items-center gap-x-4 gap-y-3 rounded-2xl border border-white/90 bg-white/85 px-4 py-3.5 shadow-[0_8px_22px_-12px_rgba(45,73,216,0.18),inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur-md transition hover:border-indigo-200/90 hover:bg-white lg:grid-cols-[minmax(0,1.4fr)_7.5rem_minmax(9.5rem,0.95fr)_7.5rem_18.5rem] lg:px-5"
                   >
                     {/* Member Identity */}
                     <div className="flex min-w-0 items-center gap-3">
@@ -588,7 +596,29 @@ export default function WorkersPage() {
                     </div>
 
                     {/* Row Actions */}
-                    <div className="flex items-center justify-end gap-2">
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      {isWorker && (
+                        <button
+                          type="button"
+                          onClick={() => setOffdayMember(member)}
+                          aria-label={`${t('offdayAction')} ${member.name}`}
+                          title={isOffToday ? t('offdayTodayBadge') : t('offdayModalSubtitle')}
+                          className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs font-bold whitespace-nowrap transition ${
+                            isOffToday
+                              ? 'border-rose-300 bg-rose-100 text-rose-800 hover:bg-rose-200/80'
+                              : 'border-amber-200/90 bg-amber-50/85 text-amber-800 hover:bg-amber-100/90'
+                          }`}
+                        >
+                          <CalendarOff className="h-3.5 w-3.5 shrink-0" />
+                          <span>{isOffToday ? t('offdayTodayBadge') : t('offdayAction')}</span>
+                          {!isOffToday && offDaysList.length > 0 && (
+                            <span className="rounded-md bg-amber-200/80 px-1.5 py-0.5 text-[10px] font-extrabold leading-none tabular-nums text-amber-900">
+                              {offDaysList.length}
+                            </span>
+                          )}
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         onClick={() => setProfileMember(member)}
@@ -647,6 +677,18 @@ export default function WorkersPage() {
         onEdit={(member) => {
           setEditingMember(member);
           setFormOpen(true);
+        }}
+      />
+
+      <WorkerOffdayModal
+        member={offdayMember}
+        onClose={() => setOffdayMember(null)}
+        onSaved={(workerId, nextOffDays, msg) => {
+          setMembers((prev) =>
+            prev.map((m) => (m.id === workerId ? { ...m, offDays: nextOffDays } : m)),
+          );
+          setFeedback(msg);
+          void fetchData();
         }}
       />
     </div>

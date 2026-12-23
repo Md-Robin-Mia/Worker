@@ -8,8 +8,19 @@ import { VideoSubmissionModel } from '../models/VideoSubmission';
 import { DailyTargetModel } from '../models/DailyTarget';
 import { NotificationModel } from '../models/Notification';
 import { logActivity } from '../services/activity.service';
-import { getDhakaDateString, getWorkerTargetProgress } from '../services/target.service';
-import { UserRole, ActivityAction, SubmissionStatus, validateAvatarValue } from '@newswork/shared';
+import {
+  getDhakaDateString,
+  getWorkerTargetProgress,
+  clearEnsuredDefaultTargetDate,
+} from '../services/target.service';
+import {
+  UserRole,
+  ActivityAction,
+  SubmissionStatus,
+  validateAvatarValue,
+  normalizeOffDays,
+  diffOffDays,
+} from '@newswork/shared';
 import mongoose from 'mongoose';
 
 export async function getUsers(req: AuthRequest, res: Response): Promise<void> {
@@ -59,6 +70,7 @@ export async function getUsers(req: AuthRequest, res: Response): Promise<void> {
         phone: u.phone,
         avatarUrl: u.avatarUrl,
         active: u.active,
+        offDays: normalizeOffDays(u.offDays),
         createdAt: u.createdAt,
       })),
     });
@@ -104,6 +116,7 @@ export async function getWorkerProfile(req: AuthRequest, res: Response): Promise
           phone: worker.phone,
           avatarUrl: worker.avatarUrl,
           active: worker.active,
+          offDays: normalizeOffDays(worker.offDays),
           createdAt: worker.createdAt,
         },
         stats: {
@@ -257,3 +270,111 @@ export async function updateUser(req: AuthRequest, res: Response): Promise<void>
     res.status(500).json({ success: false, message: error.message });
   }
 }
+
+export async function updateWorkerOffDays(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const rawId = req.params.id;
+    const id = Array.isArray(rawId) ? rawId[0] : rawId;
+    if (!id || !mongoose.Types.ObjectId.isValid(id)) {
+      res.status(400).json({ success: false, message: 'Invalid worker ID' });
+      return;
+    }
+
+    const worker = await UserModel.findById(id);
+    if (!worker) {
+      res.status(404).json({ success: false, message: 'Worker not found' });
+      return;
+    }
+
+    if (worker.role !== UserRole.WORKER) {
+      res.status(400).json({ success: false, message: 'Offdays can only be configured for workers' });
+      return;
+    }
+
+    // Manager department scoping mirrors getUsers
+    if (req.user?.role === UserRole.MANAGER && req.user.departmentId) {
+      const workerDept = worker.departmentId ? worker.departmentId.toString() : null;
+      const managerDept = req.user.departmentId.toString();
+      if (workerDept && workerDept !== managerDept) {
+        res.status(403).json({
+          success: false,
+          message: 'You can only manage offdays for workers in your department',
+        });
+        return;
+      }
+    }
+
+    const previousOffDays = normalizeOffDays(worker.offDays);
+    const nextOffDays = normalizeOffDays(req.body?.offDays);
+    const { added, removed } = diffOffDays(previousOffDays, nextOffDays);
+
+    worker.offDays = nextOffDays;
+    await worker.save();
+
+    const assignerId = req.user?._id || worker._id;
+
+    // Force 0/0 daily targets on all newly added offdays so no target is given or penalized
+    if (added.length > 0) {
+      await Promise.all(
+        added.map((dateStr) =>
+          DailyTargetModel.findOneAndUpdate(
+            { workerId: worker._id, date: dateStr },
+            {
+              $set: {
+                newsTarget: 0,
+                videoTarget: 0,
+                assignedBy: assignerId,
+              },
+            },
+            { upsert: true }
+          )
+        )
+      );
+      added.forEach((dateStr) => clearEnsuredDefaultTargetDate(dateStr));
+    }
+
+    // For removed offdays, clear auto-zeroed 0/0 placeholders so normal targets resume
+    if (removed.length > 0) {
+      await DailyTargetModel.deleteMany({
+        workerId: worker._id,
+        date: { $in: removed },
+        newsTarget: 0,
+        videoTarget: 0,
+      });
+      removed.forEach((dateStr) => clearEnsuredDefaultTargetDate(dateStr));
+    }
+
+    if (req.user) {
+      await logActivity({
+        userId: req.user._id,
+        userName: req.user.name,
+        userRole: req.user.role,
+        action: ActivityAction.UPDATE_USER,
+        recordId: worker._id.toString(),
+        recordType: 'User',
+        metadata: {
+          workerName: worker.name,
+          offDaysCount: nextOffDays.length,
+          addedOffDays: added,
+          removedOffDays: removed,
+        },
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+    }
+
+    res.json({
+      success: true,
+      message: `Offdays updated for ${worker.name}`,
+      data: {
+        id: worker._id,
+        offDays: nextOffDays,
+        added,
+        removed,
+      },
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+}
+

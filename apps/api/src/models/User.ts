@@ -10,6 +10,7 @@ export interface IUserDocument extends Document {
   phone?: string;
   avatarUrl?: string;
   active: boolean;
+  offDays?: string[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -24,6 +25,7 @@ const UserSchema = new Schema<IUserDocument>(
     phone: { type: String, trim: true },
     avatarUrl: { type: String, trim: true },
     active: { type: Boolean, default: true, index: true },
+    offDays: { type: [String], default: [] },
   },
   { timestamps: true }
 );

@@ -297,3 +297,79 @@ export function evaluateConsecutiveTargetMiss(
     totalVideoShortfall,
   };
 }
+
+const DATE_KEY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * Verifies that a string is a strict YYYY-MM-DD real calendar date.
+ */
+export function isValidDateKey(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  const match = DATE_KEY_PATTERN.exec(trimmed);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (year < 2000 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return false;
+  }
+  const utc = new Date(Date.UTC(year, month - 1, day));
+  return (
+    utc.getUTCFullYear() === year &&
+    utc.getUTCMonth() === month - 1 &&
+    utc.getUTCDate() === day
+  );
+}
+
+/**
+ * Filters valid YYYY-MM-DD offday keys, deduplicates them, and sorts ascending.
+ */
+export function normalizeOffDays(dates: readonly unknown[] | null | undefined): string[] {
+  if (!Array.isArray(dates)) return [];
+  const unique = new Set<string>();
+  for (const raw of dates) {
+    if (typeof raw !== 'string') continue;
+    const trimmed = raw.trim();
+    if (isValidDateKey(trimmed)) {
+      unique.add(trimmed);
+    }
+  }
+  return Array.from(unique).sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * Returns true if the given YYYY-MM-DD date is marked as an offday for the worker.
+ */
+export function isWorkerOffDay(
+  offDays: readonly string[] | null | undefined,
+  dateKey: string,
+): boolean {
+  if (!Array.isArray(offDays) || offDays.length === 0 || !isValidDateKey(dateKey)) {
+    return false;
+  }
+  return offDays.includes(dateKey.trim());
+}
+
+/**
+ * Computes added and removed offday keys between previous and next normalized lists.
+ */
+export function diffOffDays(
+  previousDates: readonly string[] | null | undefined,
+  nextDates: readonly string[] | null | undefined,
+): { added: string[]; removed: string[] } {
+  const prevSet = new Set(normalizeOffDays(previousDates));
+  const nextSet = new Set(normalizeOffDays(nextDates));
+  const added: string[] = [];
+  const removed: string[] = [];
+  for (const d of nextSet) {
+    if (!prevSet.has(d)) added.push(d);
+  }
+  for (const d of prevSet) {
+    if (!nextSet.has(d)) removed.push(d);
+  }
+  added.sort((a, b) => a.localeCompare(b));
+  removed.sort((a, b) => a.localeCompare(b));
+  return { added, removed };
+}
+

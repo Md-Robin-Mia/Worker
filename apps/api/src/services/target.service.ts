@@ -9,6 +9,7 @@ import {
   APP_TIMEZONE,
   getDefaultTargetForWorkerName,
   isLegacyDefaultTargetForWorker,
+  isWorkerOffDay,
   calculateTargetCompletion,
 } from '@newswork/shared';
 import mongoose from 'mongoose';
@@ -41,6 +42,14 @@ export function getDhakaDayRangeUtc(dateString: string): { startUtc: Date; endUt
  */
 const ensuredDefaultTargetDates = new Set<string>();
 
+export function clearEnsuredDefaultTargetDate(dateString?: string): void {
+  if (dateString) {
+    ensuredDefaultTargetDates.delete(dateString);
+  } else {
+    ensuredDefaultTargetDates.clear();
+  }
+}
+
 export async function ensureDefaultDailyTargetsForDate(
   dateString: string = getDhakaDateString()
 ): Promise<void> {
@@ -49,8 +58,9 @@ export async function ensureDefaultDailyTargetsForDate(
   if (ensuredDefaultTargetDates.has(dateString)) return;
 
   try {
-    const workers = await UserModel.find({ role: UserRole.WORKER, active: true }).select('name');
+    const workers = await UserModel.find({ role: UserRole.WORKER, active: true }).select('name offDays');
     const matchedWorkers = workers
+      .filter((worker) => !isWorkerOffDay(worker.offDays, dateString))
       .map((worker) => ({
         worker,
         preset: getDefaultTargetForWorkerName(worker.name),
@@ -158,7 +168,8 @@ export async function getWorkerTargetProgress(workerId: string, dateString?: str
   // Active counted statuses: AUTO_APPROVED and FLAGGED. REVOKED is excluded.
   const activeStatuses = [SubmissionStatus.AUTO_APPROVED, SubmissionStatus.FLAGGED];
 
-  const [target, newsCount, videoCount] = await Promise.all([
+  const [workerDoc, target, newsCount, videoCount] = await Promise.all([
+    UserModel.findById(workerObjId).select('offDays').lean(),
     DailyTargetModel.findOne({ workerId: workerObjId, date: targetDate }),
     NewsSubmissionModel.countDocuments({
       workerId: workerObjId,
@@ -172,8 +183,9 @@ export async function getWorkerTargetProgress(workerId: string, dateString?: str
     }),
   ]);
 
-  const newsTarget = target?.newsTarget || 0;
-  const videoTarget = target?.videoTarget || 0;
+  const isOffDay = isWorkerOffDay((workerDoc as any)?.offDays, targetDate);
+  const newsTarget = isOffDay ? 0 : target?.newsTarget || 0;
+  const videoTarget = isOffDay ? 0 : target?.videoTarget || 0;
   const completion = calculateTargetCompletion({
     newsCount,
     newsTarget,
@@ -183,6 +195,7 @@ export async function getWorkerTargetProgress(workerId: string, dateString?: str
 
   return {
     date: targetDate,
+    isOffDay,
     newsTarget,
     videoTarget,
     newsCount,
@@ -214,7 +227,7 @@ export async function getDailyWorkersProgress(
 
   const workers = await UserModel.find(filter)
     .populate('departmentId', 'name')
-    .select('name email avatarUrl departmentId role active');
+    .select('name email avatarUrl departmentId role active offDays');
 
   if (workers.length === 0) return [];
 
@@ -276,7 +289,10 @@ export async function getDailyWorkersProgress(
 
   return workers.map((w) => {
     const id = w._id.toString();
-    const t = targetMap.get(id) || { newsTarget: 0, videoTarget: 0 };
+    const isOffDay = isWorkerOffDay(w.offDays, dateString);
+    const t = isOffDay
+      ? { newsTarget: 0, videoTarget: 0 }
+      : targetMap.get(id) || { newsTarget: 0, videoTarget: 0 };
     const todayNews = todayNewsMap.get(id) || 0;
     const todayVideos = todayVideoMap.get(id) || 0;
     const totalNews = totalNewsMap.get(id) || 0;
@@ -295,6 +311,7 @@ export async function getDailyWorkersProgress(
       email: w.email,
       avatarUrl: w.avatarUrl,
       departmentName: (w.departmentId as any)?.name || 'General Desk',
+      isOffDay,
       todayNewsCount: todayNews,
       todayNewsTarget: t.newsTarget,
       todayVideoCount: todayVideos,

@@ -4,6 +4,7 @@ import {
   UserRole,
   evaluateConsecutiveTargetMiss,
   getDefaultTargetForWorkerName,
+  isWorkerOffDay,
   type DailyMissDayInput,
   type IAdminTargetMissOverview,
   type IAdminTargetMissWorkerSummary,
@@ -44,7 +45,7 @@ export async function getWorkerActiveThreeDayMissPoster(
   }
 
   const workerObjId = new mongoose.Types.ObjectId(workerId);
-  const worker = await UserModel.findById(workerObjId).select('name role active createdAt');
+  const worker = await UserModel.findById(workerObjId).select('name role active createdAt offDays');
   if (!worker || !worker.active || worker.role !== UserRole.WORKER) {
     return null;
   }
@@ -118,6 +119,15 @@ export async function getWorkerActiveThreeDayMissPoster(
   const workerCreatedAtMs = worker.createdAt ? new Date(worker.createdAt).getTime() : 0;
 
   const dayInputs: DailyMissDayInput[] = previous3Dates.map((dateStr) => {
+    if (isWorkerOffDay(worker.offDays, dateStr)) {
+      return {
+        date: dateStr,
+        newsCount: newsByDate.get(dateStr) || 0,
+        newsTarget: 0,
+        videoCount: videoByDate.get(dateStr) || 0,
+        videoTarget: 0,
+      };
+    }
     const stored = targetByDate.get(dateStr);
     const { endUtc: dayEndUtc } = getDhakaDayRangeUtc(dateStr);
     const existedOnDay = workerCreatedAtMs === 0 || workerCreatedAtMs <= dayEndUtc.getTime();
