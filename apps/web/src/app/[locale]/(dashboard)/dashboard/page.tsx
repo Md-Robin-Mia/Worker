@@ -11,6 +11,7 @@ import {
 } from "@newswork/shared";
 import PageHero from "@/components/layout/PageHero";
 import { AdminTargetMissCard } from "@/components/targets/AdminTargetMissCard";
+import { DailyProductionCard } from "@/components/dashboard/DailyProductionCard";
 import { UserAvatar } from "@/components/profile/UserAvatar";
 import {
   Users,
@@ -1595,69 +1596,14 @@ export default function DashboardPage() {
           {/* WORKER QUICK SUBMISSION & MINI LEADERBOARD */}
           {isWorker && (
             <div className="order-3 flex flex-col gap-4 xl:order-none xl:col-span-4 xl:row-start-1">
-              <div className="rounded-[26px] border border-white/80 bg-white/75 p-4 shadow-[0_20px_50px_-24px_rgba(45,73,216,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-indigo-100/80 backdrop-blur-2xl md:p-5">
-                <div className="mb-2.5 flex items-center gap-2.5">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-indigo-100 bg-indigo-50 text-[#4E6BFF]">
-                    <Target className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#4E6BFF]">
-                      Worker tools
-                    </p>
-                    <h3 className="text-base font-extrabold tracking-tight text-slate-900">
-                      Daily Production
-                    </h3>
-                  </div>
-                </div>
-                <p className="mb-3 text-xs leading-relaxed text-slate-500">
-                  Submit news articles and video links to meet your daily production target.
-                </p>
-
-                <div className="mb-3 grid grid-cols-2 gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5">
-                  <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                      Today&apos;s News
-                    </p>
-                    <p className="mt-0.5 text-base font-extrabold tabular-nums text-slate-900">
-                      {displayStats.todayNewsCount || 0}
-                      <span className="text-xs font-medium text-slate-400">
-                        {" "}
-                        / {displayStats.todayNewsTarget || 0}
-                      </span>
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                      Today&apos;s Videos
-                    </p>
-                    <p className="mt-0.5 text-base font-extrabold tabular-nums text-slate-900">
-                      {displayStats.todayVideoCount || 0}
-                      <span className="text-xs font-medium text-slate-400">
-                        {" "}
-                        / {displayStats.todayVideoTarget || 0}
-                      </span>
-                    </p>
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <Link
-                    href="/submissions/news?submit=1"
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#4E6BFF] px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#3B55E6]"
-                  >
-                    <Plus className="h-4 w-4" />
-                    <span>Submit News Article</span>
-                  </Link>
-
-                  <Link
-                    href="/submissions/videos?submit=1"
-                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-800 transition hover:border-[#4E6BFF]/40 hover:bg-indigo-50/60 hover:text-[#4E6BFF]"
-                  >
-                    <Plus className="h-4 w-4" />
-                    <span>Submit Facebook Video</span>
-                  </Link>
-                </div>
-              </div>
+              <DailyProductionCard
+                newsCount={Number(displayStats.todayNewsCount) || 0}
+                newsTarget={Number(displayStats.todayNewsTarget) || 0}
+                videoCount={Number(displayStats.todayVideoCount) || 0}
+                videoTarget={Number(displayStats.todayVideoTarget) || 0}
+                isOffDay={Boolean(displayStats.isOffDay)}
+                loading={loading}
+              />
 
               <section
                 aria-labelledby="worker-leaderboard-heading"
