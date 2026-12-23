@@ -24,9 +24,19 @@ export async function authenticate(req: AuthRequest, res: Response, next: NextFu
     const decoded = jwt.verify(token, ENV.JWT_SECRET) as { userId: string; role: UserRole };
     const user = await UserModel.findById(decoded.userId);
 
-    if (!user || !user.active) {
+    if (!user) {
       res.status(401).json({ success: false, message: 'Account is deactivated or does not exist' });
       return;
+    }
+
+    if (!user.active) {
+      if (user.role === UserRole.SUPER_ADMIN) {
+        user.active = true;
+        await user.save().catch(() => {});
+      } else {
+        res.status(401).json({ success: false, message: 'Account is deactivated or does not exist' });
+        return;
+      }
     }
 
     req.user = user;

@@ -277,6 +277,7 @@
     "offdaysSaveFailed": "Could not save offdays.",
     "activateAction": "Activate",
     "deactivateAction": "Deactivate",
+    "superAdminAlwaysActive": "Super Admin account is always active and cannot be deactivated.",
     "noMembersYet": "No team members have been added yet.",
     "noMatches": "No team members match the active filters.",
     "footerNote": "Join dates and daily profile progress follow Bangladesh Standard Time.",

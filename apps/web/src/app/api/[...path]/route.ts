@@ -48,6 +48,7 @@ const HOP_BY_HOP_HEADERS = new Set([
 
 // Tracks `${YYYY-MM-DD}:${workerId}` already persisted or explicitly set for today (Asia/Dhaka)
 const persistedDefaultTargets = new Set<string>();
+const healedSuperAdminIds = new Set<string>();
 const inFlightTargetSaves = new Map<string, Promise<boolean>>();
 let lastPrivilegedAuth: { authorization?: string; cookie?: string } | null = null;
 let midnightTimer: ReturnType<typeof setTimeout> | null = null;
@@ -960,6 +961,31 @@ async function handleProxy(req: NextRequest) {
     try {
       const parsed = JSON.parse(Buffer.from(body).toString('utf8'));
       const userIdMatch = pathname.match(/^\/api\/users\/([^/]+)$/);
+      const targetUserId = userIdMatch ? decodeURIComponent(userIdMatch[1]) : '';
+      if (targetUserId && parsed && parsed.active === false) {
+        if (parsed.role === 'SUPER_ADMIN') {
+          return Response.json(
+            { success: false, message: 'Super Admin account cannot be deactivated' },
+            { status: 400 },
+          );
+        }
+        const authHeaders = extractAuthHeaders(headers);
+        if (Object.keys(authHeaders).length > 0 && /^[a-fA-F0-9]{24}$/.test(targetUserId)) {
+          const checkRes = await fetch(
+            `${backendOrigin}/api/users/${encodeURIComponent(targetUserId)}/profile`,
+            { headers: authHeaders },
+          ).catch(() => null);
+          if (checkRes?.ok) {
+            const checkJson = await checkRes.json().catch(() => null);
+            if (checkJson?.data?.worker?.role === 'SUPER_ADMIN') {
+              return Response.json(
+                { success: false, message: 'Super Admin account cannot be deactivated' },
+                { status: 400 },
+              );
+            }
+          }
+        }
+      }
       if (userIdMatch && parsed && parsed.avatarUrl !== undefined) {
         const validation = validateAvatarValue(parsed.avatarUrl);
         if (!validation.valid) {
@@ -969,7 +995,7 @@ async function handleProxy(req: NextRequest) {
           );
         }
         requestedUserAvatarUpdate = {
-          userId: decodeURIComponent(userIdMatch[1]),
+          userId: targetUserId,
           avatarUrl: validation.value,
           name: typeof parsed.name === 'string' ? parsed.name.trim() : undefined,
         };
@@ -1224,7 +1250,35 @@ async function handleProxy(req: NextRequest) {
           offDayOverrides,
           todayDhaka,
         );
-        if (profileChanged || offDayChanged) {
+
+        let superAdminHealed = false;
+        const healUserIfDeactivatedSuperAdmin = (u: any) => {
+          if (u && u.role === 'SUPER_ADMIN' && u.active === false) {
+            u.active = true;
+            superAdminHealed = true;
+            const uid = String(u.id || u._id || '');
+            if (uid && /^[a-fA-F0-9]{24}$/.test(uid) && !healedSuperAdminIds.has(uid) && Object.keys(authHeaders).length > 0) {
+              healedSuperAdminIds.add(uid);
+              void fetch(`${backendOrigin}/api/users/${encodeURIComponent(uid)}`, {
+                method: 'PUT',
+                headers: {
+                  ...authHeaders,
+                  'content-type': 'application/json',
+                },
+                body: JSON.stringify({ active: true }),
+              }).catch(() => {
+                healedSuperAdminIds.delete(uid);
+              });
+            }
+          }
+        };
+        if (pathname === '/api/users' && Array.isArray(payload?.data)) {
+          payload.data.forEach(healUserIfDeactivatedSuperAdmin);
+        } else if (/^\/api\/users\/[^/]+\/profile$/.test(pathname) && payload?.data?.worker) {
+          healUserIfDeactivatedSuperAdmin(payload.data.worker);
+        }
+
+        if (profileChanged || offDayChanged || superAdminHealed) {
           return new Response(JSON.stringify(payload), {
             status: upstreamRes.status,
             statusText: upstreamRes.statusText,

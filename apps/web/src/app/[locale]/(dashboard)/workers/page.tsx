@@ -141,6 +141,9 @@ export default function WorkersPage() {
   };
 
   const handleToggleActive = async (member: TeamMemberRecord) => {
+    if (member.role === UserRole.SUPER_ADMIN) {
+      return;
+    }
     setTogglingId(member.id);
     setError(null);
     try {
@@ -575,24 +578,34 @@ export default function WorkersPage() {
                       <span className="text-xs font-medium text-slate-500 lg:hidden">
                         {t('colStatus')}
                       </span>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => void handleToggleActive(member)}
-                        aria-label={`${member.active ? t('deactivateAction') : t('activateAction')} ${member.name}`}
-                        className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold whitespace-nowrap transition disabled:cursor-wait disabled:opacity-60 ${
-                          member.active
-                            ? 'border-emerald-200/80 bg-emerald-50/90 text-emerald-700 hover:bg-emerald-100'
-                            : 'border-slate-200 bg-slate-100 text-slate-600 hover:bg-slate-200'
-                        }`}
-                      >
-                        {member.active ? (
-                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                        ) : (
-                          <Ban className="h-3.5 w-3.5 shrink-0" />
-                        )}
-                        <span>{member.active ? t('statusActive') : t('statusInactive')}</span>
-                      </button>
+                      {isAdmin ? (
+                        <span
+                          title={t('superAdminAlwaysActive')}
+                          className="inline-flex h-8 cursor-default items-center gap-1.5 rounded-lg border border-emerald-200/80 bg-emerald-50/90 px-2.5 text-xs font-bold whitespace-nowrap text-emerald-700"
+                        >
+                          <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                          <span>{t('statusActive')}</span>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleToggleActive(member)}
+                          aria-label={`${member.active ? t('deactivateAction') : t('activateAction')} ${member.name}`}
+                          className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold whitespace-nowrap transition disabled:cursor-wait disabled:opacity-60 ${
+                            member.active
+                              ? 'border-emerald-200/80 bg-emerald-50/90 text-emerald-700 hover:bg-emerald-100'
+                              : 'border-slate-200 bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          }`}
+                        >
+                          {member.active ? (
+                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                          ) : (
+                            <Ban className="h-3.5 w-3.5 shrink-0" />
+                          )}
+                          <span>{member.active ? t('statusActive') : t('statusInactive')}</span>
+                        </button>
+                      )}
                     </div>
 
                     {/* Row Actions */}

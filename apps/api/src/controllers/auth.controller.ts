@@ -5,7 +5,7 @@ import { ENV } from '../config/env';
 import { UserModel } from '../models/User';
 import { AuthRequest } from '../middleware/auth';
 import { logActivity } from '../services/activity.service';
-import { ActivityAction, validateAvatarValue } from '@newswork/shared';
+import { ActivityAction, UserRole, validateAvatarValue } from '@newswork/shared';
 
 export async function login(req: AuthRequest, res: Response): Promise<void> {
   try {
@@ -23,8 +23,13 @@ export async function login(req: AuthRequest, res: Response): Promise<void> {
     }
 
     if (!user.active) {
-      res.status(403).json({ success: false, message: 'Your account has been deactivated by an administrator' });
-      return;
+      if (user.role === UserRole.SUPER_ADMIN) {
+        user.active = true;
+        await user.save();
+      } else {
+        res.status(403).json({ success: false, message: 'Your account has been deactivated by an administrator' });
+        return;
+      }
     }
 
     const isMatch = await bcrypt.compare(cleanPassword, user.passwordHash);

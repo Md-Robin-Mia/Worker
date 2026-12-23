@@ -42,12 +42,12 @@ const sampleMembers: TeamMemberRecord[] = [
   },
 ];
 
-test('computeTeamDirectorySummary totals roles, active status, and desks', () => {
+test('computeTeamDirectorySummary totals roles, active status, and desks (Super Admin always active)', () => {
   const summary = computeTeamDirectorySummary(sampleMembers);
   assert.deepEqual(summary, {
     totalUsers: 3,
-    activeUsers: 2,
-    inactiveUsers: 1,
+    activeUsers: 3,
+    inactiveUsers: 0,
     workerCount: 1,
     managerCount: 1,
     adminCount: 1,
@@ -72,6 +72,11 @@ test('filterAndSortTeamMembers filters by search, role, department, and active s
     roleAndStatus.map((m) => m.id),
     ['1'],
   );
+
+  const inactiveMembers = filterAndSortTeamMembers(sampleMembers, {
+    statusFilter: 'inactive',
+  });
+  assert.deepEqual(inactiveMembers, []);
 
   const generalDesk = filterAndSortTeamMembers(sampleMembers, {
     departmentFilter: 'General Desk',

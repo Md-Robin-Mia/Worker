@@ -65,7 +65,7 @@ export function WorkerFormModal({
       setRole(editingMember.role || 'WORKER');
       setDepartmentId(getMemberDepartmentId(editingMember));
       setAvatarUrl(editingMember.avatarUrl || '');
-      setActive(Boolean(editingMember.active));
+      setActive(editingMember.role === 'SUPER_ADMIN' ? true : Boolean(editingMember.active));
     } else {
       setName('');
       setEmail('');
@@ -136,13 +136,16 @@ export function WorkerFormModal({
     setSubmitting(true);
     try {
       if (isEditing && editingMember) {
+        const effectiveRole = canAssignRole ? role : editingMember.role;
+        const isSuperAdmin =
+          editingMember.role === 'SUPER_ADMIN' || effectiveRole === 'SUPER_ADMIN';
         const payload: Record<string, unknown> = {
           name: trimmedName,
           email: trimmedEmail,
           phone: trimmedPhone,
           departmentId: departmentId || null,
           avatarUrl,
-          active,
+          active: isSuperAdmin ? true : active,
         };
         if (canAssignRole) {
           payload.role = role;
@@ -168,13 +171,14 @@ export function WorkerFormModal({
           setError(fieldErrors || res.message || t('saveFailed'));
         }
       } else {
+        const resolvedRole = canAssignRole ? role : 'WORKER';
         const payload: Record<string, unknown> = {
           name: trimmedName,
           email: trimmedEmail,
           password: trimmedPassword,
-          role: canAssignRole ? role : 'WORKER',
+          role: resolvedRole,
           departmentId: departmentId || null,
-          active,
+          active: resolvedRole === 'SUPER_ADMIN' ? true : active,
         };
         if (trimmedPhone) {
           payload.phone = trimmedPhone;
@@ -442,30 +446,44 @@ export function WorkerFormModal({
             />
           </div>
 
-          {isEditing && (
-            <div className="flex items-center justify-between rounded-xl border border-indigo-100 bg-[#F8FAFF] px-4 py-3">
-              <div>
-                <p className="text-xs font-bold text-slate-900">{t('accountAccessLabel')}</p>
-                <p className="mt-0.5 text-[11px] text-slate-500">
-                  {active ? t('activeHint') : t('inactiveHint')}
-                </p>
+          {isEditing && (() => {
+            const isSuperAdmin =
+              editingMember?.role === 'SUPER_ADMIN' || role === 'SUPER_ADMIN';
+            const displayActive = isSuperAdmin ? true : active;
+            return (
+              <div className="flex items-center justify-between rounded-xl border border-indigo-100 bg-[#F8FAFF] px-4 py-3">
+                <div>
+                  <p className="text-xs font-bold text-slate-900">{t('accountAccessLabel')}</p>
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    {isSuperAdmin
+                      ? t('superAdminAlwaysActive')
+                      : displayActive
+                        ? t('activeHint')
+                        : t('inactiveHint')}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={displayActive}
+                  disabled={isSuperAdmin}
+                  onClick={() => {
+                    if (!isSuperAdmin) setActive((prev) => !prev);
+                  }}
+                  className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-xs font-bold whitespace-nowrap transition ${
+                    isSuperAdmin
+                      ? 'cursor-not-allowed border-emerald-200 bg-emerald-50 text-emerald-700 opacity-90'
+                      : displayActive
+                        ? 'cursor-pointer border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                        : 'cursor-pointer border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  <span>{displayActive ? t('statusActive') : t('statusInactive')}</span>
+                </button>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={active}
-                onClick={() => setActive((prev) => !prev)}
-                className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-bold whitespace-nowrap transition ${
-                  active
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                <span>{active ? t('statusActive') : t('statusInactive')}</span>
-              </button>
-            </div>
-          )}
+            );
+          })()}
 
           <div className="flex items-center justify-end gap-2.5 border-t border-indigo-100/80 pt-4">
             <button

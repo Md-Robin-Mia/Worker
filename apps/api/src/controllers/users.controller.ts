@@ -69,7 +69,7 @@ export async function getUsers(req: AuthRequest, res: Response): Promise<void> {
         department: u.departmentId,
         phone: u.phone,
         avatarUrl: u.avatarUrl,
-        active: u.active,
+        active: u.role === UserRole.SUPER_ADMIN ? true : u.active,
         offDays: normalizeOffDays(u.offDays),
         createdAt: u.createdAt,
       })),
@@ -115,7 +115,7 @@ export async function getWorkerProfile(req: AuthRequest, res: Response): Promise
           department: worker.departmentId,
           phone: worker.phone,
           avatarUrl: worker.avatarUrl,
-          active: worker.active,
+          active: worker.role === UserRole.SUPER_ADMIN ? true : worker.active,
           offDays: normalizeOffDays(worker.offDays),
           createdAt: worker.createdAt,
         },
@@ -162,15 +162,16 @@ export async function createUser(req: AuthRequest, res: Response): Promise<void>
       resolvedAvatar = validation.value;
     }
 
+    const resolvedRole = role || UserRole.WORKER;
     const user = await UserModel.create({
       name,
       email: email.toLowerCase(),
       passwordHash,
-      role: role || UserRole.WORKER,
+      role: resolvedRole,
       departmentId: validDeptId,
       phone,
       avatarUrl: resolvedAvatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(name)}`,
-      active: active !== undefined ? active : true,
+      active: resolvedRole === UserRole.SUPER_ADMIN ? true : active !== undefined ? active : true,
     });
 
     if (req.user) {
@@ -228,7 +229,22 @@ export async function updateUser(req: AuthRequest, res: Response): Promise<void>
       }
       user.avatarUrl = validation.value;
     }
-    if (active !== undefined) user.active = active;
+    const nextRole = role && req.user?.role === UserRole.SUPER_ADMIN ? role : user.role;
+    const isSuperAdmin = user.role === UserRole.SUPER_ADMIN || nextRole === UserRole.SUPER_ADMIN;
+
+    if (isSuperAdmin && active === false) {
+      res.status(400).json({
+        success: false,
+        message: 'Super Admin account cannot be deactivated',
+      });
+      return;
+    }
+
+    if (isSuperAdmin) {
+      user.active = true;
+    } else if (active !== undefined) {
+      user.active = active;
+    }
     if (departmentId !== undefined) {
       user.departmentId = departmentId && mongoose.Types.ObjectId.isValid(departmentId)
         ? new mongoose.Types.ObjectId(departmentId)

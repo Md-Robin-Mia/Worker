@@ -61,6 +61,14 @@ export function formatTeamRoleLabel(role: string): string {
   return 'Worker';
 }
 
+export function isSuperAdminMember(member: Pick<TeamMemberRecord, 'role'>): boolean {
+  return member.role === 'SUPER_ADMIN';
+}
+
+export function isMemberEffectivelyActive(member: Pick<TeamMemberRecord, 'role' | 'active'>): boolean {
+  return isSuperAdminMember(member) ? true : Boolean(member.active);
+}
+
 export function formatDhakaJoinDate(isoDate?: string | null): string {
   if (!isoDate) return '—';
   const parsed = new Date(isoDate);
@@ -91,7 +99,7 @@ export function computeTeamDirectorySummary(members: TeamMemberRecord[]): TeamDi
   const departments = new Set<string>();
 
   for (const member of members) {
-    if (member.active) {
+    if (isMemberEffectivelyActive(member)) {
       activeUsers += 1;
     } else {
       inactiveUsers += 1;
@@ -136,10 +144,11 @@ export function filterAndSortTeamMembers(
       return false;
     }
 
-    if (statusFilter === 'active' && !member.active) {
+    const isActive = isMemberEffectivelyActive(member);
+    if (statusFilter === 'active' && !isActive) {
       return false;
     }
-    if (statusFilter === 'inactive' && member.active) {
+    if (statusFilter === 'inactive' && isActive) {
       return false;
     }
 
