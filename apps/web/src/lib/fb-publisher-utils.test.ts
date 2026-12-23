@@ -36,6 +36,14 @@ import {
   validateChunkUploadInitFiles,
 } from './fb-chunk-upload';
 import { stampWatermarkOnVideoBuffer } from './video-watermark';
+import {
+  formatUploadEta,
+  formatUploadSpeed,
+  getFileDedupKey,
+  groupUploadFilesForDedup,
+  runAsyncPool,
+  summarizeUploadDedup,
+} from './fb-upload-speed';
 
 const execFileAsync = promisify(execFile);
 
@@ -563,6 +571,47 @@ describe('Facebook Multi-Page Video Auto-Post helpers', () => {
       /Never-Expiring System User Token/i,
     );
     assert.equal(getFacebookGraphErrorActionHint('Unknown generic error'), null);
+  });
+
+  it('deduplicates identical multi-page files, pools parallel work, and formats speed/ETA', async () => {
+    const sharedKey = getFileDedupKey({ name: 'news.mp4', size: 150 * 1024 * 1024, lastModified: 1700000000 });
+    const otherKey = getFileDedupKey({ name: 'branded.mp4', size: 100 * 1024 * 1024, lastModified: 1700000001 });
+    assert.notEqual(sharedKey, otherKey);
+
+    const files = [
+      { field: 'page:1', key: sharedKey, size: 150 * 1024 * 1024 },
+      { field: 'page:2', key: sharedKey, size: 150 * 1024 * 1024 },
+      { field: 'page:3', key: sharedKey, size: 150 * 1024 * 1024 },
+      { field: 'page:4', key: sharedKey, size: 150 * 1024 * 1024 },
+      { field: 'page:5', key: sharedKey, size: 150 * 1024 * 1024 },
+      { field: 'page:6', key: sharedKey, size: 150 * 1024 * 1024 },
+    ];
+    const groups = groupUploadFilesForDedup(files);
+    assert.equal(groups.length, 1);
+    assert.equal(groups[0].fields.length, 6);
+
+    const summary = summarizeUploadDedup(files);
+    assert.equal(summary.uniqueUploads, 1);
+    assert.equal(summary.rawTotalBytes, 900 * 1024 * 1024);
+    assert.equal(summary.uniqueTotalBytes, 150 * 1024 * 1024);
+    assert.equal(summary.savedBytes, 750 * 1024 * 1024);
+
+    let active = 0;
+    let maxActive = 0;
+    const poolResult = await runAsyncPool([1, 2, 3, 4, 5], 3, async (n) => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((r) => setTimeout(r, 15));
+      active -= 1;
+      return n * 10;
+    });
+    assert.deepEqual(poolResult, [10, 20, 30, 40, 50]);
+    assert.ok(maxActive <= 3 && maxActive >= 2);
+
+    assert.equal(formatUploadSpeed(5.25 * 1024 * 1024), '5.3 MB/s');
+    assert.equal(formatUploadSpeed(512 * 1024), '512 KB/s');
+    assert.equal(formatUploadEta(100 * 1024 * 1024, 10 * 1024 * 1024), '~10s left');
+    assert.equal(formatUploadEta(750 * 1024 * 1024, 10 * 1024 * 1024), '~1m 15s left');
   });
 });
 

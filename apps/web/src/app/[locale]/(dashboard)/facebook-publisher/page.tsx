@@ -5,12 +5,12 @@ import type {
   IFacebookPublisherPage,
   IFacebookVideoBroadcast,
 } from '@newswork/shared';
-import PageHero from '@/components/layout/PageHero';
 import { FacebookVideoComposer } from '@/components/facebook/FacebookVideoComposer';
 import { FacebookPagesManager } from '@/components/facebook/FacebookPagesManager';
 import { FacebookVideoHistoryList } from '@/components/facebook/FacebookVideoHistoryList';
 import { DeleteFacebookVideoModal } from '@/components/facebook/DeleteFacebookVideoModal';
 import { SyncPageTokensModal } from '@/components/facebook/SyncPageTokensModal';
+import PageHero from '@/components/layout/PageHero';
 import { apiRequest } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import {
@@ -231,8 +231,8 @@ export default function FacebookPublisherPage() {
   return (
     <div className="mx-auto max-w-[1600px] space-y-5 pb-16">
       <PageHero
-        title="Facebook Multi-Page Video Auto-Poster"
-        description="Upload any size video (up to 10 GB, original resolution preserved) or paste a direct video URL to publish across all connected Facebook Pages automatically — every live video link is submitted to NewsWork instantly."
+        title="Facebook Video Auto-Post"
+        description="Assign separate MP4 videos per page and publish across all connected Facebook Pages in parallel — every live link is saved to All Videos automatically."
         eyebrow="Multi-page video workflow"
         icon={Clapperboard}
       >
@@ -240,7 +240,7 @@ export default function FacebookPublisherPage() {
           <button
             type="button"
             onClick={() => setActiveTab('compose')}
-            className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-none whitespace-nowrap shrink-0 sm:flex-initial ${
+            className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-none whitespace-nowrap shrink-0 sm:flex-initial ${
               activeTab === 'compose'
                 ? 'bg-white text-[#14213D] shadow-sm'
                 : 'text-white hover:bg-white/15'
@@ -253,20 +253,20 @@ export default function FacebookPublisherPage() {
           <button
             type="button"
             onClick={() => setActiveTab('pages')}
-            className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-none whitespace-nowrap shrink-0 tabular-nums sm:flex-initial ${
+            className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-none whitespace-nowrap shrink-0 tabular-nums sm:flex-initial ${
               activeTab === 'pages'
                 ? 'bg-white text-[#14213D] shadow-sm'
                 : 'text-white hover:bg-white/15'
             }`}
           >
             <Facebook className="h-3.5 w-3.5 shrink-0" />
-            <span>Connected Pages ({pages.length})</span>
+            <span>Pages ({pages.length})</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('history')}
-            className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-none whitespace-nowrap shrink-0 tabular-nums sm:flex-initial ${
+            className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-none whitespace-nowrap shrink-0 tabular-nums sm:flex-initial ${
               activeTab === 'history'
                 ? 'bg-white text-[#14213D] shadow-sm'
                 : 'text-white hover:bg-white/15'
@@ -315,10 +315,10 @@ export default function FacebookPublisherPage() {
               </p>
               <p className="mt-1.5 text-xs font-medium text-white/85 tabular-nums">
                 {pages.length === 0
-                  ? 'Add your 6 Facebook Pages'
+                  ? 'No pages connected yet'
                   : pages.length - overviewStats.activeCount > 0
                     ? `${pages.length - overviewStats.activeCount} paused · Click to manage`
-                    : 'All connected pages active'}
+                    : 'All pages active'}
               </p>
             </div>
           </button>
@@ -357,8 +357,8 @@ export default function FacebookPublisherPage() {
                 {overviewStats.errorCount > 0
                   ? `${overviewStats.errorCount} need attention`
                   : pages.length > 0
-                    ? 'No Graph API errors'
-                    : 'Connect pages to verify'}
+                    ? 'All connections healthy'
+                    : 'Add pages to verify'}
               </p>
             </div>
           </button>
@@ -381,17 +381,20 @@ export default function FacebookPublisherPage() {
               className="pointer-events-none absolute -bottom-7 -left-5 h-16 w-16 rounded-full bg-black/15 blur-xl"
             />
             <div className="relative flex w-full items-center justify-between gap-2">
-              <p className="text-xs font-bold text-white/95">Auto-Submitted Videos</p>
+              <p className="text-xs font-bold text-white/95">Auto-Submitted</p>
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/35 bg-white/20 text-white shadow-inner backdrop-blur-md transition-transform duration-200 group-hover:scale-105">
                 <Link2 className="h-4 w-4" />
               </span>
             </div>
             <div className="relative mt-3">
               <p className="text-3xl font-black leading-none tracking-tight text-white tabular-nums">
-                {overviewStats.totalSubmittedVideos}
+                {overviewStats.totalSubmittedVideos}{' '}
+                <span className="text-xs font-semibold tracking-normal text-white/85">
+                  videos
+                </span>
               </p>
               <p className="mt-1.5 text-xs font-medium text-white/85 tabular-nums">
-                Across {history.length} broadcast{history.length === 1 ? '' : 's'}
+                {history.length} broadcast{history.length === 1 ? '' : 's'}
               </p>
             </div>
           </button>
@@ -401,10 +404,10 @@ export default function FacebookPublisherPage() {
       {feedback && (
         <div
           role={feedback.type === 'error' ? 'alert' : 'status'}
-          className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs font-semibold shadow-sm backdrop-blur-xl ${
+          className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs font-semibold shadow-xs ${
             feedback.type === 'success'
-              ? 'border-emerald-200/90 bg-emerald-50/90 text-emerald-900'
-              : 'border-rose-200/90 bg-rose-50/90 text-rose-900'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+              : 'border-rose-200 bg-rose-50 text-rose-900'
           }`}
         >
           <div className="flex items-center gap-2.5">
@@ -422,16 +425,16 @@ export default function FacebookPublisherPage() {
                 <button
                   type="button"
                   onClick={() => setSyncTokensModalOpen(true)}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-rose-700 whitespace-nowrap"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-bold text-white transition-colors hover:bg-rose-700 whitespace-nowrap"
                 >
                   <KeyRound className="h-3 w-3" />
-                  <span>Sync Page Tokens</span>
+                  <span>Sync Tokens</span>
                 </button>
               )}
             <button
               type="button"
               onClick={() => setFeedback(null)}
-              className="cursor-pointer rounded-lg px-2 py-1 text-xs font-bold transition hover:bg-black/5 whitespace-nowrap"
+              className="cursor-pointer rounded-lg px-2 py-1 text-xs font-bold transition-colors hover:bg-black/5 whitespace-nowrap"
             >
               Dismiss
             </button>
@@ -442,16 +445,13 @@ export default function FacebookPublisherPage() {
       {loading ? (
         <div className="space-y-5">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
-            {[0, 1, 2].map((idx) => (
-              <div
-                key={idx}
-                className="h-28 animate-pulse rounded-[22px] border border-slate-200/80 bg-white/75"
-              />
-            ))}
+            <div className="h-[118px] animate-pulse rounded-[22px] bg-slate-200/80" />
+            <div className="h-[118px] animate-pulse rounded-[22px] bg-slate-200/80" />
+            <div className="h-[118px] animate-pulse rounded-[22px] bg-slate-200/80" />
           </div>
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-            <div className="h-[520px] animate-pulse rounded-[24px] border border-slate-200/80 bg-white/75 lg:col-span-7" />
-            <div className="h-[520px] animate-pulse rounded-[24px] border border-slate-200/80 bg-white/75 lg:col-span-5" />
+            <div className="h-[520px] animate-pulse rounded-[24px] bg-slate-200/70 lg:col-span-7" />
+            <div className="h-[520px] animate-pulse rounded-[24px] bg-slate-200/70 lg:col-span-5" />
           </div>
         </div>
       ) : activeTab === 'compose' ? (

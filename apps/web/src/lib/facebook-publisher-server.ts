@@ -2226,7 +2226,7 @@ export async function transferMetaResumableChunk(
   const updatedTargets: MetaResumableTargetSession[] = [];
   const failedTargets: MetaResumableFailedTarget[] = [];
 
-  await runWithConcurrency(options.targets, 3, async (target) => {
+  await runWithConcurrency(options.targets, 6, async (target) => {
     const page = pageById.get(target.pageConfigId) || pageByFbId.get(target.fbPageId);
     if (!page || !page.encryptedAccessToken) {
       failedTargets.push({

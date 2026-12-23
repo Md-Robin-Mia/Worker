@@ -13,6 +13,14 @@ import {
 } from '@newswork/shared';
 import { Link } from '@/i18n/routing';
 import { apiRequest, getApiBaseUrl } from '@/lib/api';
+import {
+  formatUploadEta,
+  formatUploadSpeed,
+  getFileDedupKey,
+  groupUploadFilesForDedup,
+  runAsyncPool,
+  summarizeUploadDedup,
+} from '@/lib/fb-upload-speed';
 import { FacebookFeedPreviewModal } from './FacebookFeedPreviewModal';
 import {
   AlertTriangle,
@@ -231,24 +239,42 @@ function uploadChunkViaXhr(params: {
   });
 }
 
+interface UploadProgressInfo {
+  loaded: number;
+  total: number;
+  percent: number;
+  speedBytesPerSec?: number;
+  etaSeconds?: number;
+  dedupSavedBytes?: number;
+}
+
+const MAX_PARALLEL_UNIQUE_UPLOADS = 6;
+
 async function uploadViaMetaResumableAndPublish(params: {
   files: Array<{ field: string; file: File }>;
   pageConfigIds: string[];
   payload: Record<string, unknown>;
   sourceMode: 'upload' | 'per-page';
   token: string | null;
-  onProgress: (info: { loaded: number; total: number; percent: number }) => void;
+  onProgress: (info: UploadProgressInfo) => void;
 }): Promise<{ success: boolean; data?: IFacebookVideoBroadcast; message?: string }> {
-  const totalBytes = Math.max(
-    1,
-    params.files.reduce((sum, item) => sum + item.file.size, 0),
-  );
+  const descriptors = params.files.map((item) => ({
+    field: item.field,
+    key: getFileDedupKey(item.file),
+    size: item.file.size,
+    file: item.file,
+  }));
+  const dedupGroups = groupUploadFilesForDedup(descriptors);
+  const dedupSummary = summarizeUploadDedup(descriptors);
+  const totalUniqueBytes = Math.max(1, dedupSummary.uniqueTotalBytes);
+  const dedupSavedBytes = dedupSummary.savedBytes;
+
   const authHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
   if (params.token) {
     authHeaders['Authorization'] = `Bearer ${params.token}`;
   }
 
-  // Try Render API first (reads real Page Access Tokens directly from MongoDB — no Vercel local sync needed!).
+  // Try Render API first (reads real Page Access Tokens directly from MongoDB & allows 10 MB chunks!).
   // Automatically fall back to same-origin Next.js /api routes if Render returns 404/405/502/503/504.
   const apiBase = getApiBaseUrl();
   const useRemoteFirst = apiBase !== '/api';
@@ -316,18 +342,49 @@ async function uploadViaMetaResumableAndPublish(params: {
   const allReadyTargets: any[] = startJson.data.readyTargets;
   const finalReadyTargets: any[] = [];
 
-  let uploadedPriorBytes = 0;
+  const startedAt = Date.now();
+  const loadedByGroup = new Map<string, number>();
+  let fatalErrorMessage: string | null = null;
 
-  // 2. Upload <= 3.5 MB chunks statelessly per file (works across any number of server instances)
-  for (const { field, file } of params.files) {
-    let activeTargets = allReadyTargets.filter((t) => t.field === field);
+  const emitProgress = () => {
+    let loaded = 0;
+    for (const val of loadedByGroup.values()) {
+      loaded += val;
+    }
+    const clampedLoaded = Math.min(totalUniqueBytes, loaded);
+    const elapsedSec = Math.max(0.25, (Date.now() - startedAt) / 1000);
+    const speedBytesPerSec = clampedLoaded / elapsedSec;
+    const remaining = Math.max(0, totalUniqueBytes - clampedLoaded);
+    const etaSeconds = speedBytesPerSec > 0 ? remaining / speedBytesPerSec : 0;
+    const percent =
+      clampedLoaded >= totalUniqueBytes
+        ? 100
+        : Math.min(99, Math.round((clampedLoaded / totalUniqueBytes) * 100));
+    params.onProgress({
+      loaded: clampedLoaded,
+      total: totalUniqueBytes,
+      percent,
+      speedBytesPerSec,
+      etaSeconds,
+      dedupSavedBytes,
+    });
+  };
+
+  // Upload each unique file ONCE (auto-deduplicated across pages) & up to 3 unique files in parallel.
+  // Each chunk is fanned out concurrently to all matching Facebook pages on the server.
+  await runAsyncPool(dedupGroups, MAX_PARALLEL_UNIQUE_UPLOADS, async (group) => {
+    if (fatalErrorMessage) return;
+    const file = group.representative.file;
+    const fieldSet = new Set(group.fields);
+    let activeTargets = allReadyTargets.filter((t) => fieldSet.has(t.field));
     if (activeTargets.length === 0) {
-      uploadedPriorBytes += file.size;
-      continue;
+      loadedByGroup.set(group.key, file.size);
+      emitProgress();
+      return;
     }
 
     let offset = 0;
-    while (offset < file.size && activeTargets.length > 0) {
+    while (offset < file.size && activeTargets.length > 0 && !fatalErrorMessage) {
       const minWindow = Math.min(
         ...activeTargets.map((t) =>
           Math.max(262144, Number(t.endOffset || file.size) - Number(t.startOffset || 0)),
@@ -363,9 +420,8 @@ async function uploadViaMetaResumableAndPublish(params: {
             'x-meta-targets': encodeURIComponent(JSON.stringify(compactTargets)),
           },
           onChunkProgress: (loadedInChunk) => {
-            const loaded = Math.min(totalBytes, uploadedPriorBytes + loadedInChunk);
-            const percent = Math.min(99, Math.round((loaded / totalBytes) * 100));
-            params.onProgress({ loaded, total: totalBytes, percent });
+            loadedByGroup.set(group.key, Math.min(file.size, offset + loadedInChunk));
+            emitProgress();
           },
         });
         if (chunkResult.ok || attempt >= 1 || (chunkResult.status !== 0 && chunkResult.status < 502)) {
@@ -376,10 +432,8 @@ async function uploadViaMetaResumableAndPublish(params: {
       }
 
       if (!chunkResult.ok) {
-        return {
-          success: false,
-          message: chunkResult.message || 'Failed while uploading video chunk to Facebook.',
-        };
+        fatalErrorMessage = chunkResult.message || 'Failed while uploading video chunk to Facebook.';
+        return;
       }
 
       if (Array.isArray(chunkResult.data?.failedTargets)) {
@@ -389,23 +443,21 @@ async function uploadViaMetaResumableAndPublish(params: {
         ? chunkResult.data.updatedTargets
         : [];
       offset += stepSize;
-      uploadedPriorBytes += chunk.size;
-
-      const percent =
-        uploadedPriorBytes >= totalBytes
-          ? 100
-          : Math.min(99, Math.round((uploadedPriorBytes / totalBytes) * 100));
-      params.onProgress({
-        loaded: Math.min(totalBytes, uploadedPriorBytes),
-        total: totalBytes,
-        percent,
-      });
+      loadedByGroup.set(group.key, Math.min(file.size, offset));
+      emitProgress();
     }
 
     finalReadyTargets.push(...activeTargets);
+  });
+
+  if (fatalErrorMessage && finalReadyTargets.length === 0) {
+    return {
+      success: false,
+      message: fatalErrorMessage,
+    };
   }
 
-  // 3. Finalize Meta upload_phase=finish + auto-submit + history
+  // Finalize Meta upload_phase=finish + auto-submit + history (all 6 pages concurrently on Render)
   const publishRes = await fetch(activeFinishUrl, {
     method: 'POST',
     credentials: 'include',
@@ -470,11 +522,7 @@ export function FacebookVideoComposer({
   const [pageSearch, setPageSearch] = useState('');
   const [pageFilter, setPageFilter] = useState<'all' | 'connected' | 'attention'>('all');
   const [isPublishing, setIsPublishing] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState<{
-    loaded: number;
-    total: number;
-    percent: number;
-  } | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<UploadProgressInfo | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [latestBroadcast, setLatestBroadcast] = useState<IFacebookVideoBroadcast | null>(null);
   const [copiedAll, setCopiedAll] = useState(false);
@@ -694,6 +742,17 @@ export function FacebookVideoComposer({
     ).length;
   }, [selectedPagesObjects, pageVideoFiles, pageVideoUrls]);
 
+  const uploadDedupSummary = useMemo(() => {
+    const attached = selectedPagesObjects
+      .map((p) => {
+        const f = pageVideoFiles[p._id];
+        if (!f) return null;
+        return { field: `page:${p._id}`, key: getFileDedupKey(f), size: f.size };
+      })
+      .filter((x): x is { field: string; key: string; size: number } => Boolean(x));
+    return summarizeUploadDedup(attached);
+  }, [selectedPagesObjects, pageVideoFiles]);
+
   const tokenSyncSummary = useMemo(
     () => summarizeLocalTokenSyncReadiness(selectedPagesObjects),
     [selectedPagesObjects],
@@ -854,7 +913,16 @@ export function FacebookVideoComposer({
         }
 
         const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
-        setUploadProgress({ loaded: 0, total: Math.max(1, totalUploadBytes), percent: 0 });
+        const initialTotal = Math.max(
+          1,
+          uploadDedupSummary.uniqueTotalBytes || totalUploadBytes,
+        );
+        setUploadProgress({
+          loaded: 0,
+          total: initialTotal,
+          percent: 0,
+          dedupSavedBytes: uploadDedupSummary.savedBytes,
+        });
 
         if (!isRemoteBackend && totalUploadBytes <= DIRECT_MULTIPART_LIMIT_BYTES) {
           const formData = new FormData();
@@ -1669,6 +1737,15 @@ export function FacebookVideoComposer({
                 </div>
                 <p className="text-[11px] font-medium text-slate-600 tabular-nums">
                   {formatFileSize(uploadProgress.loaded)} of {formatFileSize(uploadProgress.total)}
+                  {uploadProgress.speedBytesPerSec && uploadProgress.percent < 100
+                    ? ` · ${formatUploadSpeed(uploadProgress.speedBytesPerSec)}`
+                    : ''}
+                  {uploadProgress.etaSeconds && uploadProgress.percent < 100
+                    ? ` · ${formatUploadEta(
+                        Math.max(0, uploadProgress.total - uploadProgress.loaded),
+                        uploadProgress.speedBytesPerSec || 0,
+                      )}`
+                    : ''}
                 </p>
               </div>
             )}

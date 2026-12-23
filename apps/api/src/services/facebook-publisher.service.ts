@@ -36,7 +36,7 @@ import {
 
 const GRAPH_REQUEST_TIMEOUT_MS = 20000;
 const GRAPH_VIDEO_TIMEOUT_MS = 300000;
-const VIDEO_BROADCAST_CONCURRENCY = 2;
+const VIDEO_BROADCAST_CONCURRENCY = 6;
 
 let ephemeralSecretBytes: Buffer | null = null;
 
@@ -1159,7 +1159,7 @@ export async function exchangeAndSyncPermanentFacebookTokensService(params: {
   };
 }
 
-export const MAX_API_META_CHUNK_BYTES = Math.floor(3.5 * 1024 * 1024);
+export const MAX_API_META_CHUNK_BYTES = 8 * 1024 * 1024;
 
 export interface ApiMetaResumableTargetSession {
   field: string;
@@ -1244,7 +1244,7 @@ export async function startMetaResumableSessionsService(params: {
   const readyTargets: ApiMetaResumableTargetSession[] = [];
   const failedTargets: ApiMetaResumableFailedTarget[] = [];
 
-  await runWithConcurrency(targetPages, 3, async (page) => {
+  await runWithConcurrency(targetPages, 6, async (page) => {
     const pageId = page._id.toString();
     const fileDesc = fileByField.get(`page:${pageId}`) || masterFile;
     if (!fileDesc) return;
@@ -1408,7 +1408,7 @@ export async function transferMetaResumableChunkService(params: {
   const updatedTargets: ApiMetaResumableTargetSession[] = [];
   const failedTargets: ApiMetaResumableFailedTarget[] = [];
 
-  await runWithConcurrency(params.targets, 3, async (target) => {
+  await runWithConcurrency(params.targets, 6, async (target) => {
     const doc = docById.get(target.pageConfigId);
     if (!doc || !doc.encryptedAccessToken) {
       failedTargets.push({

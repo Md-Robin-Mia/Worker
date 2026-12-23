@@ -41,7 +41,7 @@ router.post('/publish', validateBody(FacebookVideoBroadcastSchema), publishFaceb
 router.post('/upload/meta-start', startMetaResumableVideoUpload);
 router.post(
   '/upload/meta-chunk',
-  express.raw({ type: '*/*', limit: '5mb' }),
+  express.raw({ type: '*/*', limit: '10mb' }),
   transferMetaResumableVideoChunk,
 );
 router.post('/upload/meta-finish', finishMetaResumableVideoUpload);
