@@ -42,7 +42,9 @@ import {
 import { stampWatermarkOnVideoBuffer } from './video-watermark';
 import {
   buildCompactMetaTargetHeaderPayload,
+  computeAdaptiveChunkBytes,
   computeNextMetaResumableStep,
+  shouldYieldMetaSubChunkLoop,
   formatUploadEta,
   formatUploadSpeed,
   getFileDedupKey,
@@ -801,6 +803,26 @@ describe('Facebook Multi-Page Video Auto-Post helpers', () => {
     );
     assert.equal(permanent.res.status, 400);
     assert.equal(authCalls, 1);
+  });
+
+  it('adapts upload chunk size on stalls/speed and yields server sub-chunk loop on time budget', () => {
+    const maxApi = 8 * 1024 * 1024;
+    const minChunk = 2 * 1024 * 1024;
+
+    // Stall/error halves chunk down toward 2 MB
+    assert.equal(computeAdaptiveChunkBytes(8 * 1024 * 1024, maxApi, 5 * 1024 * 1024, true), 4 * 1024 * 1024);
+    assert.equal(computeAdaptiveChunkBytes(4 * 1024 * 1024, maxApi, 5 * 1024 * 1024, true), minChunk);
+    assert.equal(computeAdaptiveChunkBytes(minChunk, maxApi, 500 * 1024, true), minChunk);
+
+    // Fast link ramps up to full 8 MB; slow link stays modest around 3 MB
+    assert.equal(computeAdaptiveChunkBytes(4 * 1024 * 1024, maxApi, 3 * 1024 * 1024, false), maxApi);
+    assert.equal(computeAdaptiveChunkBytes(2 * 1024 * 1024, maxApi, 1.5 * 1024 * 1024, false), 4 * 1024 * 1024);
+    assert.equal(computeAdaptiveChunkBytes(2 * 1024 * 1024, maxApi, 400 * 1024, false), 3 * 1024 * 1024);
+
+    // Never yields before at least 1 sub-chunk finishes
+    assert.equal(shouldYieldMetaSubChunkLoop(0, 60000, 48000, 0), false);
+    assert.equal(shouldYieldMetaSubChunkLoop(0, 30000, 48000, 2), false);
+    assert.equal(shouldYieldMetaSubChunkLoop(0, 48000, 48000, 1), true);
   });
 });
 

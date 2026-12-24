@@ -16,6 +16,7 @@ export interface VideoUploadProgressState {
   etaSeconds?: number;
   dedupSavedBytes?: number;
   phase?: VideoUploadPhase;
+  statusNote?: string;
 }
 
 interface VideoUploadOverlayProps {
@@ -185,7 +186,11 @@ export function VideoUploadInlineCard({
         )}
       </div>
 
-      {isDeterminate && progress && (progress.speedBytesPerSec || progress.etaSeconds) ? (
+      {progress?.statusNote ? (
+        <p className="mt-2 truncate text-[11px] font-medium text-[#1877F2]">
+          {progress.statusNote}
+        </p>
+      ) : isDeterminate && progress && (progress.speedBytesPerSec || progress.etaSeconds) ? (
         <p className="mt-2 flex items-center gap-1.5 text-[11px] font-medium text-slate-600 tabular-nums">
           {progress.speedBytesPerSec ? (
             <span>{formatUploadSpeed(progress.speedBytesPerSec)}</span>
@@ -436,6 +441,12 @@ export function VideoUploadOverlay({
               <div className="nw-indeterminate-bar absolute inset-y-0 left-0 w-1/2 rounded-full bg-gradient-to-r from-[#1877F2] via-[#4E6BFF] to-[#10B981]" />
             )}
           </div>
+
+          {progress?.statusNote && (
+            <p className="mt-2.5 text-[11px] font-semibold text-[#1877F2]">
+              {progress.statusNote}
+            </p>
+          )}
 
           {/* Real 3-Stage Stepper */}
           <div

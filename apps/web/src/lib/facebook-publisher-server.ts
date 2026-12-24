@@ -2323,9 +2323,15 @@ export async function transferMetaResumableChunk(
     try {
       const token = await decryptToken(page.encryptedAccessToken);
       const endpoint = `https://graph-video.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/${encodeURIComponent(target.fbPageId)}/videos`;
+      const loopStartedAt = Date.now();
+      const VERCEL_TRANSFER_BUDGET_MS = 25000;
+      let completedSubChunks = 0;
       let stalled = 0;
 
       while (!isComplete() && cursorStart >= options.offset && cursorStart < chunkEnd) {
+        if (completedSubChunks >= 1 && Date.now() - loopStartedAt >= VERCEL_TRANSFER_BUDGET_MS) {
+          break;
+        }
         const relStart = cursorStart - options.offset;
         const maxSliceEnd = cursorEnd > cursorStart ? Math.min(chunkEnd, cursorEnd) : chunkEnd;
         const relEnd = maxSliceEnd - options.offset;
@@ -2351,12 +2357,15 @@ export async function transferMetaResumableChunk(
             return fetch(endpoint, {
               method: 'POST',
               body: form,
-              signal: AbortSignal.timeout(90000),
+              signal: AbortSignal.timeout(22000),
             });
           },
-          { maxRetries: 2 },
+          { maxRetries: 1 },
         );
         if (!res.ok) {
+          if (completedSubChunks >= 1 && (res.status === 408 || res.status >= 500 || res.status === 429)) {
+            break;
+          }
           failedTargets.push({
             pageConfigId: target.pageConfigId,
             pageName: resolvedPageName,
@@ -2382,9 +2391,10 @@ export async function transferMetaResumableChunk(
 
         if (nextStart <= sendOffset) {
           stalled += 1;
-          if (stalled >= 3) break;
+          if (stalled >= 2) break;
         } else {
           stalled = 0;
+          completedSubChunks += 1;
         }
         cursorStart = nextStart;
         cursorEnd = nextEnd;

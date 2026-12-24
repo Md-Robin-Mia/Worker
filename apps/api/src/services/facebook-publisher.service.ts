@@ -1514,11 +1514,19 @@ export async function transferMetaResumableChunkService(params: {
     try {
       const token = decryptFacebookToken(doc.encryptedAccessToken);
       const endpoint = `https://graph-video.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/${encodeURIComponent(target.fbPageId)}/videos`;
+      const loopStartedAt = Date.now();
+      const TRANSFER_TIME_BUDGET_MS = 48000;
+      let completedSubChunks = 0;
       let stalled = 0;
 
       // Loop internally over Meta's requested [start_offset, end_offset] windows inside this
       // single buffered chunk so small Meta windows never trigger slow extra browser round-trips.
+      // Yield early after at least 1 completed sub-chunk if the 48s budget elapses so the browser
+      // receives live offset progress instead of hanging until xhr.ontimeout.
       while (!isComplete() && cursorStart >= params.offset && cursorStart < chunkEnd) {
+        if (completedSubChunks >= 1 && Date.now() - loopStartedAt >= TRANSFER_TIME_BUDGET_MS) {
+          break;
+        }
         const relStart = cursorStart - params.offset;
         const maxSliceEnd = cursorEnd > cursorStart ? Math.min(chunkEnd, cursorEnd) : chunkEnd;
         const relEnd = maxSliceEnd - params.offset;
@@ -1532,6 +1540,9 @@ export async function transferMetaResumableChunkService(params: {
               });
         const sendOffset = cursorStart;
         const expectedNext = sendOffset + (relEnd - relStart);
+        const remainingBudgetMs = TRANSFER_TIME_BUDGET_MS - (Date.now() - loopStartedAt);
+        const perAttemptTimeoutMs = Math.max(15000, Math.min(45000, remainingBudgetMs + 15000));
+        const allowedRetries = remainingBudgetMs > 18000 ? 2 : 1;
 
         const { res, text } = await fetchMetaGraphWithRetry(
           () => {
@@ -1544,12 +1555,17 @@ export async function transferMetaResumableChunkService(params: {
             return fetch(endpoint, {
               method: 'POST',
               body: form,
-              signal: AbortSignal.timeout(90000),
+              signal: AbortSignal.timeout(perAttemptTimeoutMs),
             });
           },
-          { maxRetries: 2 },
+          { maxRetries: allowedRetries },
         );
         if (!res.ok) {
+          // If we already advanced at least one sub-chunk, return current offset cleanly
+          // so the browser can retry from the exact Meta position instead of dropping the page.
+          if (completedSubChunks >= 1 && (res.status === 408 || res.status >= 500 || res.status === 429)) {
+            break;
+          }
           failedTargets.push({
             pageConfigId: target.pageConfigId,
             pageName: resolvedPageName,
@@ -1570,9 +1586,10 @@ export async function transferMetaResumableChunkService(params: {
 
         if (nextStart <= sendOffset) {
           stalled += 1;
-          if (stalled >= 3) break;
+          if (stalled >= 2) break;
         } else {
           stalled = 0;
+          completedSubChunks += 1;
         }
         cursorStart = nextStart;
         cursorEnd = nextEnd;

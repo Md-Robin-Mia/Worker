@@ -233,3 +233,54 @@ export function buildCompactMetaTargetHeaderPayload(
   }));
 }
 
+const MIN_ADAPTIVE_CHUNK_BYTES = 2 * 1024 * 1024;
+const MID_ADAPTIVE_CHUNK_BYTES = 4 * 1024 * 1024;
+
+/**
+ * Dynamically tunes browser upload chunk size:
+ * - On stall/timeout/error: halves down toward 2 MB for stability.
+ * - On fast links (>= 2.5 MB/s): ramps up to maxChunkBytes (e.g., 8 MB on Render).
+ * - On slow links (< 1 MB/s): keeps chunks around 2–4 MB so progress ticks steadily.
+ */
+export function computeAdaptiveChunkBytes(
+  currentChunkBytes: number,
+  maxChunkBytes: number,
+  measuredSpeedBytesPerSec: number,
+  hadError: boolean,
+): number {
+  const safeMax = Math.max(262144, Math.floor(maxChunkBytes));
+  const safeMin = Math.min(safeMax, MIN_ADAPTIVE_CHUNK_BYTES);
+  const current = Math.max(safeMin, Math.min(safeMax, Math.floor(currentChunkBytes || safeMin)));
+
+  if (hadError) {
+    return Math.max(safeMin, Math.floor(current / 2));
+  }
+  if (!Number.isFinite(measuredSpeedBytesPerSec) || measuredSpeedBytesPerSec <= 0) {
+    return current;
+  }
+  const mbPerSec = measuredSpeedBytesPerSec / (1024 * 1024);
+  if (mbPerSec >= 2.5) {
+    return safeMax;
+  }
+  if (mbPerSec >= 1.0) {
+    return Math.min(safeMax, Math.max(current, MID_ADAPTIVE_CHUNK_BYTES));
+  }
+  return Math.min(safeMax, Math.max(safeMin, 3 * 1024 * 1024));
+}
+
+/**
+ * Returns true when a server-side Meta sub-chunk loop has exceeded its wall-clock
+ * budget after completing at least one sub-chunk, so the HTTP response returns
+ * promptly with updated offsets instead of hanging past the browser timeout.
+ */
+export function shouldYieldMetaSubChunkLoop(
+  startedAtMs: number,
+  nowMs: number,
+  budgetMs: number,
+  completedSubChunks: number,
+): boolean {
+  if (completedSubChunks < 1) return false;
+  return nowMs - startedAtMs >= budgetMs;
+}
+
+

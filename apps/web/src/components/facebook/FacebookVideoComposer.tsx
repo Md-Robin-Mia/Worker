@@ -15,6 +15,7 @@ import { Link } from '@/i18n/routing';
 import { apiRequest, getApiBaseUrl } from '@/lib/api';
 import {
   buildCompactMetaTargetHeaderPayload,
+  computeAdaptiveChunkBytes,
   computeNextMetaResumableStep,
   getFileDedupKey,
   groupUploadFilesForDedup,
@@ -182,9 +183,49 @@ function uploadChunkViaXhr(params: {
   token: string | null;
   headers: Record<string, string>;
   onChunkProgress: (loadedBytes: number) => void;
+  onWaitingForMeta?: () => void;
 }): Promise<{ ok: boolean; status: number; data?: any; message?: string }> {
   return new Promise((resolve) => {
     const xhr = new XMLHttpRequest();
+    let settled = false;
+    let uploadCompleted = false;
+    let lastLoadedBytes = 0;
+    let stallTimer: ReturnType<typeof setTimeout> | null = null;
+    let responseTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const clearTimers = () => {
+      if (stallTimer) {
+        clearTimeout(stallTimer);
+        stallTimer = null;
+      }
+      if (responseTimer) {
+        clearTimeout(responseTimer);
+        responseTimer = null;
+      }
+    };
+
+    const finish = (result: { ok: boolean; status: number; data?: any; message?: string }) => {
+      if (settled) return;
+      settled = true;
+      clearTimers();
+      resolve(result);
+    };
+
+    const resetStallWatchdog = () => {
+      if (uploadCompleted || settled) return;
+      if (stallTimer) clearTimeout(stallTimer);
+      stallTimer = setTimeout(() => {
+        if (!settled && !uploadCompleted) {
+          xhr.abort();
+          finish({
+            ok: false,
+            status: 408,
+            message: 'Upload stalled with no progress for 30 seconds. Retrying chunk...',
+          });
+        }
+      }, 30000);
+    };
+
     xhr.open('POST', params.url, true);
     xhr.withCredentials = true;
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
@@ -197,8 +238,31 @@ function uploadChunkViaXhr(params: {
 
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable) {
+        if (event.loaded > lastLoadedBytes) {
+          lastLoadedBytes = event.loaded;
+          resetStallWatchdog();
+        }
         params.onChunkProgress(event.loaded);
       }
+    };
+
+    xhr.upload.onload = () => {
+      uploadCompleted = true;
+      if (stallTimer) {
+        clearTimeout(stallTimer);
+        stallTimer = null;
+      }
+      params.onWaitingForMeta?.();
+      responseTimer = setTimeout(() => {
+        if (!settled) {
+          xhr.abort();
+          finish({
+            ok: false,
+            status: 504,
+            message: 'Server took too long forwarding chunk to Facebook. Retrying...',
+          });
+        }
+      }, 95000);
     };
 
     xhr.onload = () => {
@@ -209,10 +273,10 @@ function uploadChunkViaXhr(params: {
         parsed = null;
       }
       if (xhr.status >= 200 && xhr.status < 300 && parsed?.success) {
-        resolve({ ok: true, status: xhr.status, data: parsed.data });
+        finish({ ok: true, status: xhr.status, data: parsed.data });
         return;
       }
-      resolve({
+      finish({
         ok: false,
         status: xhr.status || 500,
         message:
@@ -224,7 +288,7 @@ function uploadChunkViaXhr(params: {
     };
 
     xhr.onerror = () => {
-      resolve({
+      finish({
         ok: false,
         status: 0,
         message: 'Network connection interrupted while uploading video chunk.',
@@ -232,21 +296,30 @@ function uploadChunkViaXhr(params: {
     };
 
     xhr.ontimeout = () => {
-      resolve({
+      finish({
         ok: false,
         status: 408,
         message: 'Upload chunk timed out. Check your internet connection and retry.',
       });
     };
 
-    xhr.timeout = 180000;
+    xhr.onabort = () => {
+      finish({
+        ok: false,
+        status: 408,
+        message: 'Upload chunk was reset after stalling.',
+      });
+    };
+
+    xhr.timeout = 120000;
+    resetStallWatchdog();
     xhr.send(params.chunk);
   });
 }
 
 type UploadProgressInfo = VideoUploadProgressState;
 
-const MAX_PARALLEL_UNIQUE_UPLOADS = 3;
+const MAX_PARALLEL_UNIQUE_UPLOADS = 2;
 
 async function uploadViaMetaResumableAndPublish(params: {
   files: Array<{ field: string; file: File }>;
@@ -285,41 +358,57 @@ async function uploadViaMetaResumableAndPublish(params: {
   let activeFinishUrl = '/api/facebook-publisher/publish';
 
   for (const candidateUrl of startCandidates) {
-    try {
-      const attempt = await fetch(candidateUrl, {
-        method: 'POST',
-        credentials: 'include',
-        headers: authHeaders,
-        body: JSON.stringify({
-          pageConfigIds: params.pageConfigIds,
-          files: params.files.map((item) => ({
-            field: item.field,
-            name: item.file.name || 'video.mp4',
-            mime: item.file.type || 'video/mp4',
-            size: item.file.size,
-          })),
-        }),
-      });
-      const fallbackStatus =
-        attempt.status === 404 ||
-        attempt.status === 405 ||
-        attempt.status === 502 ||
-        attempt.status === 503 ||
-        attempt.status === 504;
-      if (fallbackStatus && candidateUrl !== startCandidates[startCandidates.length - 1]) {
-        continue;
-      }
-      startRes = attempt;
-      if (candidateUrl.startsWith(apiBase) && useRemoteFirst) {
-        activeChunkUrl = `${apiBase}/facebook-publisher/upload/meta-chunk`;
-        activeFinishUrl = `${apiBase}/facebook-publisher/upload/meta-finish`;
-      }
-      break;
-    } catch {
-      if (candidateUrl === startCandidates[startCandidates.length - 1]) {
-        return { success: false, message: 'Could not reach server to start video upload.' };
+    let candidateAttempt = 0;
+    while (candidateAttempt < 2) {
+      try {
+        const attempt = await fetch(candidateUrl, {
+          method: 'POST',
+          credentials: 'include',
+          headers: authHeaders,
+          signal: AbortSignal.timeout(45000),
+          body: JSON.stringify({
+            pageConfigIds: params.pageConfigIds,
+            files: params.files.map((item) => ({
+              field: item.field,
+              name: item.file.name || 'video.mp4',
+              mime: item.file.type || 'video/mp4',
+              size: item.file.size,
+            })),
+          }),
+        });
+        const fallbackStatus =
+          attempt.status === 404 ||
+          attempt.status === 405 ||
+          attempt.status === 502 ||
+          attempt.status === 503 ||
+          attempt.status === 504;
+        if (fallbackStatus && candidateUrl !== startCandidates[startCandidates.length - 1]) {
+          break;
+        }
+        if ((attempt.status === 502 || attempt.status === 503 || attempt.status === 504) && candidateAttempt === 0) {
+          candidateAttempt += 1;
+          await new Promise((r) => setTimeout(r, 900));
+          continue;
+        }
+        startRes = attempt;
+        if (candidateUrl.startsWith(apiBase) && useRemoteFirst) {
+          activeChunkUrl = `${apiBase}/facebook-publisher/upload/meta-chunk`;
+          activeFinishUrl = `${apiBase}/facebook-publisher/upload/meta-finish`;
+        }
+        break;
+      } catch {
+        if (candidateAttempt === 0) {
+          candidateAttempt += 1;
+          await new Promise((r) => setTimeout(r, 900));
+          continue;
+        }
+        if (candidateUrl === startCandidates[startCandidates.length - 1]) {
+          return { success: false, message: 'Could not reach server to start video upload.' };
+        }
+        break;
       }
     }
+    if (startRes) break;
   }
 
   if (!startRes) {
@@ -343,9 +432,14 @@ async function uploadViaMetaResumableAndPublish(params: {
   const startedAt = Date.now();
   const loadedByGroup = new Map<string, number>();
   const speedSamples: Array<{ t: number; bytes: number }> = [{ t: startedAt, bytes: 0 }];
+  let latestSpeedBytesPerSec = 0;
+  let activeStatusNote: string | undefined;
   let fatalErrorMessage: string | null = null;
 
-  const emitProgress = () => {
+  const emitProgress = (statusNoteOverride?: string | null) => {
+    if (statusNoteOverride !== undefined) {
+      activeStatusNote = statusNoteOverride || undefined;
+    }
     let loaded = 0;
     for (const val of loadedByGroup.values()) {
       loaded += val;
@@ -365,6 +459,7 @@ async function uploadViaMetaResumableAndPublish(params: {
       sampleElapsedSec >= 0.75 && sampleDeltaBytes > 0
         ? sampleDeltaBytes / sampleElapsedSec
         : clampedLoaded / overallElapsedSec;
+    latestSpeedBytesPerSec = speedBytesPerSec;
     const remaining = Math.max(0, totalUniqueBytes - clampedLoaded);
     const etaSeconds = speedBytesPerSec > 0 ? remaining / speedBytesPerSec : 0;
     const percent =
@@ -379,12 +474,13 @@ async function uploadViaMetaResumableAndPublish(params: {
       etaSeconds,
       dedupSavedBytes,
       phase: clampedLoaded >= totalUniqueBytes ? 'publishing' : 'uploading',
+      statusNote: activeStatusNote,
     });
   };
 
-  // Upload each unique file ONCE (auto-deduplicated across pages) & up to 3 unique files in parallel.
-  // The browser sends full maxChunkBytes slices (8 MB on Render / 3.5 MB on Vercel), and the server
-  // loops internally through Meta's smaller [start_offset, end_offset] windows over datacenter fiber.
+  // Upload each unique file ONCE (auto-deduplicated across pages) with up to 2 parallel streams.
+  // Chunk size starts at <= 4 MB for fast progress ticks and adapts dynamically (2 MB on flaky
+  // links up to 8 MB on fast Render fiber). Server loops internally through Meta windows.
   await runAsyncPool(dedupGroups, MAX_PARALLEL_UNIQUE_UPLOADS, async (group) => {
     const file = group.representative.file;
     const fieldSet = new Set(group.fields);
@@ -397,9 +493,10 @@ async function uploadViaMetaResumableAndPublish(params: {
 
     const completedForGroup: any[] = [];
     let stalledCount = 0;
+    let adaptiveChunkBytes = Math.min(maxChunkBytes, 4 * 1024 * 1024);
 
     while (activeTargets.length > 0) {
-      const step = computeNextMetaResumableStep(activeTargets, file.size, maxChunkBytes, {
+      const step = computeNextMetaResumableStep(activeTargets, file.size, adaptiveChunkBytes, {
         ignoreMetaWindowCap: true,
       });
       if (step.completedTargets.length > 0) {
@@ -408,17 +505,18 @@ async function uploadViaMetaResumableAndPublish(params: {
       if (step.done) {
         activeTargets = [];
         loadedByGroup.set(group.key, file.size);
-        emitProgress();
+        emitProgress(null);
         break;
       }
 
-      const { offset, stepSize } = step;
-      const chunk = file.slice(offset, offset + stepSize);
+      const { offset } = step;
       const compactTargets = buildCompactMetaTargetHeaderPayload(step.incompleteTargets);
 
       let attempt = 0;
+      let currentStepSize = step.stepSize;
       let chunkResult: { ok: boolean; status: number; data?: any; message?: string };
       while (true) {
+        const chunk = file.slice(offset, offset + currentStepSize);
         chunkResult = await uploadChunkViaXhr({
           url: activeChunkUrl,
           chunk,
@@ -429,14 +527,35 @@ async function uploadViaMetaResumableAndPublish(params: {
           },
           onChunkProgress: (loadedInChunk) => {
             loadedByGroup.set(group.key, Math.min(file.size, offset + loadedInChunk));
-            emitProgress();
+            emitProgress(attempt > 0 ? `Retrying chunk (${attempt + 1}/3)...` : null);
+          },
+          onWaitingForMeta: () => {
+            emitProgress('Syncing chunk with Facebook...');
           },
         });
-        if (chunkResult.ok || attempt >= 1 || (chunkResult.status !== 0 && chunkResult.status < 502)) {
+
+        const isRetryable =
+          chunkResult.status === 0 ||
+          chunkResult.status === 408 ||
+          chunkResult.status === 429 ||
+          chunkResult.status >= 502;
+        if (chunkResult.ok || attempt >= 2 || !isRetryable) {
           break;
         }
         attempt += 1;
-        await new Promise((r) => setTimeout(r, 700));
+        adaptiveChunkBytes = computeAdaptiveChunkBytes(
+          currentStepSize,
+          maxChunkBytes,
+          latestSpeedBytesPerSec,
+          true,
+        );
+        currentStepSize = Math.max(1, Math.min(adaptiveChunkBytes, file.size - offset));
+        emitProgress(
+          currentStepSize < step.stepSize
+            ? `Connection unstable — retrying smaller chunk (${attempt + 1}/3)...`
+            : `Reconnecting chunk (${attempt + 1}/3)...`,
+        );
+        await new Promise((r) => setTimeout(r, 900 * attempt));
       }
 
       if (!chunkResult.ok) {
@@ -454,6 +573,14 @@ async function uploadViaMetaResumableAndPublish(params: {
         }
         break;
       }
+
+      // Chunk succeeded cleanly — ramp chunk size up on fast links, keep modest on slow links.
+      adaptiveChunkBytes = computeAdaptiveChunkBytes(
+        adaptiveChunkBytes,
+        maxChunkBytes,
+        latestSpeedBytesPerSec,
+        false,
+      );
 
       const returnedFailedTargets: any[] = Array.isArray(chunkResult.data?.failedTargets)
         ? chunkResult.data.failedTargets
@@ -536,7 +663,7 @@ async function uploadViaMetaResumableAndPublish(params: {
     };
   }
 
-  // Finalize Meta upload_phase=finish + auto-submit + history (all 6 pages concurrently on Render)
+  // Finalize Meta upload_phase=finish + auto-submit + history (idempotent via idempotencyKey)
   params.onProgress({
     loaded: totalUniqueBytes,
     total: totalUniqueBytes,
@@ -545,18 +672,67 @@ async function uploadViaMetaResumableAndPublish(params: {
     etaSeconds: 0,
     dedupSavedBytes,
     phase: 'publishing',
+    statusNote: 'Finalizing and verifying video links on Facebook...',
   });
-  const publishRes = await fetch(activeFinishUrl, {
-    method: 'POST',
-    credentials: 'include',
-    headers: authHeaders,
-    body: JSON.stringify({
-      ...params.payload,
-      sourceMode: params.sourceMode,
-      metaReadyTargets: finalReadyTargets,
-      metaFailedTargets: allFailedTargets,
-    }),
-  });
+
+  let publishRes: Response | null = null;
+  for (let finishAttempt = 0; finishAttempt < 2; finishAttempt += 1) {
+    try {
+      const attempt = await fetch(activeFinishUrl, {
+        method: 'POST',
+        credentials: 'include',
+        headers: authHeaders,
+        signal: AbortSignal.timeout(150000),
+        body: JSON.stringify({
+          ...params.payload,
+          sourceMode: params.sourceMode,
+          metaReadyTargets: finalReadyTargets,
+          metaFailedTargets: allFailedTargets,
+        }),
+      });
+      if (
+        (attempt.status === 502 || attempt.status === 503 || attempt.status === 504) &&
+        finishAttempt === 0
+      ) {
+        params.onProgress({
+          loaded: totalUniqueBytes,
+          total: totalUniqueBytes,
+          percent: 100,
+          speedBytesPerSec: 0,
+          etaSeconds: 0,
+          dedupSavedBytes,
+          phase: 'publishing',
+          statusNote: 'Facebook responded slowly — retrying final publish...',
+        });
+        await new Promise((r) => setTimeout(r, 1200));
+        continue;
+      }
+      publishRes = attempt;
+      break;
+    } catch {
+      if (finishAttempt === 0) {
+        params.onProgress({
+          loaded: totalUniqueBytes,
+          total: totalUniqueBytes,
+          percent: 100,
+          speedBytesPerSec: 0,
+          etaSeconds: 0,
+          dedupSavedBytes,
+          phase: 'publishing',
+          statusNote: 'Reconnecting to verify published videos...',
+        });
+        await new Promise((r) => setTimeout(r, 1200));
+        continue;
+      }
+      return {
+        success: false,
+        message: 'Timed out while finalizing video on Facebook. Check Broadcast History before retrying.',
+      };
+    }
+  }
+  if (!publishRes) {
+    return { success: false, message: 'Could not finalize video publish on Facebook.' };
+  }
   const publishJson = await publishRes.json().catch(() => null);
   if (publishJson && typeof publishJson === 'object') {
     return publishJson;
