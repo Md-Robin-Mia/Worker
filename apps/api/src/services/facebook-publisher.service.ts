@@ -10,6 +10,7 @@ import {
   assertSafeExternalVideoUrl,
   buildFacebookVideoUrl,
   extractPermanentPageTokensFromAccounts,
+  inspectMetaVideoStatusResponse,
   isAllowedFacebookVideoFile,
   isFacebookVideoAlreadyDeletedError,
   maskFacebookTokenHint,
@@ -18,6 +19,8 @@ import {
   normalizeFacebookPageId,
   normalizeUrl,
   type IFacebookVideoPublishResult,
+  type MetaVideoStatusApiResponse,
+  type MetaVideoStatusCheckResult,
 } from '@newswork/shared';
 import { ENV } from '../config/env';
 import { FacebookPageModel } from '../models/FacebookPage';
@@ -151,27 +154,52 @@ export async function testFacebookPageConnection(params: {
   }
 }
 
-async function fetchVideoPermalink(
+async function fetchVideoStatusAndPermalink(
   videoId: string,
   accessToken: string,
-): Promise<string | null> {
-  try {
-    const url = new URL(
-      `https://graph.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/${encodeURIComponent(videoId)}`,
-    );
-    url.searchParams.set('fields', 'permalink_url');
-    url.searchParams.set('access_token', accessToken);
-    const res = await fetch(url.href, {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!res.ok) return null;
-    const data = (await res.json().catch(() => null)) as { permalink_url?: string } | null;
-    return data?.permalink_url || null;
-  } catch {
-    return null;
+  options?: { expectPublished?: boolean; maxPolls?: number; delayMs?: number },
+): Promise<MetaVideoStatusCheckResult> {
+  const expectPublished = options?.expectPublished !== false;
+  const maxPolls = options?.maxPolls ?? 3;
+  const delayMs = options?.delayMs ?? 2500;
+  let lastResult: MetaVideoStatusCheckResult = {
+    state: 'unknown',
+    permalinkUrl: null,
+    error: null,
+    videoStatus: null,
+  };
+
+  for (let attempt = 0; attempt < maxPolls; attempt += 1) {
+    if (attempt > 0) {
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
+    try {
+      const url = new URL(
+        `https://graph.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/${encodeURIComponent(videoId)}`,
+      );
+      url.searchParams.set('fields', 'permalink_url,published,status');
+      url.searchParams.set('access_token', accessToken);
+      const res = await fetch(url.href, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!res.ok) break;
+      const data = (await res.json().catch(() => null)) as MetaVideoStatusApiResponse | null;
+      lastResult = inspectMetaVideoStatusResponse(data, expectPublished);
+      if (
+        lastResult.state === 'ready' ||
+        lastResult.state === 'error' ||
+        lastResult.state === 'unpublished' ||
+        lastResult.state === 'unknown'
+      ) {
+        return lastResult;
+      }
+    } catch {
+      break;
+    }
   }
+  return lastResult;
 }
 
 async function resolveOrCreateFacebookPageRecord(
@@ -349,8 +377,19 @@ export async function publishVideoToSingleFacebookPage(
     };
   }
 
-  const permalink = await fetchVideoPermalink(fbVideoId, accessToken);
-  const publishedUrl = buildFacebookVideoUrl(cleanId, fbVideoId, permalink);
+  const statusCheck = await fetchVideoStatusAndPermalink(fbVideoId, accessToken, {
+    expectPublished: payload.status === 'publish',
+    maxPolls: 2,
+    delayMs: 2000,
+  });
+  if (statusCheck.state === 'error' || statusCheck.state === 'unpublished') {
+    return {
+      success: false,
+      fbVideoId,
+      error: statusCheck.error || 'Facebook rejected or hid this video after upload.',
+    };
+  }
+  const publishedUrl = buildFacebookVideoUrl(cleanId, fbVideoId, statusCheck.permalinkUrl);
 
   return {
     success: true,
@@ -1159,7 +1198,7 @@ export async function exchangeAndSyncPermanentFacebookTokensService(params: {
   };
 }
 
-export const MAX_API_META_CHUNK_BYTES = 8 * 1024 * 1024;
+export const MAX_API_META_CHUNK_BYTES = 4 * 1024 * 1024;
 
 export interface ApiMetaResumableTargetSession {
   field: string;
@@ -1408,24 +1447,43 @@ export async function transferMetaResumableChunkService(params: {
   const updatedTargets: ApiMetaResumableTargetSession[] = [];
   const failedTargets: ApiMetaResumableFailedTarget[] = [];
 
+  const sharedChunkBlob = new Blob([new Uint8Array(params.chunkBytes)], {
+    type: 'application/octet-stream',
+  });
+
   await runWithConcurrency(params.targets, 6, async (target) => {
     const doc = docById.get(target.pageConfigId);
+    const resolvedPageName = doc?.name || target.pageName || target.fbPageId;
+    const resolvedPageUrl = doc?.pageUrl || target.pageUrl || '';
+    const resolvedLinkedId = doc?.linkedFacebookPageId
+      ? String(doc.linkedFacebookPageId)
+      : target.linkedFacebookPageId || null;
+
     if (!doc || !doc.encryptedAccessToken) {
       failedTargets.push({
         pageConfigId: target.pageConfigId,
-        pageName: target.pageName,
+        pageName: resolvedPageName,
         fbPageId: target.fbPageId,
-        pageUrl: target.pageUrl,
-        linkedFacebookPageId: target.linkedFacebookPageId || null,
+        pageUrl: resolvedPageUrl,
+        linkedFacebookPageId: resolvedLinkedId,
         error: 'Page configuration or Access Token no longer available.',
       });
       return;
     }
 
     const expectedStart = Number(target.startOffset || 0);
-    if (expectedStart > params.offset) {
-      // Meta already holds this byte range
-      updatedTargets.push(target);
+    const targetEnd = Number(target.endOffset || 0);
+    const alreadyComplete =
+      (target.fileSize > 0 && expectedStart >= target.fileSize) ||
+      (targetEnd > 0 && expectedStart >= targetEnd);
+    if (alreadyComplete || expectedStart > params.offset) {
+      // Meta already holds this byte range (or completed this upload session)
+      updatedTargets.push({
+        ...target,
+        pageName: resolvedPageName,
+        pageUrl: resolvedPageUrl,
+        linkedFacebookPageId: resolvedLinkedId,
+      });
       return;
     }
 
@@ -1437,11 +1495,7 @@ export async function transferMetaResumableChunkService(params: {
       form.append('upload_phase', 'transfer');
       form.append('upload_session_id', target.uploadSessionId);
       form.append('start_offset', String(params.offset));
-      form.append(
-        'video_file_chunk',
-        new Blob([new Uint8Array(params.chunkBytes)], { type: 'application/octet-stream' }),
-        target.fileName || 'video.mp4',
-      );
+      form.append('video_file_chunk', sharedChunkBlob, 'chunk.bin');
 
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -1452,30 +1506,39 @@ export async function transferMetaResumableChunkService(params: {
       if (!res.ok) {
         failedTargets.push({
           pageConfigId: target.pageConfigId,
-          pageName: target.pageName,
+          pageName: resolvedPageName,
           fbPageId: target.fbPageId,
-          pageUrl: target.pageUrl,
-          linkedFacebookPageId: target.linkedFacebookPageId || null,
+          pageUrl: resolvedPageUrl,
+          linkedFacebookPageId: resolvedLinkedId,
           error: formatGraphError(res.status, text),
         });
         return;
       }
 
       const json = JSON.parse(text) as { start_offset?: string | number; end_offset?: string | number };
-      const nextStart = Number(json.start_offset ?? params.offset + params.chunkBytes.length);
-      const nextEnd = Number(json.end_offset ?? target.fileSize);
+      const parsedStart = json.start_offset !== undefined ? Number(json.start_offset) : NaN;
+      const parsedEnd = json.end_offset !== undefined ? Number(json.end_offset) : NaN;
+      const nextStart = Number.isFinite(parsedStart)
+        ? parsedStart
+        : params.offset + params.chunkBytes.length;
+      const nextEnd = Number.isFinite(parsedEnd) && parsedEnd >= nextStart
+        ? parsedEnd
+        : target.fileSize;
       updatedTargets.push({
         ...target,
-        startOffset: Number.isFinite(nextStart) ? nextStart : params.offset + params.chunkBytes.length,
-        endOffset: Number.isFinite(nextEnd) && nextEnd > 0 ? nextEnd : target.fileSize,
+        pageName: resolvedPageName,
+        pageUrl: resolvedPageUrl,
+        linkedFacebookPageId: resolvedLinkedId,
+        startOffset: nextStart,
+        endOffset: nextEnd,
       });
     } catch (err: any) {
       failedTargets.push({
         pageConfigId: target.pageConfigId,
-        pageName: target.pageName,
+        pageName: resolvedPageName,
         fbPageId: target.fbPageId,
-        pageUrl: target.pageUrl,
-        linkedFacebookPageId: target.linkedFacebookPageId || null,
+        pageUrl: resolvedPageUrl,
+        linkedFacebookPageId: resolvedLinkedId,
         error: err?.message || 'Chunk transfer to Facebook failed.',
       });
     }
@@ -1499,6 +1562,7 @@ export async function transferMetaResumableChunkService(params: {
 
 export async function finalizeMetaResumableBroadcastService(params: {
   pageConfigIds: string[];
+  pageVideoUrls?: Record<string, string>;
   readyTargets: ApiMetaResumableTargetSession[];
   failedTargets: ApiMetaResumableFailedTarget[];
   title: string;
@@ -1525,11 +1589,13 @@ export async function finalizeMetaResumableBroadcastService(params: {
   const docById = new Map(docs.map((d) => [d._id.toString(), d]));
   const readyByPage = new Map(params.readyTargets.map((t) => [t.pageConfigId, t]));
   const failedByPage = new Map(params.failedTargets.map((t) => [t.pageConfigId, t]));
+  const pageUrls = params.pageVideoUrls || {};
 
   return runWithConcurrency(docs, VIDEO_BROADCAST_CONCURRENCY, async (page) => {
     const pageId = page._id.toString();
     const ready = readyByPage.get(pageId);
     const preFailed = failedByPage.get(pageId);
+    const customUrl = typeof pageUrls[pageId] === 'string' ? pageUrls[pageId].trim() : '';
 
     const item: IFacebookVideoPublishResult = {
       pageConfigId: pageId,
@@ -1549,6 +1615,59 @@ export async function finalizeMetaResumableBroadcastService(params: {
       linkedFacebookPageId: page.linkedFacebookPageId ? String(page.linkedFacebookPageId) : null,
       submitMessage: null,
     };
+
+    if (!ready && !customUrl) {
+      item.publishError = preFailed?.error || 'Video upload did not complete for this page.';
+      return item;
+    }
+
+    if (!ready && customUrl) {
+      try {
+        const urlOutcome = await publishVideoToSingleFacebookPage(page, {
+          title: params.title.trim(),
+          description: params.description,
+          videoUrl: customUrl,
+          status: params.status,
+        });
+        if (!urlOutcome.success || !urlOutcome.publishedUrl) {
+          item.publishError = urlOutcome.error || 'Failed to publish video URL to Facebook.';
+          return item;
+        }
+        item.publishSuccess = true;
+        item.fbVideoId = urlOutcome.fbVideoId || null;
+        item.publishedUrl = urlOutcome.publishedUrl;
+        item.fbStatus = urlOutcome.fbStatus || params.status;
+        page.lastStatus = 'connected';
+        page.lastError = null;
+        page.lastCheckedAt = new Date();
+        await page.save().catch(() => null);
+        if (params.autoSubmit && params.status === 'publish') {
+          item.autoSubmitAttempted = true;
+          try {
+            const sub = await autoSubmitPublishedVideo({
+              pageConfig: page,
+              title: params.title.trim(),
+              publishedUrl: urlOutcome.publishedUrl,
+              category: params.category,
+              creditUser: params.creditUser,
+              ipAddress: params.ipAddress,
+              userAgent: params.userAgent,
+            });
+            item.submitSuccess = sub.submitSuccess;
+            item.submissionId = sub.submissionId || null;
+            item.linkedFacebookPageId = sub.linkedFacebookPageId || item.linkedFacebookPageId;
+            item.submitMessage = sub.submitMessage;
+          } catch (subErr: any) {
+            item.submitSuccess = false;
+            item.submitMessage =
+              subErr?.message || 'Posted to Facebook, but auto-submit failed';
+          }
+        }
+      } catch (err: any) {
+        item.publishError = err?.message || 'Failed to publish video URL to Facebook.';
+      }
+      return item;
+    }
 
     if (!ready) {
       item.publishError = preFailed?.error || 'Video upload did not complete for this page.';
@@ -1598,14 +1717,54 @@ export async function finalizeMetaResumableBroadcastService(params: {
         return item;
       }
 
-      const fbVideoId = ready.videoId;
-      const permalink = await fetchVideoPermalink(fbVideoId, token);
-      const publishedUrl = buildFacebookVideoUrl(cleanId, fbVideoId, permalink);
+      let finishJson: { success?: boolean; id?: string } = {};
+      try {
+        finishJson = JSON.parse(text) as { success?: boolean; id?: string };
+      } catch {
+        finishJson = {};
+      }
+      if (finishJson.success === false) {
+        const errMsg = 'Meta Graph API rejected the video during finalization (success: false).';
+        item.publishError = errMsg;
+        doc.lastStatus = 'error';
+        doc.lastError = errMsg;
+        doc.lastCheckedAt = new Date();
+        await doc.save().catch(() => null);
+        return item;
+      }
+
+      const fbVideoId = finishJson.id ? String(finishJson.id) : ready.videoId;
+      if (!fbVideoId) {
+        item.publishError = 'Meta Graph API finalized the upload without returning a video ID.';
+        return item;
+      }
+      const statusCheck = await fetchVideoStatusAndPermalink(fbVideoId, token, {
+        expectPublished: params.status === 'publish',
+        maxPolls: 3,
+        delayMs: 2500,
+      });
+      if (statusCheck.state === 'error' || statusCheck.state === 'unpublished') {
+        const errMsg = statusCheck.error || 'Facebook rejected or hid this video after upload.';
+        item.fbVideoId = fbVideoId;
+        item.publishError = errMsg;
+        doc.lastStatus = 'error';
+        doc.lastError = errMsg;
+        doc.lastCheckedAt = new Date();
+        await doc.save().catch(() => null);
+        return item;
+      }
+
+      const publishedUrl = buildFacebookVideoUrl(cleanId, fbVideoId, statusCheck.permalinkUrl);
 
       item.publishSuccess = true;
       item.fbVideoId = fbVideoId;
       item.publishedUrl = publishedUrl;
       item.fbStatus = params.status;
+
+      const processingNote =
+        statusCheck.state === 'processing'
+          ? ' (Facebook is still processing — link may take 1–5 min to appear)'
+          : '';
 
       doc.lastStatus = 'connected';
       doc.lastError = null;
@@ -1614,19 +1773,26 @@ export async function finalizeMetaResumableBroadcastService(params: {
 
       if (params.autoSubmit && params.status === 'publish') {
         item.autoSubmitAttempted = true;
-        const submitOutcome = await autoSubmitPublishedVideo({
-          pageConfig: doc,
-          title: params.title.trim(),
-          publishedUrl,
-          category: params.category,
-          creditUser: params.creditUser,
-          ipAddress: params.ipAddress,
-          userAgent: params.userAgent,
-        });
-        item.submitSuccess = submitOutcome.submitSuccess;
-        item.submissionId = submitOutcome.submissionId || null;
-        item.linkedFacebookPageId = submitOutcome.linkedFacebookPageId || item.linkedFacebookPageId;
-        item.submitMessage = submitOutcome.submitMessage;
+        try {
+          const submitOutcome = await autoSubmitPublishedVideo({
+            pageConfig: doc,
+            title: params.title.trim(),
+            publishedUrl,
+            category: params.category,
+            creditUser: params.creditUser,
+            ipAddress: params.ipAddress,
+            userAgent: params.userAgent,
+          });
+          item.submitSuccess = submitOutcome.submitSuccess;
+          item.submissionId = submitOutcome.submissionId || null;
+          item.linkedFacebookPageId = submitOutcome.linkedFacebookPageId || item.linkedFacebookPageId;
+          item.submitMessage = `${submitOutcome.submitMessage}${processingNote}`;
+        } catch (subErr: any) {
+          item.submitSuccess = false;
+          item.submitMessage = `${subErr?.message || 'Posted to Facebook, but auto-submit failed'}${processingNote}`;
+        }
+      } else if (processingNote) {
+        item.submitMessage = `Uploaded to Facebook${processingNote}`;
       }
     } catch (err: any) {
       item.publishError = err?.message || 'Failed finalizing video on Facebook.';

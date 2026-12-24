@@ -16,6 +16,7 @@ import {
   buildFacebookVideoUrl,
   canUserEditFacebookVideoBroadcast,
   extractPermanentPageTokensFromAccounts,
+  inspectMetaVideoStatusResponse,
   isAllowedFacebookVideoFile,
   isFacebookVideoAlreadyDeletedError,
   maskFacebookTokenHint,
@@ -31,6 +32,8 @@ import {
   type IFacebookPublisherPage,
   type IFacebookVideoBroadcast,
   type IFacebookVideoPublishResult,
+  type MetaVideoStatusApiResponse,
+  type MetaVideoStatusCheckResult,
 } from '@newswork/shared';
 import {
   extractAuthHeaders,
@@ -631,24 +634,52 @@ async function testGraphPageToken(fbPageId: string, accessToken: string) {
   };
 }
 
-async function fetchVideoPermalink(videoId: string, accessToken: string): Promise<string | null> {
-  try {
-    const url = new URL(
-      `https://graph.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/${encodeURIComponent(videoId)}`,
-    );
-    url.searchParams.set('fields', 'permalink_url');
-    url.searchParams.set('access_token', accessToken);
-    const res = await fetch(url.href, {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!res.ok) return null;
-    const data = (await res.json().catch(() => null)) as { permalink_url?: string } | null;
-    return data?.permalink_url || null;
-  } catch {
-    return null;
+async function fetchVideoStatusAndPermalink(
+  videoId: string,
+  accessToken: string,
+  options?: { expectPublished?: boolean; maxPolls?: number; delayMs?: number },
+): Promise<MetaVideoStatusCheckResult> {
+  const expectPublished = options?.expectPublished !== false;
+  const maxPolls = options?.maxPolls ?? 3;
+  const delayMs = options?.delayMs ?? 2500;
+  let lastResult: MetaVideoStatusCheckResult = {
+    state: 'unknown',
+    permalinkUrl: null,
+    error: null,
+    videoStatus: null,
+  };
+
+  for (let attempt = 0; attempt < maxPolls; attempt += 1) {
+    if (attempt > 0) {
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
+    try {
+      const url = new URL(
+        `https://graph.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/${encodeURIComponent(videoId)}`,
+      );
+      url.searchParams.set('fields', 'permalink_url,published,status');
+      url.searchParams.set('access_token', accessToken);
+      const res = await fetch(url.href, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!res.ok) break;
+      const data = (await res.json().catch(() => null)) as MetaVideoStatusApiResponse | null;
+      lastResult = inspectMetaVideoStatusResponse(data, expectPublished);
+      if (
+        lastResult.state === 'ready' ||
+        lastResult.state === 'error' ||
+        lastResult.state === 'unpublished' ||
+        lastResult.state === 'unknown'
+      ) {
+        return lastResult;
+      }
+    } catch {
+      break;
+    }
   }
+  return lastResult;
 }
 
 export async function fallbackListFbPages(req: NextRequest, user: SessionUser) {
@@ -1580,8 +1611,21 @@ export async function fallbackPublishVideoBroadcast(
         if (!fbVideoId) {
           throw new Error('Facebook accepted the request without returning a video ID.');
         }
-        const permalink = await fetchVideoPermalink(fbVideoId, token);
-        const publishedUrl = buildFacebookVideoUrl(cleanId, fbVideoId, permalink);
+        const statusCheck = await fetchVideoStatusAndPermalink(fbVideoId, token, {
+          expectPublished: parsedMeta.data.status === 'publish',
+          maxPolls: 2,
+          delayMs: 2000,
+        });
+        if (statusCheck.state === 'error' || statusCheck.state === 'unpublished') {
+          const errMsg = statusCheck.error || 'Facebook rejected or hid this video after upload.';
+          item.fbVideoId = fbVideoId;
+          item.publishError = errMsg;
+          page.lastStatus = 'error';
+          page.lastError = errMsg;
+          page.lastCheckedAt = new Date().toISOString();
+          return item;
+        }
+        const publishedUrl = buildFacebookVideoUrl(cleanId, fbVideoId, statusCheck.permalinkUrl);
 
         item.publishSuccess = true;
         item.fbVideoId = fbVideoId;
@@ -2226,16 +2270,39 @@ export async function transferMetaResumableChunk(
   const updatedTargets: MetaResumableTargetSession[] = [];
   const failedTargets: MetaResumableFailedTarget[] = [];
 
+  const sharedChunkBlob = new Blob([options.chunkBytes], {
+    type: 'application/octet-stream',
+  });
+
   await runWithConcurrency(options.targets, 6, async (target) => {
     const page = pageById.get(target.pageConfigId) || pageByFbId.get(target.fbPageId);
+    const resolvedPageName = page?.name || target.pageName || target.fbPageId;
+    const resolvedPageUrl = page?.pageUrl || target.pageUrl || '';
+    const resolvedLinkedId = page?.linkedFacebookPageId || target.linkedFacebookPageId || null;
+
     if (!page || !page.encryptedAccessToken) {
       failedTargets.push({
         pageConfigId: target.pageConfigId,
-        pageName: target.pageName,
+        pageName: resolvedPageName,
         fbPageId: target.fbPageId,
-        pageUrl: target.pageUrl,
-        linkedFacebookPageId: target.linkedFacebookPageId || null,
+        pageUrl: resolvedPageUrl,
+        linkedFacebookPageId: resolvedLinkedId,
         error: 'Page Access Token missing or page inactive.',
+      });
+      return;
+    }
+
+    const expectedStart = Number(target.startOffset || 0);
+    const targetEnd = Number(target.endOffset || 0);
+    const alreadyComplete =
+      (target.fileSize > 0 && expectedStart >= target.fileSize) ||
+      (targetEnd > 0 && expectedStart >= targetEnd);
+    if (alreadyComplete || expectedStart > options.offset) {
+      updatedTargets.push({
+        ...target,
+        pageName: resolvedPageName,
+        pageUrl: resolvedPageUrl,
+        linkedFacebookPageId: resolvedLinkedId,
       });
       return;
     }
@@ -2248,11 +2315,7 @@ export async function transferMetaResumableChunk(
       form.append('upload_phase', 'transfer');
       form.append('upload_session_id', target.uploadSessionId);
       form.append('start_offset', String(options.offset));
-      form.append(
-        'video_file_chunk',
-        new Blob([options.chunkBytes], { type: 'application/octet-stream' }),
-        'chunk.bin',
-      );
+      form.append('video_file_chunk', sharedChunkBlob, 'chunk.bin');
 
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -2263,10 +2326,10 @@ export async function transferMetaResumableChunk(
       if (!res.ok) {
         failedTargets.push({
           pageConfigId: target.pageConfigId,
-          pageName: target.pageName,
+          pageName: resolvedPageName,
           fbPageId: target.fbPageId,
-          pageUrl: target.pageUrl,
-          linkedFacebookPageId: target.linkedFacebookPageId || null,
+          pageUrl: resolvedPageUrl,
+          linkedFacebookPageId: resolvedLinkedId,
           error: formatGraphError(res.status, text),
         });
         return;
@@ -2277,18 +2340,28 @@ export async function transferMetaResumableChunk(
         end_offset?: string | number;
       };
       const expectedNext = options.offset + options.chunkBytes.byteLength;
+      const parsedStart = data.start_offset !== undefined ? Number(data.start_offset) : NaN;
+      const parsedEnd = data.end_offset !== undefined ? Number(data.end_offset) : NaN;
+      const nextStart = Number.isFinite(parsedStart) ? parsedStart : expectedNext;
+      const nextEnd =
+        Number.isFinite(parsedEnd) && parsedEnd >= nextStart
+          ? parsedEnd
+          : Math.min(target.fileSize, nextStart + MAX_META_PROXY_CHUNK_BYTES);
       updatedTargets.push({
         ...target,
-        startOffset: Number(data.start_offset ?? expectedNext),
-        endOffset: Number(data.end_offset ?? Math.min(target.fileSize, expectedNext + MAX_META_PROXY_CHUNK_BYTES)),
+        pageName: resolvedPageName,
+        pageUrl: resolvedPageUrl,
+        linkedFacebookPageId: resolvedLinkedId,
+        startOffset: nextStart,
+        endOffset: nextEnd,
       });
     } catch (err: any) {
       failedTargets.push({
         pageConfigId: target.pageConfigId,
-        pageName: target.pageName,
+        pageName: resolvedPageName,
         fbPageId: target.fbPageId,
-        pageUrl: target.pageUrl,
-        linkedFacebookPageId: target.linkedFacebookPageId || null,
+        pageUrl: resolvedPageUrl,
+        linkedFacebookPageId: resolvedLinkedId,
         error: err?.message || 'Chunk upload to Facebook failed.',
       });
     }
@@ -2482,7 +2555,20 @@ export async function finishMetaResumableBroadcast(
             page.lastCheckedAt = new Date().toISOString();
             return item;
           }
-          const finishJson = JSON.parse(text) as { success?: boolean; id?: string };
+          let finishJson: { success?: boolean; id?: string } = {};
+          try {
+            finishJson = JSON.parse(text) as { success?: boolean; id?: string };
+          } catch {
+            finishJson = {};
+          }
+          if (finishJson.success === false) {
+            const errMsg = 'Meta Graph API rejected the video during finalization (success: false).';
+            item.publishError = errMsg;
+            page.lastStatus = 'error';
+            page.lastError = errMsg;
+            page.lastCheckedAt = new Date().toISOString();
+            return item;
+          }
           if (finishJson.id) fbVideoId = String(finishJson.id);
         } else if (customUrl) {
           const params = new URLSearchParams();
@@ -2526,8 +2612,25 @@ export async function finishMetaResumableBroadcast(
           throw new Error('Facebook accepted the upload without returning a video ID.');
         }
 
-        const permalink = await fetchVideoPermalink(fbVideoId, token);
-        const publishedUrl = buildFacebookVideoUrl(cleanId, fbVideoId, permalink);
+        const statusCheck = await fetchVideoStatusAndPermalink(fbVideoId, token, {
+          expectPublished: parsedMeta.data.status === 'publish',
+          maxPolls: 3,
+          delayMs: 2500,
+        });
+        if (statusCheck.state === 'error' || statusCheck.state === 'unpublished') {
+          const errMsg = statusCheck.error || 'Facebook rejected or hid this video after upload.';
+          item.fbVideoId = fbVideoId;
+          item.publishError = errMsg;
+          page.lastStatus = 'error';
+          page.lastError = errMsg;
+          page.lastCheckedAt = new Date().toISOString();
+          return item;
+        }
+        const publishedUrl = buildFacebookVideoUrl(cleanId, fbVideoId, statusCheck.permalinkUrl);
+        if (statusCheck.state === 'processing') {
+          item.submitMessage =
+            'Uploaded to Facebook (still processing — link may take 1–5 min to appear)';
+        }
 
         item.publishSuccess = true;
         item.fbVideoId = fbVideoId;

@@ -1114,6 +1114,7 @@ export async function finishMetaResumableVideoUpload(
       creditWorkerId,
       idempotencyKey,
       sourceMode = 'upload',
+      pageVideoUrls = {},
       metaReadyTargets = [],
       metaFailedTargets = [],
     } = req.body || {};
@@ -1164,6 +1165,8 @@ export async function finishMetaResumableVideoUpload(
 
     const results = await finalizeMetaResumableBroadcastService({
       pageConfigIds: Array.isArray(pageConfigIds) ? pageConfigIds.map(String) : [],
+      pageVideoUrls:
+        pageVideoUrls && typeof pageVideoUrls === 'object' ? pageVideoUrls : {},
       readyTargets: Array.isArray(metaReadyTargets) ? metaReadyTargets : [],
       failedTargets: Array.isArray(metaFailedTargets) ? metaFailedTargets : [],
       title: String(title).trim(),

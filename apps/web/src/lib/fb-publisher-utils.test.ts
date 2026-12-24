@@ -14,6 +14,7 @@ import {
   formatVideoDuration,
   formatVideoFileSize,
   getFacebookGraphErrorActionHint,
+  inspectMetaVideoStatusResponse,
   isAllowedFacebookVideoFile,
   isFacebookVideoAlreadyDeletedError,
   maskFacebookTokenHint,
@@ -37,10 +38,13 @@ import {
 } from './fb-chunk-upload';
 import { stampWatermarkOnVideoBuffer } from './video-watermark';
 import {
+  buildCompactMetaTargetHeaderPayload,
+  computeNextMetaResumableStep,
   formatUploadEta,
   formatUploadSpeed,
   getFileDedupKey,
   groupUploadFilesForDedup,
+  isMetaResumableTargetComplete,
   runAsyncPool,
   summarizeUploadDedup,
 } from './fb-upload-speed';
@@ -612,6 +616,121 @@ describe('Facebook Multi-Page Video Auto-Post helpers', () => {
     assert.equal(formatUploadSpeed(512 * 1024), '512 KB/s');
     assert.equal(formatUploadEta(100 * 1024 * 1024, 10 * 1024 * 1024), '~10s left');
     assert.equal(formatUploadEta(750 * 1024 * 1024, 10 * 1024 * 1024), '~1m 15s left');
+  });
+
+  it('tracks Meta resumable upload offsets accurately, detects completion, and strips UTF-8 header bloat', () => {
+    const fileSize = 10 * 1024 * 1024;
+    const maxChunk = 4 * 1024 * 1024;
+    const makeTarget = (id: string, startOffset: number, endOffset: number) => ({
+      field: `page:${id}`,
+      pageConfigId: id,
+      fbPageId: `10000000000${id}`,
+      uploadSessionId: `sess-${id}`,
+      videoId: `vid-${id}`,
+      fileSize,
+      startOffset,
+      endOffset,
+      pageName: 'প্রতিদিনের বাংলাদেশ ২৪ নিউজ',
+      pageUrl: 'https://www.facebook.com/protidinerbangladesh24',
+      fileName: 'ব্রেকিং_নিউজ_ঢাকা_লাইভ_২০২৬_রিপোর্ট.mp4',
+    });
+
+    assert.equal(isMetaResumableTargetComplete(makeTarget('1', 0, maxChunk), fileSize), false);
+    assert.equal(isMetaResumableTargetComplete(makeTarget('1', fileSize, fileSize), fileSize), true);
+    assert.equal(isMetaResumableTargetComplete(makeTarget('1', 5000000, 5000000), fileSize), true);
+
+    // Partial chunk rewind: target 2 only accepted 1.5 MB while target 1 accepted 4 MB
+    const step = computeNextMetaResumableStep(
+      [
+        makeTarget('1', 4 * 1024 * 1024, 8 * 1024 * 1024),
+        makeTarget('2', 1.5 * 1024 * 1024, 3.5 * 1024 * 1024),
+        makeTarget('3', fileSize, fileSize),
+      ],
+      fileSize,
+      maxChunk,
+    );
+    assert.equal(step.done, false);
+    assert.equal(step.completedTargets.length, 1);
+    assert.equal(step.completedTargets[0].pageConfigId, '3');
+    assert.equal(step.offset, 1.5 * 1024 * 1024);
+    assert.equal(step.stepSize, 2 * 1024 * 1024);
+    assert.equal(step.incompleteTargets.length, 2);
+
+    // All completed stops cleanly with stepSize=0 (no bogus 256 KB duplicate chunk)
+    const doneStep = computeNextMetaResumableStep(
+      [makeTarget('1', fileSize, fileSize), makeTarget('2', fileSize, fileSize)],
+      fileSize,
+      maxChunk,
+    );
+    assert.equal(doneStep.done, true);
+    assert.equal(doneStep.stepSize, 0);
+    assert.equal(doneStep.completedTargets.length, 2);
+
+    // Compact header strips Bangla pageName / fileName / pageUrl
+    const compact = buildCompactMetaTargetHeaderPayload([makeTarget('1', 0, maxChunk)]);
+    const encoded = encodeURIComponent(JSON.stringify(compact));
+    assert.equal('fileName' in compact[0], false);
+    assert.equal('pageName' in compact[0], false);
+    assert.equal('pageUrl' in compact[0], false);
+    assert.ok(encoded.length < 350);
+  });
+
+  it('classifies Meta video status responses to catch processing errors and unpublished videos', () => {
+    const ready = inspectMetaVideoStatusResponse(
+      {
+        permalink_url: '/PageOne/videos/12345/',
+        published: true,
+        status: {
+          video_status: 'ready',
+          uploading_phase: { status: 'complete' },
+          processing_phase: { status: 'complete' },
+          publishing_phase: { status: 'complete' },
+        },
+      },
+      true,
+    );
+    assert.equal(ready.state, 'ready');
+    assert.equal(ready.permalinkUrl, '/PageOne/videos/12345/');
+
+    const processing = inspectMetaVideoStatusResponse(
+      {
+        status: {
+          video_status: 'processing',
+          uploading_phase: { status: 'complete' },
+          processing_phase: { status: 'in_progress' },
+        },
+      },
+      true,
+    );
+    assert.equal(processing.state, 'processing');
+
+    const badCodec = inspectMetaVideoStatusResponse(
+      {
+        status: {
+          video_status: 'error',
+          processing_phase: {
+            status: 'error',
+            errors: [{ code: 351, message: 'Corrupted video stream' }],
+          },
+        },
+      },
+      true,
+    );
+    assert.equal(badCodec.state, 'error');
+    assert.match(badCodec.error || '', /code 351: Corrupted video stream/i);
+
+    const unpublished = inspectMetaVideoStatusResponse(
+      {
+        published: false,
+        status: {
+          video_status: 'ready',
+          publishing_phase: { status: 'complete' },
+        },
+      },
+      true,
+    );
+    assert.equal(unpublished.state, 'unpublished');
+    assert.match(unpublished.error || '', /unpublished\/draft/i);
   });
 });
 

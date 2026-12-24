@@ -801,3 +801,125 @@ export function getFacebookGraphErrorActionHint(rawError?: string | null): strin
   }
   return null;
 }
+
+export interface MetaVideoPhaseStatus {
+  status?: string;
+  errors?: Array<{ message?: string; code?: number } | string>;
+  publish_status?: string;
+}
+
+export interface MetaVideoStatusApiResponse {
+  permalink_url?: string;
+  published?: boolean;
+  status?: {
+    video_status?: string;
+    uploading_phase?: MetaVideoPhaseStatus;
+    processing_phase?: MetaVideoPhaseStatus;
+    publishing_phase?: MetaVideoPhaseStatus;
+  };
+}
+
+export interface MetaVideoStatusCheckResult {
+  state: 'ready' | 'processing' | 'error' | 'unpublished' | 'unknown';
+  permalinkUrl: string | null;
+  error: string | null;
+  videoStatus: string | null;
+}
+
+function extractPhaseErrorText(phase?: MetaVideoPhaseStatus): string | null {
+  if (!phase) return null;
+  if (Array.isArray(phase.errors) && phase.errors.length > 0) {
+    const first = phase.errors[0];
+    if (typeof first === 'string' && first.trim()) return first.trim();
+    if (first && typeof first === 'object' && typeof first.message === 'string' && first.message.trim()) {
+      return `${first.code ? `code ${first.code}: ` : ''}${first.message.trim()}`;
+    }
+  }
+  return null;
+}
+
+export function inspectMetaVideoStatusResponse(
+  data: MetaVideoStatusApiResponse | null | undefined,
+  expectPublished = true,
+): MetaVideoStatusCheckResult {
+  if (!data || typeof data !== 'object') {
+    return { state: 'unknown', permalinkUrl: null, error: null, videoStatus: null };
+  }
+
+  const permalinkUrl =
+    typeof data.permalink_url === 'string' && data.permalink_url.trim()
+      ? data.permalink_url.trim()
+      : null;
+
+  const st = data.status;
+  const videoStatus =
+    typeof st?.video_status === 'string' && st.video_status.trim()
+      ? st.video_status.trim().toLowerCase()
+      : null;
+
+  const uploading = st?.uploading_phase;
+  const processing = st?.processing_phase;
+  const publishing = st?.publishing_phase;
+
+  const uploadingStatus = String(uploading?.status || '').toLowerCase();
+  const processingStatus = String(processing?.status || '').toLowerCase();
+  const publishingStatus = String(publishing?.status || '').toLowerCase();
+
+  if (
+    videoStatus === 'error' ||
+    uploadingStatus === 'error' ||
+    processingStatus === 'error' ||
+    publishingStatus === 'error'
+  ) {
+    const detail =
+      extractPhaseErrorText(publishing) ||
+      extractPhaseErrorText(processing) ||
+      extractPhaseErrorText(uploading) ||
+      (uploadingStatus === 'error'
+        ? 'Facebook reported an upload error (incomplete or corrupted video bytes).'
+        : processingStatus === 'error'
+          ? 'Facebook failed to process this video (check codec H.264/MP4 or file integrity).'
+          : 'Facebook failed to publish this video to the page.');
+    return {
+      state: 'error',
+      permalinkUrl,
+      error: `Meta video rejected: ${detail}`,
+      videoStatus,
+    };
+  }
+
+  if (
+    videoStatus === 'processing' ||
+    uploadingStatus === 'in_progress' ||
+    processingStatus === 'in_progress' ||
+    publishingStatus === 'in_progress'
+  ) {
+    return { state: 'processing', permalinkUrl, error: null, videoStatus };
+  }
+
+  if (videoStatus === 'ready') {
+    if (expectPublished && data.published === false) {
+      return {
+        state: 'unpublished',
+        permalinkUrl,
+        error:
+          'Facebook finished processing this video, but left it unpublished/draft instead of live. Check Meta Page publishing permissions or App Live Mode.',
+        videoStatus,
+      };
+    }
+    return { state: 'ready', permalinkUrl, error: null, videoStatus };
+  }
+
+  if (expectPublished && data.published === false && publishingStatus === 'complete') {
+    return {
+      state: 'unpublished',
+      permalinkUrl,
+      error:
+        'Facebook completed publishing as unpublished/draft instead of live. Check Meta Page permissions or App Live Mode.',
+      videoStatus,
+    };
+  }
+
+  return { state: 'unknown', permalinkUrl, error: null, videoStatus };
+}
+

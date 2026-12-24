@@ -105,3 +105,119 @@ export function formatUploadEta(remainingBytes: number, bytesPerSec: number): st
   const secs = seconds % 60;
   return secs > 0 ? `~${mins}m ${secs}s left` : `~${mins}m left`;
 }
+
+export interface MetaResumableOffsetTarget {
+  field: string;
+  pageConfigId: string;
+  fbPageId: string;
+  uploadSessionId: string;
+  videoId: string;
+  fileSize: number;
+  startOffset: number;
+  endOffset: number;
+  pageName?: string;
+  pageUrl?: string;
+  linkedFacebookPageId?: string | null;
+  fileName?: string;
+}
+
+export function isMetaResumableTargetComplete(
+  target: Pick<MetaResumableOffsetTarget, 'startOffset' | 'endOffset'>,
+  fileSize: number,
+): boolean {
+  const start = Number(target.startOffset);
+  const end = Number(target.endOffset);
+  if (!Number.isFinite(start) || start < 0) return false;
+  if (fileSize > 0 && start >= fileSize) return true;
+  if (Number.isFinite(end) && end > 0 && start >= end) return true;
+  return false;
+}
+
+export function computeNextMetaResumableStep<T extends MetaResumableOffsetTarget>(
+  targets: T[],
+  fileSize: number,
+  maxChunkBytes: number,
+): {
+  done: boolean;
+  offset: number;
+  stepSize: number;
+  completedTargets: T[];
+  incompleteTargets: T[];
+} {
+  const completedTargets: T[] = [];
+  const incompleteTargets: T[] = [];
+
+  for (const target of targets) {
+    if (isMetaResumableTargetComplete(target, fileSize)) {
+      completedTargets.push(target);
+    } else {
+      incompleteTargets.push(target);
+    }
+  }
+
+  if (incompleteTargets.length === 0) {
+    return {
+      done: true,
+      offset: fileSize,
+      stepSize: 0,
+      completedTargets,
+      incompleteTargets: [],
+    };
+  }
+
+  const normalizedStarts = incompleteTargets.map((t) => {
+    const start = Number(t.startOffset);
+    return Number.isFinite(start) && start > 0 ? Math.min(fileSize, Math.floor(start)) : 0;
+  });
+  const offset = Math.min(...normalizedStarts);
+
+  const atOffset = incompleteTargets.filter((t, i) => normalizedStarts[i] === offset);
+  const windowCandidates = atOffset.map((t) => {
+    const end = Number(t.endOffset);
+    if (Number.isFinite(end) && end > offset) {
+      return Math.min(fileSize, Math.floor(end)) - offset;
+    }
+    return fileSize - offset;
+  });
+  const minWindow = Math.max(1, Math.min(...windowCandidates));
+  const safeMaxChunk = Math.max(262144, Math.floor(maxChunkBytes));
+  const stepSize = Math.max(1, Math.min(safeMaxChunk, minWindow, fileSize - offset));
+
+  return {
+    done: false,
+    offset,
+    stepSize,
+    completedTargets,
+    incompleteTargets,
+  };
+}
+
+/**
+ * Strips non-essential UTF-8 strings (Bangla filenames, page names, URLs)
+ * before encoding into x-meta-targets header so multi-page uploads never hit
+ * HTTP 431 Request Header Fields Too Large.
+ */
+export function buildCompactMetaTargetHeaderPayload(
+  targets: MetaResumableOffsetTarget[],
+): Array<{
+  field: string;
+  pageConfigId: string;
+  fbPageId: string;
+  uploadSessionId: string;
+  videoId: string;
+  fileSize: number;
+  startOffset: number;
+  endOffset: number;
+}> {
+  return targets.map((t) => ({
+    field: t.field,
+    pageConfigId: t.pageConfigId,
+    fbPageId: t.fbPageId,
+    uploadSessionId: t.uploadSessionId,
+    videoId: t.videoId,
+    fileSize: t.fileSize,
+    startOffset: t.startOffset,
+    endOffset: t.endOffset,
+  }));
+}
+

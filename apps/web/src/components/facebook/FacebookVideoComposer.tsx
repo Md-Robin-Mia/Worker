@@ -14,6 +14,8 @@ import {
 import { Link } from '@/i18n/routing';
 import { apiRequest, getApiBaseUrl } from '@/lib/api';
 import {
+  buildCompactMetaTargetHeaderPayload,
+  computeNextMetaResumableStep,
   formatUploadEta,
   formatUploadSpeed,
   getFileDedupKey,
@@ -248,7 +250,7 @@ interface UploadProgressInfo {
   dedupSavedBytes?: number;
 }
 
-const MAX_PARALLEL_UNIQUE_UPLOADS = 6;
+const MAX_PARALLEL_UNIQUE_UPLOADS = 2;
 
 async function uploadViaMetaResumableAndPublish(params: {
   files: Array<{ field: string; file: File }>;
@@ -370,10 +372,9 @@ async function uploadViaMetaResumableAndPublish(params: {
     });
   };
 
-  // Upload each unique file ONCE (auto-deduplicated across pages) & up to 3 unique files in parallel.
-  // Each chunk is fanned out concurrently to all matching Facebook pages on the server.
+  // Upload each unique file ONCE (auto-deduplicated across pages) & up to 2 unique files in parallel
+  // so backend RAM stays safely bounded while each chunk fans out concurrently to matching pages.
   await runAsyncPool(dedupGroups, MAX_PARALLEL_UNIQUE_UPLOADS, async (group) => {
-    if (fatalErrorMessage) return;
     const file = group.representative.file;
     const fieldSet = new Set(group.fields);
     let activeTargets = allReadyTargets.filter((t) => fieldSet.has(t.field));
@@ -383,30 +384,24 @@ async function uploadViaMetaResumableAndPublish(params: {
       return;
     }
 
-    let offset = 0;
-    while (offset < file.size && activeTargets.length > 0 && !fatalErrorMessage) {
-      const minWindow = Math.min(
-        ...activeTargets.map((t) =>
-          Math.max(262144, Number(t.endOffset || file.size) - Number(t.startOffset || 0)),
-        ),
-      );
-      const stepSize = Math.min(maxChunkBytes, minWindow, file.size - offset);
-      const chunk = file.slice(offset, offset + stepSize);
+    const completedForGroup: any[] = [];
+    let stalledCount = 0;
 
-      const compactTargets = activeTargets.map((t) => ({
-        field: t.field,
-        pageConfigId: t.pageConfigId,
-        pageName: t.pageName,
-        fbPageId: t.fbPageId,
-        pageUrl: t.pageUrl,
-        linkedFacebookPageId: t.linkedFacebookPageId || null,
-        uploadSessionId: t.uploadSessionId,
-        videoId: t.videoId,
-        fileName: t.fileName,
-        fileSize: t.fileSize,
-        startOffset: t.startOffset,
-        endOffset: t.endOffset,
-      }));
+    while (activeTargets.length > 0) {
+      const step = computeNextMetaResumableStep(activeTargets, file.size, maxChunkBytes);
+      if (step.completedTargets.length > 0) {
+        completedForGroup.push(...step.completedTargets);
+      }
+      if (step.done) {
+        activeTargets = [];
+        loadedByGroup.set(group.key, file.size);
+        emitProgress();
+        break;
+      }
+
+      const { offset, stepSize } = step;
+      const chunk = file.slice(offset, offset + stepSize);
+      const compactTargets = buildCompactMetaTargetHeaderPayload(step.incompleteTargets);
 
       let attempt = 0;
       let chunkResult: { ok: boolean; status: number; data?: any; message?: string };
@@ -432,28 +427,99 @@ async function uploadViaMetaResumableAndPublish(params: {
       }
 
       if (!chunkResult.ok) {
-        fatalErrorMessage = chunkResult.message || 'Failed while uploading video chunk to Facebook.';
-        return;
+        const errMsg = chunkResult.message || 'Failed while uploading video chunk to Facebook.';
+        if (!fatalErrorMessage) fatalErrorMessage = errMsg;
+        for (const t of step.incompleteTargets) {
+          allFailedTargets.push({
+            pageConfigId: t.pageConfigId,
+            pageName: t.pageName,
+            fbPageId: t.fbPageId,
+            pageUrl: t.pageUrl,
+            linkedFacebookPageId: t.linkedFacebookPageId || null,
+            error: errMsg,
+          });
+        }
+        break;
       }
 
-      if (Array.isArray(chunkResult.data?.failedTargets)) {
-        allFailedTargets.push(...chunkResult.data.failedTargets);
-      }
-      activeTargets = Array.isArray(chunkResult.data?.updatedTargets)
-        ? chunkResult.data.updatedTargets
+      const returnedFailedTargets: any[] = Array.isArray(chunkResult.data?.failedTargets)
+        ? chunkResult.data.failedTargets
         : [];
-      offset += stepSize;
-      loadedByGroup.set(group.key, Math.min(file.size, offset));
+      if (returnedFailedTargets.length > 0) {
+        allFailedTargets.push(...returnedFailedTargets);
+      }
+
+      const metaByPageId = new Map(activeTargets.map((t) => [t.pageConfigId, t]));
+      const updatedTargets = Array.isArray(chunkResult.data?.updatedTargets)
+        ? chunkResult.data.updatedTargets.map((t: any) => ({
+            ...(metaByPageId.get(t.pageConfigId) || {}),
+            ...t,
+          }))
+        : [];
+
+      const accountedIds = new Set<string>([
+        ...updatedTargets.map((t: any) => String(t.pageConfigId)),
+        ...returnedFailedTargets.map((f: any) => String(f.pageConfigId)),
+      ]);
+      for (const sent of step.incompleteTargets) {
+        if (!accountedIds.has(String(sent.pageConfigId))) {
+          allFailedTargets.push({
+            pageConfigId: sent.pageConfigId,
+            pageName: sent.pageName,
+            fbPageId: sent.fbPageId,
+            pageUrl: sent.pageUrl,
+            linkedFacebookPageId: sent.linkedFacebookPageId || null,
+            error: 'Upload session was dropped during chunk transfer. Please retry this page.',
+          });
+        }
+      }
+
+      activeTargets = updatedTargets;
+
+      const nextStep = computeNextMetaResumableStep(activeTargets, file.size, maxChunkBytes);
+      if (!nextStep.done && nextStep.offset <= offset) {
+        stalledCount += 1;
+        if (stalledCount >= 3) {
+          const stallMsg =
+            'Meta upload session stopped advancing bytes. Please check the video format and try again.';
+          if (!fatalErrorMessage) fatalErrorMessage = stallMsg;
+          for (const t of nextStep.incompleteTargets) {
+            allFailedTargets.push({
+              pageConfigId: t.pageConfigId,
+              pageName: t.pageName,
+              fbPageId: t.fbPageId,
+              pageUrl: t.pageUrl,
+              linkedFacebookPageId: t.linkedFacebookPageId || null,
+              error: stallMsg,
+            });
+          }
+          if (nextStep.completedTargets.length > 0) {
+            completedForGroup.push(...nextStep.completedTargets);
+          }
+          activeTargets = [];
+          break;
+        }
+      } else {
+        stalledCount = 0;
+      }
+
+      loadedByGroup.set(
+        group.key,
+        Math.min(file.size, nextStep.done ? file.size : Math.max(offset, nextStep.offset)),
+      );
       emitProgress();
     }
 
-    finalReadyTargets.push(...activeTargets);
+    finalReadyTargets.push(...completedForGroup);
   });
 
-  if (fatalErrorMessage && finalReadyTargets.length === 0) {
+  if (finalReadyTargets.length === 0) {
     return {
       success: false,
-      message: fatalErrorMessage,
+      message:
+        allFailedTargets[0]?.error ||
+        fatalErrorMessage ||
+        'Video upload did not complete for any selected Facebook page.',
     };
   }
 
