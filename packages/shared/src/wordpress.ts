@@ -968,12 +968,35 @@ export interface WordPressResponseMeta {
   cfMitigated?: string | null;
 }
 
+export function parseRetryAfterMs(
+  headerValue: string | null | undefined,
+  fallbackMs = 1500,
+  maxMs = 5000,
+): number {
+  if (!headerValue) return Math.min(fallbackMs, maxMs);
+  const trimmed = String(headerValue).trim();
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.min(maxMs, Math.max(250, Math.round(seconds * 1000)));
+  }
+  const dateMs = Date.parse(trimmed);
+  if (Number.isFinite(dateMs)) {
+    const delta = dateMs - Date.now();
+    if (delta > 0) {
+      return Math.min(maxMs, Math.max(250, delta));
+    }
+  }
+  return Math.min(fallbackMs, maxMs);
+}
+
 export function isLikelyWordPressWafBlock(
   status: number,
   bodyText: string,
   meta: WordPressResponseMeta = {},
 ): boolean {
-  if (status !== 403 && status !== 429 && status !== 503) return false;
+  // 429 is rate limiting — handle with backoff, never immediate WAF retry storms
+  if (status === 429) return false;
+  if (status !== 403 && status !== 503) return false;
 
   const trimmed = String(bodyText || '').trim();
   const contentType = String(meta.contentType || '').toLowerCase();
@@ -1036,6 +1059,12 @@ export function formatWordPressHttpError(
     }
   } catch {
     // Non-JSON error body
+  }
+
+  if (status === 429) {
+    const rawServer = String(meta.server || '').trim();
+    const serverLabel = rawServer ? ` (${rawServer})` : '';
+    return `Rate limited (HTTP 429${serverLabel}) — too many requests sent at once. Wait a few seconds and retry.`;
   }
 
   if (isLikelyWordPressWafBlock(status, bodyText, meta)) {

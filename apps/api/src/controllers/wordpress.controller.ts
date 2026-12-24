@@ -225,7 +225,8 @@ export async function createWordPressSites(req: AuthRequest, res: Response): Pro
 
     // Best-effort auto-sync of connection & WordPress categories on newly added sites
     if (createdEntries.length > 0) {
-      await runWithConcurrency(createdEntries, 5, async ({ doc, appPassword }) => {
+      await runWithConcurrency(createdEntries, 2, async ({ doc, appPassword }) => {
+        await new Promise((resolve) => setTimeout(resolve, 250));
         try {
           const check = await testWordPressConnection({
             siteUrl: doc.siteUrl,
@@ -488,8 +489,10 @@ export async function syncAllWordPressCategories(req: AuthRequest, res: Response
 
     let syncedSiteCount = 0;
     let failedSiteCount = 0;
+    let firstError: string | null = null;
 
-    await runWithConcurrency(sites, 5, async (site) => {
+    await runWithConcurrency(sites, 2, async (site) => {
+      await new Promise((resolve) => setTimeout(resolve, 250));
       let appPassword: string | undefined;
       try {
         appPassword = decryptWordPressSecret(site.encryptedAppPassword);
@@ -519,6 +522,9 @@ export async function syncAllWordPressCategories(req: AuthRequest, res: Response
         await site.save();
       } else {
         failedSiteCount += 1;
+        if (!firstError && fetched.error) {
+          firstError = fetched.error;
+        }
       }
     });
 
@@ -535,7 +541,9 @@ export async function syncAllWordPressCategories(req: AuthRequest, res: Response
       message:
         syncedSiteCount > 0
           ? `Synced ${mergedCategories.length} unique categories from ${syncedSiteCount} WordPress site(s)${failedSiteCount > 0 ? ` (${failedSiteCount} unreachable)` : ''}.`
-          : 'Could not sync categories from WordPress sites. Check site URLs and REST API access.',
+          : firstError
+            ? `Could not sync categories from WordPress sites (${firstError}).`
+            : 'Could not sync categories from WordPress sites. Check site URLs and REST API access.',
       data: {
         sites: serializedSites,
         categories: mergedCategories,

@@ -25,6 +25,7 @@ import {
   normalizeWordPressPostTitle,
   normalizeWordPressSiteUrl,
   parseFeaturedImageDataUrl,
+  parseRetryAfterMs,
   resolveSafeWordPressRedirectUrl,
   resolveWordPressCategoryMatch,
   type WordPressCategoryLike,
@@ -39,7 +40,20 @@ import { notifySuperAdminsAndManagers } from './notification.service';
 
 const REQUEST_TIMEOUT_MS = 15000;
 const WP_PUBLISH_TIMEOUT_MS = 45000;
-const PUBLISH_CONCURRENCY = 5;
+const PUBLISH_CONCURRENCY = 4;
+const CATEGORY_CACHE_TTL_MS = 10 * 60 * 1000;
+const TAG_CACHE_TTL_MS = 30 * 60 * 1000;
+
+interface PreparedFeaturedMedia {
+  bytes: Uint8Array;
+  contentType: string;
+  ext: string;
+  imageName?: string;
+}
+
+const siteCategoryCache = new Map<string, { expiresAt: number; baseUrl: string; categories: WordPressCategoryLike[] }>();
+const siteTagCache = new Map<string, { expiresAt: number; tagIds: Map<string, number> }>();
+const siteWorkingAuthCache = new Map<string, string>();
 
 const sitePublishLocks = new Map<
   string,
@@ -137,6 +151,14 @@ function getWordPressRelayConfig(): { url: string; secret: string; mode: 'auto' 
     if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && isLocal)) {
       return null;
     }
+
+    // Auto-complete root Vercel URLs and trim trailing slashes
+    let pathname = parsed.pathname.replace(/\/+$/, '');
+    if (!pathname) {
+      pathname = '/api/internal/wp-relay';
+    }
+    parsed.pathname = pathname;
+
     const mode = (process.env.WP_RELAY_MODE || '').trim().toLowerCase() === 'always'
       ? 'always'
       : 'auto';
@@ -218,6 +240,12 @@ async function fetchWordPressViaRelay(
       err.name = data.name || 'Error';
       err.cause = { code: data.causeCode, message: data.causeMessage };
       throw err;
+    }
+    if (relayRes.status === 404) {
+      const parsedRelay = new URL(relay.url);
+      throw new Error(
+        `WordPress relay failed (HTTP 404 at ${parsedRelay.origin}${parsedRelay.pathname}). Deploy latest apps/web to Vercel and point WP_RELAY_URL to https://<your-vercel-domain>/api/internal/wp-relay.`,
+      );
     }
     throw new Error(data?.message || `WordPress relay failed (HTTP ${relayRes.status})`);
   }
@@ -369,8 +397,28 @@ async function fetchWordPressJsonWithMeta<T>(
   }
 
   let text = await attempt.res.text();
+  // Respect HTTP 429 rate limits with Retry-After / exponential backoff instead of immediate retry storms
+  if (attempt.res.status === 429) {
+    const maxRetries = isIdempotent ? 2 : 1;
+    for (let retryIdx = 0; retryIdx < maxRetries && attempt.res.status === 429; retryIdx += 1) {
+      const waitMs = parseRetryAfterMs(
+        attempt.res.headers.get('retry-after'),
+        1500 * (retryIdx + 1),
+        5000,
+      );
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+      try {
+        attempt = await fetchWordPressWithRedirects(attempt.finalUrl, authHeader, init, timeoutMs);
+        text = await attempt.res.text();
+      } catch (err) {
+        throw new Error(formatWordPressNetworkError(err));
+      }
+    }
+  }
+
   if (
     !attempt.res.ok &&
+    attempt.res.status !== 429 &&
     isLikelyWordPressWafBlock(attempt.res.status, text, getWpResponseMeta(attempt.res))
   ) {
     if (relay && relay.mode !== 'always') {
@@ -506,7 +554,9 @@ export async function fetchWordPressSiteCategories(site: {
   error?: string;
 }> {
   const safeBaseUrl = normalizeWordPressSiteUrl(site.siteUrl);
-  const candidateAuthHeaders: Array<string | undefined> = [];
+  // WordPress categories are normally public — try unauthenticated first (1 request instead of 3)
+  // to avoid tripping Hostinger/LiteSpeed HTTP 429 rate limits and auth-header WAF rules.
+  const candidateAuthHeaders: Array<string | undefined> = [undefined];
 
   if (site.username && site.appPassword) {
     const compactPassword = site.appPassword.replace(/\s+/g, '');
@@ -515,9 +565,6 @@ export async function fetchWordPressSiteCategories(site: {
       candidateAuthHeaders.push(buildWordPressBasicAuthHeader(site.username, compactPassword));
     }
   }
-
-  // Fallback to unauthenticated public WP REST /categories if auth header is missing or blocked
-  candidateAuthHeaders.push(undefined);
 
   let lastError = 'Unable to fetch categories from WordPress site';
   for (const authHeader of candidateAuthHeaders) {
@@ -530,6 +577,10 @@ export async function fetchWordPressSiteCategories(site: {
       };
     } catch (err: any) {
       lastError = err?.message || lastError;
+      // Don't multiply traffic on rate-limit or network failures; only retry with auth when auth might help
+      if (authHeader === undefined && !/401|403|not allowed|logged in/i.test(lastError)) {
+        break;
+      }
     }
   }
 
@@ -610,26 +661,21 @@ export async function testWordPressConnection(site: {
   };
 }
 
-async function uploadFeaturedMediaToWordPress(
-  safeBaseUrl: string,
-  candidateAuthHeaders: string[],
-  mediaInput: {
-    imageUrl?: string;
-    imageData?: string;
-    imageName?: string;
-    title: string;
-  },
-): Promise<number | null> {
-  let contentType = 'image/jpeg';
-  let ext = 'jpg';
-  let payloadBytes: Uint8Array | null = null;
-
+async function prepareFeaturedMediaForBroadcast(mediaInput: {
+  imageUrl?: string;
+  imageData?: string;
+  imageName?: string;
+}): Promise<PreparedFeaturedMedia | null> {
   if (mediaInput.imageData?.trim()) {
     const parsed = parseFeaturedImageDataUrl(mediaInput.imageData.trim());
-    contentType = parsed.mimeType;
-    ext = parsed.ext;
-    payloadBytes = parsed.bytes;
-  } else if (mediaInput.imageUrl?.trim()) {
+    return {
+      bytes: parsed.bytes,
+      contentType: parsed.mimeType,
+      ext: parsed.ext,
+      imageName: mediaInput.imageName,
+    };
+  }
+  if (mediaInput.imageUrl?.trim()) {
     const validatedImageUrl = assertSafeExternalImageUrl(mediaInput.imageUrl.trim());
     const imgRes = await fetch(validatedImageUrl, {
       headers: { Accept: 'image/*' },
@@ -643,34 +689,57 @@ async function uploadFeaturedMediaToWordPress(
     if (!rawContentType.startsWith('image/')) {
       return null;
     }
-    contentType = rawContentType.split(';')[0].trim() || 'image/jpeg';
-    ext = contentType.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'jpg';
+    const contentType = rawContentType.split(';')[0].trim() || 'image/jpeg';
+    const ext = contentType.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'jpg';
 
     const buffer = await imgRes.arrayBuffer();
     if (buffer.byteLength === 0 || buffer.byteLength > 10 * 1024 * 1024) {
       return null;
     }
-    payloadBytes = new Uint8Array(buffer);
+    return {
+      bytes: new Uint8Array(buffer),
+      contentType,
+      ext,
+      imageName: mediaInput.imageName,
+    };
   }
+  return null;
+}
 
-  if (!payloadBytes) {
+async function uploadFeaturedMediaToWordPress(
+  safeBaseUrl: string,
+  candidateAuthHeaders: string[],
+  mediaInput: {
+    imageUrl?: string;
+    imageData?: string;
+    imageName?: string;
+    title: string;
+    preparedMedia?: PreparedFeaturedMedia | null;
+  },
+): Promise<number | null> {
+  const prepared =
+    mediaInput.preparedMedia !== undefined
+      ? mediaInput.preparedMedia
+      : await prepareFeaturedMediaForBroadcast(mediaInput);
+
+  if (!prepared) {
     return null;
   }
 
-  const nameSource = (mediaInput.imageName || mediaInput.title || 'news-cover')
+  const nameSource = (prepared.imageName || mediaInput.imageName || mediaInput.title || 'news-cover')
     .replace(/\.[a-z0-9]{2,5}$/i, '');
   const safeFilename =
-    `${nameSource.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'news-cover'}.${ext}`;
+    `${nameSource.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'news-cover'}.${prepared.ext}`;
 
   for (const authHeader of candidateAuthHeaders) {
     const mediaEndpoint = `${safeBaseUrl}/wp-json/wp/v2/media`;
     const mediaInit: RequestInit = {
       method: 'POST',
       headers: {
-        'Content-Type': contentType,
+        'Content-Type': prepared.contentType,
         'Content-Disposition': `attachment; filename="${safeFilename}"`,
       },
-      body: payloadBytes as unknown as BodyInit,
+      body: prepared.bytes as unknown as BodyInit,
     };
 
     let attempt = await fetchWordPressWithRedirects(mediaEndpoint, authHeader, mediaInit);
@@ -682,6 +751,7 @@ async function uploadFeaturedMediaToWordPress(
     }
 
     if (attempt.res.ok) {
+      siteWorkingAuthCache.set(getCanonicalWordPressSiteKey(safeBaseUrl), authHeader);
       const mediaJson = (await attempt.res.json().catch(() => null)) as { id?: number } | null;
       return typeof mediaJson?.id === 'number' ? mediaJson.id : null;
     }
@@ -699,36 +769,61 @@ async function resolveWordPressTagIds(
   authHeader: string,
   tags: string[],
 ): Promise<number[]> {
-  const tagIds: number[] = [];
-  for (const rawTag of tags.slice(0, 10)) {
-    const tag = rawTag.trim();
-    if (!tag) continue;
-    try {
-      const existing = await fetchWordPressJson<Array<{ id: number; name: string }>>(
-        `${safeBaseUrl}/wp-json/wp/v2/tags?search=${encodeURIComponent(tag)}&per_page=10`,
-        authHeader,
-        { method: 'GET' },
-      );
-      const exact = existing.find((t) => t.name.toLowerCase() === tag.toLowerCase());
-      if (exact) {
-        tagIds.push(exact.id);
-        continue;
-      }
-      const created = await fetchWordPressJson<{ id: number }>(
-        `${safeBaseUrl}/wp-json/wp/v2/tags`,
-        authHeader,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: tag }),
-        },
-      );
-      if (created?.id) tagIds.push(created.id);
-    } catch {
-      // Tag creation is optional; continue publishing post
-    }
+  const cleanTags = Array.from(
+    new Set(tags.slice(0, 10).map((t) => t.trim()).filter(Boolean)),
+  );
+  if (cleanTags.length === 0) return [];
+
+  const cacheKey = getCanonicalWordPressSiteKey(safeBaseUrl);
+  const now = Date.now();
+  let cachedEntry = siteTagCache.get(cacheKey);
+  if (!cachedEntry || cachedEntry.expiresAt <= now) {
+    cachedEntry = { expiresAt: now + TAG_CACHE_TTL_MS, tagIds: new Map<string, number>() };
+    siteTagCache.set(cacheKey, cachedEntry);
   }
-  return tagIds;
+  const tagMap = cachedEntry.tagIds;
+
+  const resolvedIds = await Promise.all(
+    cleanTags.map(async (tag) => {
+      const lowerTag = tag.toLowerCase();
+      const cachedId = tagMap.get(lowerTag);
+      if (typeof cachedId === 'number') {
+        return cachedId;
+      }
+      try {
+        const existing = await fetchWordPressJson<Array<{ id: number; name: string }>>(
+          `${safeBaseUrl}/wp-json/wp/v2/tags?search=${encodeURIComponent(tag)}&per_page=10`,
+          authHeader,
+          { method: 'GET' },
+          6000,
+        );
+        const exact = existing.find((t) => t.name.toLowerCase() === lowerTag);
+        if (exact) {
+          tagMap.set(lowerTag, exact.id);
+          return exact.id;
+        }
+        const created = await fetchWordPressJson<{ id: number }>(
+          `${safeBaseUrl}/wp-json/wp/v2/tags`,
+          authHeader,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: tag }),
+          },
+          6000,
+        );
+        if (created?.id) {
+          tagMap.set(lowerTag, created.id);
+          return created.id;
+        }
+      } catch {
+        // Tag creation is optional; continue publishing post
+      }
+      return null;
+    }),
+  );
+
+  return resolvedIds.filter((id): id is number => typeof id === 'number');
 }
 
 async function findExistingRecentPostOnWordPress(
@@ -739,32 +834,21 @@ async function findExistingRecentPostOnWordPress(
   const query = title.trim().slice(0, 100);
   if (!query) return null;
 
-  const endpoints = [
-    `${baseUrl}/wp-json/wp/v2/posts?search=${encodeURIComponent(query)}&per_page=10&status=publish,draft,pending,future`,
-    `${baseUrl}/wp-json/wp/v2/posts?search=${encodeURIComponent(query)}&per_page=10`,
-  ];
+  const url = `${baseUrl}/wp-json/wp/v2/posts?search=${encodeURIComponent(query)}&per_page=10&status=publish,draft,pending,future`;
+  const authHeader = candidateAuthHeaders[0];
+  if (!authHeader) return null;
 
-  for (const authHeader of candidateAuthHeaders) {
-    for (const url of endpoints) {
-      try {
-        const posts = await fetchWordPressJson<WordPressExistingPostLike[]>(
-          url,
-          authHeader,
-          { method: 'GET' },
-          7000,
-        );
-        const duplicate = findRecentDuplicateWordPressPost(posts, title);
-        if (duplicate) return duplicate;
-        return null;
-      } catch (err: any) {
-        if (/401|not currently logged in/i.test(err?.message || '')) {
-          break;
-        }
-      }
-    }
+  try {
+    const posts = await fetchWordPressJson<WordPressExistingPostLike[]>(
+      url,
+      authHeader,
+      { method: 'GET' },
+      4500,
+    );
+    return findRecentDuplicateWordPressPost(posts, title);
+  } catch {
+    return null;
   }
-
-  return null;
 }
 
 export async function publishToSingleWordPressSite(
@@ -777,6 +861,7 @@ export async function publishToSingleWordPressSite(
     featuredImageUrl?: string;
     featuredImageData?: string;
     featuredImageName?: string;
+    preparedMedia?: PreparedFeaturedMedia | null;
     status: 'publish' | 'draft';
   },
 ): Promise<{
@@ -788,7 +873,8 @@ export async function publishToSingleWordPressSite(
   error?: string;
 }> {
   const safeBaseUrl = normalizeWordPressSiteUrl(site.siteUrl);
-  const lockKey = `${getCanonicalWordPressSiteKey(safeBaseUrl)}::${normalizeWordPressPostTitle(payload.title)}`;
+  const siteCacheKey = getCanonicalWordPressSiteKey(safeBaseUrl);
+  const lockKey = `${siteCacheKey}::${normalizeWordPressPostTitle(payload.title)}`;
 
   const existingInFlight = sitePublishLocks.get(lockKey);
   if (existingInFlight) {
@@ -798,35 +884,62 @@ export async function publishToSingleWordPressSite(
   const runPublish = async () => {
     const appPassword = decryptWordPressSecret(site.encryptedAppPassword);
     const compactPassword = appPassword.replace(/\s+/g, '');
-    const candidateAuthHeaders = [
+    const rawHeaders = [
       buildWordPressBasicAuthHeader(site.username, appPassword),
       ...(compactPassword && compactPassword !== appPassword.trim()
         ? [buildWordPressBasicAuthHeader(site.username, compactPassword)]
         : []),
     ];
+    // Prefer previously-working auth header to skip wasted 401 round-trips
+    const cachedAuth = siteWorkingAuthCache.get(siteCacheKey);
+    const candidateAuthHeaders =
+      cachedAuth && rawHeaders.includes(cachedAuth)
+        ? [cachedAuth, ...rawHeaders.filter((h) => h !== cachedAuth)]
+        : rawHeaders;
+
     let activeBaseUrl = safeBaseUrl;
     let activeAuthHeader = candidateAuthHeaders[0];
     const htmlContent = formatPostContentToWordPressHtml(payload.content);
 
-    let categoryId: number | null = null;
-    try {
-      const catRes = await fetchWordPressJsonWithMeta<WordPressCategoryLike[]>(
-        `${activeBaseUrl}/wp-json/wp/v2/categories?per_page=100`,
-        activeAuthHeader,
-        { method: 'GET' },
-      );
-      activeBaseUrl = extractWordPressBaseFromEndpointUrl(catRes.finalUrl) || activeBaseUrl;
-      categoryId = resolveWordPressCategoryMatch(payload.category, catRes.data);
-    } catch {
-      // Fall back to site's default WordPress category
-    }
+    const resolveCategoryTask = async (): Promise<number | null> => {
+      const now = Date.now();
+      const cached = siteCategoryCache.get(siteCacheKey);
+      if (cached && cached.expiresAt > now) {
+        activeBaseUrl = cached.baseUrl;
+        return resolveWordPressCategoryMatch(payload.category, cached.categories);
+      }
+      try {
+        const catRes = await fetchWordPressJsonWithMeta<WordPressCategoryLike[]>(
+          `${safeBaseUrl}/wp-json/wp/v2/categories?per_page=100`,
+          undefined,
+          { method: 'GET' },
+          6000,
+        );
+        const resolvedBase = extractWordPressBaseFromEndpointUrl(catRes.finalUrl) || safeBaseUrl;
+        activeBaseUrl = resolvedBase;
+        siteCategoryCache.set(siteCacheKey, {
+          expiresAt: now + CATEGORY_CACHE_TTL_MS,
+          baseUrl: resolvedBase,
+          categories: Array.isArray(catRes.data) ? catRes.data : [],
+        });
+        return resolveWordPressCategoryMatch(payload.category, catRes.data);
+      } catch {
+        return null;
+      }
+    };
 
-    // Check whether this exact headline was already created on this WordPress site recently
-    const existingPost = await findExistingRecentPostOnWordPress(
-      activeBaseUrl,
-      candidateAuthHeaders,
-      payload.title,
-    );
+    const resolveTagsTask = async (): Promise<number[]> => {
+      if (!Array.isArray(payload.tags) || payload.tags.length === 0) return [];
+      return resolveWordPressTagIds(safeBaseUrl, activeAuthHeader, payload.tags);
+    };
+
+    // Run category lookup, duplicate check, and parallel tag resolution simultaneously
+    const [categoryId, existingPost, tagIds] = await Promise.all([
+      resolveCategoryTask(),
+      findExistingRecentPostOnWordPress(safeBaseUrl, candidateAuthHeaders, payload.title),
+      resolveTagsTask(),
+    ]);
+
     if (existingPost) {
       return {
         success: true,
@@ -837,7 +950,11 @@ export async function publishToSingleWordPressSite(
     }
 
     let featuredMediaId: number | null = null;
-    if (payload.featuredImageData?.trim() || payload.featuredImageUrl?.trim()) {
+    if (
+      payload.preparedMedia ||
+      payload.featuredImageData?.trim() ||
+      payload.featuredImageUrl?.trim()
+    ) {
       try {
         featuredMediaId = await uploadFeaturedMediaToWordPress(
           activeBaseUrl,
@@ -846,17 +963,13 @@ export async function publishToSingleWordPressSite(
             imageUrl: payload.featuredImageUrl,
             imageData: payload.featuredImageData,
             imageName: payload.featuredImageName,
+            preparedMedia: payload.preparedMedia,
             title: payload.title,
           },
         );
       } catch {
         // Do not fail publishing if image upload is rejected
       }
-    }
-
-    let tagIds: number[] = [];
-    if (Array.isArray(payload.tags) && payload.tags.length > 0) {
-      tagIds = await resolveWordPressTagIds(activeBaseUrl, activeAuthHeader, payload.tags);
     }
 
     const wpBody: Record<string, unknown> = {
@@ -898,11 +1011,16 @@ export async function publishToSingleWordPressSite(
           },
           WP_PUBLISH_TIMEOUT_MS,
         );
+        siteWorkingAuthCache.set(siteCacheKey, authHeader);
         lastPublishErr = null;
         break;
       } catch (err: any) {
         lastPublishErr = err instanceof Error ? err : new Error(String(err || 'Publish failed'));
-        if (!/401|not currently logged in/i.test(lastPublishErr.message)) {
+        if (/401|not currently logged in/i.test(lastPublishErr.message)) {
+          if (siteWorkingAuthCache.get(siteCacheKey) === authHeader) {
+            siteWorkingAuthCache.delete(siteCacheKey);
+          }
+        } else {
           break;
         }
       }
@@ -1093,6 +1211,20 @@ export async function publishWordPressBroadcast(params: {
   userAgent?: string;
 }): Promise<IWordPressSitePublishResult[]> {
   const uniqueTargetSites = deduplicateWordPressSitesByUrl(params.sites);
+  // Pre-fetch or decode the featured image once instead of repeating for all target sites
+  let preparedMedia: PreparedFeaturedMedia | null = null;
+  if (params.featuredImageData?.trim() || params.featuredImageUrl?.trim()) {
+    try {
+      preparedMedia = await prepareFeaturedMediaForBroadcast({
+        imageUrl: params.featuredImageUrl,
+        imageData: params.featuredImageData,
+        imageName: params.featuredImageName,
+      });
+    } catch {
+      preparedMedia = null;
+    }
+  }
+
   const results = await runWithConcurrency(uniqueTargetSites, PUBLISH_CONCURRENCY, async (site) => {
     const result: IWordPressSitePublishResult = {
       siteId: site._id.toString(),
@@ -1119,6 +1251,7 @@ export async function publishWordPressBroadcast(params: {
         featuredImageUrl: params.featuredImageUrl,
         featuredImageData: params.featuredImageData,
         featuredImageName: params.featuredImageName,
+        preparedMedia,
         status: params.status,
       });
 

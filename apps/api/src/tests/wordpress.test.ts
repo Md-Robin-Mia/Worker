@@ -24,6 +24,7 @@ import {
   isLikelyWordPressWafBlock,
   formatWordPressHttpError,
   formatWordPressNetworkError,
+  parseRetryAfterMs,
 } from '@newswork/shared';
 import {
   decryptWordPressSecret,
@@ -404,3 +405,16 @@ test('formatWordPressNetworkError exposes fetch failed root causes clearly', () 
   const genericFetchErr = new TypeError('fetch failed');
   assert.match(formatWordPressNetworkError(genericFetchErr), /hosting firewall\/LiteSpeed/i);
 });
+
+test('HTTP 429 is treated as rate limiting with Retry-After parsing instead of WAF retry storm', () => {
+  assert.equal(isLikelyWordPressWafBlock(429, 'Too Many Requests', { server: 'hcdn', contentType: 'text/plain' }), false);
+  assert.match(
+    formatWordPressHttpError(429, 'Too Many Requests', { server: 'hcdn', contentType: 'text/plain' }),
+    /Rate limited \(HTTP 429 \(hcdn\)\)/,
+  );
+  assert.equal(parseRetryAfterMs('3', 1500, 5000), 3000);
+  assert.equal(parseRetryAfterMs('99', 1500, 5000), 5000);
+  assert.equal(parseRetryAfterMs(null, 1500, 5000), 1500);
+  assert.equal(parseRetryAfterMs('0', 1500, 5000), 250);
+});
+

@@ -243,6 +243,7 @@ export async function POST(req: NextRequest) {
         'content-type': finalRes.headers.get('content-type') || 'text/plain',
         server: finalRes.headers.get('server') || '',
         'cf-mitigated': finalRes.headers.get('cf-mitigated') || '',
+        'retry-after': finalRes.headers.get('retry-after') || '',
       },
       body: responseBodyText,
     });

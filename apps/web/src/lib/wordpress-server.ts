@@ -30,6 +30,7 @@ import {
   normalizeWordPressSiteUrl,
   parseBulkWordPressSitesText,
   parseFeaturedImageDataUrl,
+  parseRetryAfterMs,
   resolveSafeWordPressRedirectUrl,
   resolveWordPressCategoryMatch,
   summarizeWordPressDeleteOutcome,
@@ -43,7 +44,7 @@ import {
 const DEFAULT_BACKEND_URL = 'https://worker-1-wkxs.onrender.com';
 const REQUEST_TIMEOUT_MS = 15000;
 const WP_PUBLISH_TIMEOUT_MS = 45000;
-const PUBLISH_CONCURRENCY = 5;
+const PUBLISH_CONCURRENCY = 3;
 
 const fallbackBroadcastLocks = new Map<string, Promise<IWordPressBroadcast>>();
 const fallbackSitePublishLocks = new Map<string, Promise<IWordPressSitePublishResult>>();
@@ -492,8 +493,28 @@ async function fetchWpJsonWithMeta<T>(
   }
 
   let text = await attempt.res.text();
+  // Respect HTTP 429 rate limits with Retry-After / exponential backoff instead of immediate retry storms
+  if (attempt.res.status === 429) {
+    const maxRetries = isIdempotent ? 2 : 1;
+    for (let retryIdx = 0; retryIdx < maxRetries && attempt.res.status === 429; retryIdx += 1) {
+      const waitMs = parseRetryAfterMs(
+        attempt.res.headers.get('retry-after'),
+        1500 * (retryIdx + 1),
+        5000,
+      );
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+      try {
+        attempt = await fetchWpWithRedirects(attempt.finalUrl, authHeader, init, timeoutMs);
+        text = await attempt.res.text();
+      } catch (err) {
+        throw new Error(formatWordPressNetworkError(err));
+      }
+    }
+  }
+
   if (
     !attempt.res.ok &&
+    attempt.res.status !== 429 &&
     isLikelyWordPressWafBlock(attempt.res.status, text, getWpResponseMeta(attempt.res))
   ) {
     try {
@@ -596,7 +617,8 @@ async function fetchWpSiteCategories(site: {
   error?: string;
 }> {
   const safeBaseUrl = normalizeWordPressSiteUrl(site.siteUrl);
-  const candidateHeaders: Array<string | undefined> = [];
+  // Categories are normally public — try unauthenticated first (1 request instead of 3)
+  const candidateHeaders: Array<string | undefined> = [undefined];
 
   if (site.username && site.appPassword) {
     const compact = site.appPassword.replace(/\s+/g, '');
@@ -605,9 +627,6 @@ async function fetchWpSiteCategories(site: {
       candidateHeaders.push(buildWordPressBasicAuthHeader(site.username, compact));
     }
   }
-
-  // Fallback to public WP REST categories endpoint
-  candidateHeaders.push(undefined);
 
   let lastError = 'Unable to fetch categories from WordPress site';
   for (const authHeader of candidateHeaders) {
@@ -620,6 +639,9 @@ async function fetchWpSiteCategories(site: {
       };
     } catch (err: any) {
       lastError = err?.message || lastError;
+      if (authHeader === undefined && !/401|403|not allowed|logged in/i.test(lastError)) {
+        break;
+      }
     }
   }
 
@@ -1239,7 +1261,8 @@ export async function fallbackSyncSiteCategories(
     let syncedSiteCount = 0;
     let failedSiteCount = 0;
 
-    const updatedSites = await runWithConcurrency(upstreamSites, 5, async (site) => {
+    const updatedSites = await runWithConcurrency(upstreamSites, 2, async (site) => {
+      await new Promise((resolve) => setTimeout(resolve, 250));
       try {
         const fetched = await fetchWpSiteCategories({ siteUrl: site.siteUrl });
         if (fetched.success) {
