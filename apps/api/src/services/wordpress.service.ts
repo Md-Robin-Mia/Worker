@@ -123,6 +123,126 @@ function getWpResponseMeta(res: Response) {
   };
 }
 
+function getWordPressRelayConfig(): { url: string; secret: string; mode: 'auto' | 'always' } | null {
+  const rawUrl = (process.env.WP_RELAY_URL || '').trim();
+  const secret = (process.env.WP_RELAY_SECRET || '').trim();
+  if (!rawUrl || secret.length < 16) return null;
+
+  try {
+    const parsed = new URL(rawUrl);
+    const isLocal =
+      parsed.hostname === 'localhost' ||
+      parsed.hostname === '127.0.0.1' ||
+      parsed.hostname === '::1';
+    if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && isLocal)) {
+      return null;
+    }
+    const mode = (process.env.WP_RELAY_MODE || '').trim().toLowerCase() === 'always'
+      ? 'always'
+      : 'auto';
+    return { url: parsed.href, secret, mode };
+  } catch {
+    return null;
+  }
+}
+
+async function fetchWordPressViaRelay(
+  url: string,
+  authHeader?: string,
+  init: RequestInit = {},
+  timeoutMs = REQUEST_TIMEOUT_MS,
+): Promise<{ res: Response; finalUrl: string }> {
+  const relay = getWordPressRelayConfig();
+  if (!relay) {
+    throw new Error('WordPress relay is not configured');
+  }
+
+  const method = String(init.method || 'GET').toUpperCase();
+  const headers: Record<string, string> = {
+    Accept: 'application/json, text/plain;q=0.9, */*;q=0.8',
+    'Accept-Language': 'en-US,en;q=0.9',
+    ...((init.headers as Record<string, string>) || {}),
+  };
+  if (authHeader) {
+    headers.Authorization = authHeader;
+  }
+
+  const relayPayload: Record<string, unknown> = {
+    url,
+    method,
+    headers,
+    timeoutMs,
+  };
+
+  if (method !== 'GET' && method !== 'HEAD' && init.body != null) {
+    if (typeof init.body === 'string') {
+      relayPayload.body = init.body;
+    } else if (init.body instanceof Uint8Array || Buffer.isBuffer(init.body)) {
+      relayPayload.bodyBase64 = Buffer.from(init.body).toString('base64');
+    } else if (init.body instanceof ArrayBuffer) {
+      relayPayload.bodyBase64 = Buffer.from(init.body).toString('base64');
+    }
+  }
+
+  const relayRes = await fetch(relay.url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-wp-relay-secret': relay.secret,
+    },
+    body: JSON.stringify(relayPayload),
+    signal: AbortSignal.timeout(timeoutMs + 5000),
+  });
+
+  const data = (await relayRes.json().catch(() => null)) as {
+    success?: boolean;
+    ok?: boolean;
+    status?: number;
+    statusText?: string;
+    finalUrl?: string;
+    headers?: Record<string, string>;
+    body?: string;
+    networkError?: boolean;
+    name?: string;
+    message?: string;
+    causeCode?: string;
+    causeMessage?: string;
+  } | null;
+
+  if (!data || !data.success || typeof data.status !== 'number') {
+    if (data?.networkError) {
+      const err = new Error(data.message || 'fetch failed') as Error & {
+        name: string;
+        cause?: { code?: string; message?: string };
+      };
+      err.name = data.name || 'Error';
+      err.cause = { code: data.causeCode, message: data.causeMessage };
+      throw err;
+    }
+    throw new Error(data?.message || `WordPress relay failed (HTTP ${relayRes.status})`);
+  }
+
+  const resHeaders = new Headers();
+  if (data.headers) {
+    for (const [key, value] of Object.entries(data.headers)) {
+      if (typeof value === 'string' && value) {
+        resHeaders.set(key, value);
+      }
+    }
+  }
+
+  const responseStatus = data.status;
+  const responseBody = responseStatus === 204 || responseStatus === 304 ? null : data.body || '';
+  return {
+    res: new Response(responseBody, {
+      status: responseStatus,
+      statusText: data.statusText || '',
+      headers: resHeaders,
+    }),
+    finalUrl: data.finalUrl || url,
+  };
+}
+
 function formatWpApiError(status: number, bodyText: string, res?: Response): string {
   return formatWordPressHttpError(status, bodyText, res ? getWpResponseMeta(res) : {});
 }
@@ -134,6 +254,11 @@ async function fetchWordPressWithRedirects(
   timeoutMs = REQUEST_TIMEOUT_MS,
   userAgent = WP_REQUEST_USER_AGENT,
 ): Promise<{ res: Response; finalUrl: string }> {
+  const relay = getWordPressRelayConfig();
+  if (relay?.mode === 'always') {
+    return fetchWordPressViaRelay(url, authHeader, init, timeoutMs);
+  }
+
   let currentUrl = url;
 
   for (let hop = 0; hop < 5; hop += 1) {
@@ -196,6 +321,7 @@ async function fetchWordPressJsonWithMeta<T>(
 ): Promise<{ data: T; finalUrl: string }> {
   const method = String(init.method || 'GET').toUpperCase();
   const isIdempotent = method === 'GET' || method === 'HEAD';
+  const relay = getWordPressRelayConfig();
 
   let attempt: { res: Response; finalUrl: string };
   try {
@@ -204,22 +330,30 @@ async function fetchWordPressJsonWithMeta<T>(
     if (!isIdempotent) {
       throw new Error(formatWordPressNetworkError(err));
     }
-    try {
-      attempt = await fetchWordPressWithRedirects(
-        url,
-        authHeader,
-        {
-          ...init,
-          headers: {
-            ...((init.headers as Record<string, string>) || {}),
-            Connection: 'close',
+    if (relay && relay.mode !== 'always') {
+      try {
+        attempt = await fetchWordPressViaRelay(url, authHeader, init, timeoutMs);
+      } catch (relayErr) {
+        throw new Error(formatWordPressNetworkError(relayErr));
+      }
+    } else {
+      try {
+        attempt = await fetchWordPressWithRedirects(
+          url,
+          authHeader,
+          {
+            ...init,
+            headers: {
+              ...((init.headers as Record<string, string>) || {}),
+              Connection: 'close',
+            },
           },
-        },
-        timeoutMs,
-        WP_COMPAT_USER_AGENT,
-      );
-    } catch (retryErr) {
-      throw new Error(formatWordPressNetworkError(retryErr));
+          timeoutMs,
+          WP_COMPAT_USER_AGENT,
+        );
+      } catch (retryErr) {
+        throw new Error(formatWordPressNetworkError(retryErr));
+      }
     }
   }
 
@@ -239,20 +373,41 @@ async function fetchWordPressJsonWithMeta<T>(
     !attempt.res.ok &&
     isLikelyWordPressWafBlock(attempt.res.status, text, getWpResponseMeta(attempt.res))
   ) {
-    // Retry once with a standard browser-style User-Agent in case the WAF blocks bot UAs.
-    try {
-      const uaRetry = await fetchWordPressWithRedirects(
-        attempt.finalUrl,
-        authHeader,
-        init,
-        timeoutMs,
-        WP_COMPAT_USER_AGENT,
-      );
-      const uaRetryText = await uaRetry.res.text();
-      attempt = uaRetry;
-      text = uaRetryText;
-    } catch {
-      // Keep original WAF response if retry fails at network layer
+    if (relay && relay.mode !== 'always') {
+      try {
+        const relayAttempt = await fetchWordPressViaRelay(
+          attempt.finalUrl,
+          authHeader,
+          init,
+          timeoutMs,
+        );
+        const relayText = await relayAttempt.res.text();
+        attempt = relayAttempt;
+        text = relayText;
+      } catch {
+        // Fall through to compatibility retries
+      }
+    }
+
+    if (
+      !attempt.res.ok &&
+      isLikelyWordPressWafBlock(attempt.res.status, text, getWpResponseMeta(attempt.res))
+    ) {
+      // Retry once with a standard browser-style User-Agent in case the WAF blocks bot UAs.
+      try {
+        const uaRetry = await fetchWordPressWithRedirects(
+          attempt.finalUrl,
+          authHeader,
+          init,
+          timeoutMs,
+          WP_COMPAT_USER_AGENT,
+        );
+        const uaRetryText = await uaRetry.res.text();
+        attempt = uaRetry;
+        text = uaRetryText;
+      } catch {
+        // Keep original WAF response if retry fails at network layer
+      }
     }
 
     if (
