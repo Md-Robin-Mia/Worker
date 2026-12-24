@@ -16,14 +16,17 @@ import { apiRequest, getApiBaseUrl } from '@/lib/api';
 import {
   buildCompactMetaTargetHeaderPayload,
   computeNextMetaResumableStep,
-  formatUploadEta,
-  formatUploadSpeed,
   getFileDedupKey,
   groupUploadFilesForDedup,
   runAsyncPool,
   summarizeUploadDedup,
 } from '@/lib/fb-upload-speed';
 import { FacebookFeedPreviewModal } from './FacebookFeedPreviewModal';
+import {
+  VideoUploadInlineCard,
+  VideoUploadOverlay,
+  type VideoUploadProgressState,
+} from './VideoUploadOverlay';
 import {
   AlertTriangle,
   Check,
@@ -241,14 +244,7 @@ function uploadChunkViaXhr(params: {
   });
 }
 
-interface UploadProgressInfo {
-  loaded: number;
-  total: number;
-  percent: number;
-  speedBytesPerSec?: number;
-  etaSeconds?: number;
-  dedupSavedBytes?: number;
-}
+type UploadProgressInfo = VideoUploadProgressState;
 
 const MAX_PARALLEL_UNIQUE_UPLOADS = 3;
 
@@ -382,6 +378,7 @@ async function uploadViaMetaResumableAndPublish(params: {
       speedBytesPerSec,
       etaSeconds,
       dedupSavedBytes,
+      phase: clampedLoaded >= totalUniqueBytes ? 'publishing' : 'uploading',
     });
   };
 
@@ -540,6 +537,15 @@ async function uploadViaMetaResumableAndPublish(params: {
   }
 
   // Finalize Meta upload_phase=finish + auto-submit + history (all 6 pages concurrently on Render)
+  params.onProgress({
+    loaded: totalUniqueBytes,
+    total: totalUniqueBytes,
+    percent: 100,
+    speedBytesPerSec: 0,
+    etaSeconds: 0,
+    dedupSavedBytes,
+    phase: 'publishing',
+  });
   const publishRes = await fetch(activeFinishUrl, {
     method: 'POST',
     credentials: 'include',
@@ -605,6 +611,8 @@ export function FacebookVideoComposer({
   const [pageFilter, setPageFilter] = useState<'all' | 'connected' | 'attention'>('all');
   const [isPublishing, setIsPublishing] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<UploadProgressInfo | null>(null);
+  const [isUploadOverlayMinimized, setIsUploadOverlayMinimized] = useState(false);
+  const [isFileUploadActive, setIsFileUploadActive] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [latestBroadcast, setLatestBroadcast] = useState<IFacebookVideoBroadcast | null>(null);
   const [copiedAll, setCopiedAll] = useState(false);
@@ -964,6 +972,8 @@ export function FacebookVideoComposer({
 
     publishingLockRef.current = true;
     setIsPublishing(true);
+    setIsUploadOverlayMinimized(false);
+    setIsFileUploadActive(hasAnyUploadFile);
     setUploadProgress(null);
     onFeedback(null);
 
@@ -1004,6 +1014,7 @@ export function FacebookVideoComposer({
           total: initialTotal,
           percent: 0,
           dedupSavedBytes: uploadDedupSummary.savedBytes,
+          phase: 'preparing',
         });
 
         if (!isRemoteBackend && totalUploadBytes <= DIRECT_MULTIPART_LIMIT_BYTES) {
@@ -1025,7 +1036,10 @@ export function FacebookVideoComposer({
             }
           }
           res = await uploadDirectMultipartWithProgress(formData, token, (progress) => {
-            setUploadProgress(progress);
+            setUploadProgress({
+              ...progress,
+              phase: progress.percent >= 100 ? 'publishing' : 'uploading',
+            });
           });
         } else {
           res = await uploadViaMetaResumableAndPublish({
@@ -1097,6 +1111,8 @@ export function FacebookVideoComposer({
       publishingLockRef.current = false;
       setIsPublishing(false);
       setUploadProgress(null);
+      setIsUploadOverlayMinimized(false);
+      setIsFileUploadActive(false);
     }
   };
 
@@ -1800,36 +1816,19 @@ export function FacebookVideoComposer({
               )}
             </div>
 
-            {/* Live Upload Progress Bar */}
-            {isPublishing && uploadProgress && (
-              <div className="space-y-1.5 rounded-xl border border-blue-200 bg-blue-50/70 p-3 text-xs">
-                <div className="flex items-center justify-between font-bold text-[#14213D] tabular-nums">
-                  <span>
-                    {uploadProgress.percent < 100
-                      ? 'Uploading video file...'
-                      : `Publishing to ${effectiveSelectedIds.length} page(s)...`}
-                  </span>
-                  <span>{uploadProgress.percent}%</span>
-                </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-blue-100">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-[#1877F2] to-[#4E6BFF] transition-all duration-150"
-                    style={{ width: `${uploadProgress.percent}%` }}
-                  />
-                </div>
-                <p className="text-[11px] font-medium text-slate-600 tabular-nums">
-                  {formatFileSize(uploadProgress.loaded)} of {formatFileSize(uploadProgress.total)}
-                  {uploadProgress.speedBytesPerSec && uploadProgress.percent < 100
-                    ? ` · ${formatUploadSpeed(uploadProgress.speedBytesPerSec)}`
-                    : ''}
-                  {uploadProgress.etaSeconds && uploadProgress.percent < 100
-                    ? ` · ${formatUploadEta(
-                        Math.max(0, uploadProgress.total - uploadProgress.loaded),
-                        uploadProgress.speedBytesPerSec || 0,
-                      )}`
-                    : ''}
-                </p>
-              </div>
+            {/* Live Upload Progress Card */}
+            {isPublishing && !isEditing && (
+              <VideoUploadInlineCard
+                progress={uploadProgress}
+                targetCount={selectedPagesObjects.length || effectiveSelectedIds.length}
+                hasFileUpload={isFileUploadActive}
+                postStatus={postStatus}
+                onExpand={
+                  isUploadOverlayMinimized
+                    ? () => setIsUploadOverlayMinimized(false)
+                    : undefined
+                }
+              />
             )}
 
             <button
@@ -2059,6 +2058,17 @@ export function FacebookVideoComposer({
         targetPages={selectedPagesObjects.length > 0 ? selectedPagesObjects : activePages}
         durationLabel={null}
         orientationLabel={null}
+      />
+
+      <VideoUploadOverlay
+        open={isPublishing && !isEditing}
+        minimized={isUploadOverlayMinimized}
+        onMinimize={() => setIsUploadOverlayMinimized(true)}
+        title={title}
+        targetPages={selectedPagesObjects}
+        progress={uploadProgress}
+        hasFileUpload={isFileUploadActive}
+        postStatus={postStatus}
       />
     </div>
   );
