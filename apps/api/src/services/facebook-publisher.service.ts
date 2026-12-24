@@ -10,9 +10,11 @@ import {
   assertSafeExternalVideoUrl,
   buildFacebookVideoUrl,
   extractPermanentPageTokensFromAccounts,
+  fetchMetaGraphWithRetry,
   inspectMetaVideoStatusResponse,
   isAllowedFacebookVideoFile,
   isFacebookVideoAlreadyDeletedError,
+  isRetryableMetaGraphError,
   maskFacebookTokenHint,
   matchFacebookPageRecord,
   matchSubmittedItemsToExistingPages,
@@ -39,7 +41,7 @@ import {
 
 const GRAPH_REQUEST_TIMEOUT_MS = 20000;
 const GRAPH_VIDEO_TIMEOUT_MS = 300000;
-const VIDEO_BROADCAST_CONCURRENCY = 6;
+const VIDEO_BROADCAST_CONCURRENCY = 3;
 
 let ephemeralSecretBytes: Buffer | null = null;
 
@@ -92,6 +94,9 @@ function formatGraphError(status: number, bodyText: string): string {
     }
   } catch {
     // Non-JSON response
+  }
+  if (status === 503 || status === 502 || status === 504) {
+    return `Facebook server temporarily unavailable (HTTP ${status}) — Meta’s video server was busy. Please retry this failed page.`;
   }
   return `Facebook Graph API returned HTTP ${status}`;
 }
@@ -290,31 +295,37 @@ export async function publishVideoToSingleFacebookPage(
 
   const endpoint = `https://graph-video.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/${encodeURIComponent(cleanId)}/videos`;
   let res: Response;
+  let text: string;
 
   if (payload.videoBuffer && payload.videoBuffer.byteLength > 0) {
-    const form = new FormData();
-    form.append('access_token', accessToken);
-    form.append('title', payload.title.trim());
-    if (payload.description.trim()) {
-      form.append('description', payload.description.trim());
-    }
-    if (payload.status === 'draft') {
-      form.append('published', 'false');
-      form.append('unpublished_content_type', 'DRAFT');
-    } else {
-      form.append('published', 'true');
-    }
     const copyBytes = new Uint8Array(payload.videoBuffer);
-    form.append(
-      'source',
-      new Blob([copyBytes], { type: payload.videoMimeType || 'video/mp4' }),
-      payload.videoFileName || 'video.mp4',
+    const sharedSourceBlob = new Blob([copyBytes], { type: payload.videoMimeType || 'video/mp4' });
+    const fileName = payload.videoFileName || 'video.mp4';
+    const outcome = await fetchMetaGraphWithRetry(
+      () => {
+        const form = new FormData();
+        form.append('access_token', accessToken);
+        form.append('title', payload.title.trim());
+        if (payload.description.trim()) {
+          form.append('description', payload.description.trim());
+        }
+        if (payload.status === 'draft') {
+          form.append('published', 'false');
+          form.append('unpublished_content_type', 'DRAFT');
+        } else {
+          form.append('published', 'true');
+        }
+        form.append('source', sharedSourceBlob, fileName);
+        return fetch(endpoint, {
+          method: 'POST',
+          body: form,
+          signal: AbortSignal.timeout(GRAPH_VIDEO_TIMEOUT_MS),
+        });
+      },
+      { maxRetries: 2 },
     );
-    res = await fetch(endpoint, {
-      method: 'POST',
-      body: form,
-      signal: AbortSignal.timeout(GRAPH_VIDEO_TIMEOUT_MS),
-    });
+    res = outcome.res;
+    text = outcome.text;
   } else {
     if (!payload.videoUrl?.trim()) {
       return {
@@ -340,18 +351,24 @@ export async function publishVideoToSingleFacebookPage(
       form.set('published', 'true');
     }
 
-    res = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-        Accept: 'application/json',
-      },
-      body: form.toString(),
-      signal: AbortSignal.timeout(GRAPH_VIDEO_TIMEOUT_MS),
-    });
+    const encodedBody = form.toString();
+    const outcome = await fetchMetaGraphWithRetry(
+      () =>
+        fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            Accept: 'application/json',
+          },
+          body: encodedBody,
+          signal: AbortSignal.timeout(GRAPH_VIDEO_TIMEOUT_MS),
+        }),
+      { maxRetries: 3 },
+    );
+    res = outcome.res;
+    text = outcome.text;
   }
 
-  const text = await res.text();
   if (!res.ok) {
     return {
       success: false,
@@ -1283,7 +1300,7 @@ export async function startMetaResumableSessionsService(params: {
   const readyTargets: ApiMetaResumableTargetSession[] = [];
   const failedTargets: ApiMetaResumableFailedTarget[] = [];
 
-  await runWithConcurrency(targetPages, 6, async (page) => {
+  await runWithConcurrency(targetPages, 3, async (page) => {
     const pageId = page._id.toString();
     const fileDesc = fileByField.get(`page:${pageId}`) || masterFile;
     if (!fileDesc) return;
@@ -1310,21 +1327,26 @@ export async function startMetaResumableSessionsService(params: {
         access_token: token,
         upload_phase: 'start',
         file_size: String(fileDesc.size),
-      });
+      }).toString();
 
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-        body: body.toString(),
-        signal: AbortSignal.timeout(30000),
-      });
-      const text = await res.text();
+      const { res, text } = await fetchMetaGraphWithRetry(
+        () =>
+          fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+            body,
+            signal: AbortSignal.timeout(30000),
+          }),
+        { maxRetries: 3 },
+      );
       if (!res.ok) {
         const errMsg = formatGraphError(res.status, text);
-        page.lastStatus = 'error';
-        page.lastError = errMsg;
-        page.lastCheckedAt = new Date();
-        await page.save().catch(() => null);
+        if (!isRetryableMetaGraphError(res.status, text)) {
+          page.lastStatus = 'error';
+          page.lastError = errMsg;
+          page.lastCheckedAt = new Date();
+          await page.save().catch(() => null);
+        }
         failedTargets.push({
           pageConfigId: pageId,
           pageName: page.name,
@@ -1451,7 +1473,7 @@ export async function transferMetaResumableChunkService(params: {
     type: 'application/octet-stream',
   });
 
-  await runWithConcurrency(params.targets, 6, async (target) => {
+  await runWithConcurrency(params.targets, 3, async (target) => {
     const doc = docById.get(target.pageConfigId);
     const resolvedPageName = doc?.name || target.pageName || target.fbPageId;
     const resolvedPageUrl = doc?.pageUrl || target.pageUrl || '';
@@ -1490,19 +1512,22 @@ export async function transferMetaResumableChunkService(params: {
     try {
       const token = decryptFacebookToken(doc.encryptedAccessToken);
       const endpoint = `https://graph-video.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/${encodeURIComponent(target.fbPageId)}/videos`;
-      const form = new FormData();
-      form.append('access_token', token);
-      form.append('upload_phase', 'transfer');
-      form.append('upload_session_id', target.uploadSessionId);
-      form.append('start_offset', String(params.offset));
-      form.append('video_file_chunk', sharedChunkBlob, 'chunk.bin');
-
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        body: form,
-        signal: AbortSignal.timeout(120000),
-      });
-      const text = await res.text();
+      const { res, text } = await fetchMetaGraphWithRetry(
+        () => {
+          const form = new FormData();
+          form.append('access_token', token);
+          form.append('upload_phase', 'transfer');
+          form.append('upload_session_id', target.uploadSessionId);
+          form.append('start_offset', String(params.offset));
+          form.append('video_file_chunk', sharedChunkBlob, 'chunk.bin');
+          return fetch(endpoint, {
+            method: 'POST',
+            body: form,
+            signal: AbortSignal.timeout(120000),
+          });
+        },
+        { maxRetries: 2 },
+      );
       if (!res.ok) {
         failedTargets.push({
           pageConfigId: target.pageConfigId,
@@ -1700,20 +1725,26 @@ export async function finalizeMetaResumableBroadcastService(params: {
         finishParams.set('published', 'true');
       }
 
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-        body: finishParams.toString(),
-        signal: AbortSignal.timeout(60000),
-      });
-      const text = await res.text();
+      const encodedFinishBody = finishParams.toString();
+      const { res, text } = await fetchMetaGraphWithRetry(
+        () =>
+          fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+            body: encodedFinishBody,
+            signal: AbortSignal.timeout(60000),
+          }),
+        { maxRetries: 3 },
+      );
       if (!res.ok) {
         const errMsg = formatGraphError(res.status, text);
         item.publishError = errMsg;
-        doc.lastStatus = 'error';
-        doc.lastError = errMsg;
-        doc.lastCheckedAt = new Date();
-        await doc.save().catch(() => null);
+        if (!isRetryableMetaGraphError(res.status, text)) {
+          doc.lastStatus = 'error';
+          doc.lastError = errMsg;
+          doc.lastCheckedAt = new Date();
+          await doc.save().catch(() => null);
+        }
         return item;
       }
 

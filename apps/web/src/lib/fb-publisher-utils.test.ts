@@ -13,10 +13,13 @@ import {
   extractPermanentPageTokensFromAccounts,
   formatVideoDuration,
   formatVideoFileSize,
+  fetchMetaGraphWithRetry,
   getFacebookGraphErrorActionHint,
+  getMetaRetryDelayMs,
   inspectMetaVideoStatusResponse,
   isAllowedFacebookVideoFile,
   isFacebookVideoAlreadyDeletedError,
+  isRetryableMetaGraphError,
   maskFacebookTokenHint,
   matchFacebookPageRecord,
   matchSubmittedItemsToExistingPages,
@@ -731,6 +734,58 @@ describe('Facebook Multi-Page Video Auto-Post helpers', () => {
     );
     assert.equal(unpublished.state, 'unpublished');
     assert.match(unpublished.error || '', /unpublished\/draft/i);
+  });
+
+  it('retries transient Meta HTTP 503 and rate-limit errors while failing fast on permanent token errors', async () => {
+    assert.equal(isRetryableMetaGraphError(503, '<html>Service Unavailable</html>'), true);
+    assert.equal(isRetryableMetaGraphError(502, ''), true);
+    assert.equal(isRetryableMetaGraphError(429, '{}'), true);
+    assert.equal(
+      isRetryableMetaGraphError(400, JSON.stringify({ error: { code: 2, is_transient: true } })),
+      true,
+    );
+    assert.equal(
+      isRetryableMetaGraphError(400, JSON.stringify({ error: { code: 190, message: 'Invalid token' } })),
+      false,
+    );
+    assert.equal(isRetryableMetaGraphError(403, 'Forbidden'), false);
+
+    assert.equal(getMetaRetryDelayMs(0, '1'), 1000);
+    assert.ok(getMetaRetryDelayMs(0) >= 900 && getMetaRetryDelayMs(0) <= 1300);
+    assert.match(
+      getFacebookGraphErrorActionHint('Facebook Graph API returned HTTP 503') || '',
+      /not a token error/i,
+    );
+
+    let calls = 0;
+    const recovered = await fetchMetaGraphWithRetry(
+      async () => {
+        calls += 1;
+        if (calls < 2) {
+          return new Response('Service Unavailable', {
+            status: 503,
+            headers: { 'retry-after': '0.5' },
+          });
+        }
+        return new Response(JSON.stringify({ success: true }), { status: 200 });
+      },
+      { maxRetries: 2 },
+    );
+    assert.equal(recovered.res.ok, true);
+    assert.equal(recovered.attempts, 2);
+
+    let authCalls = 0;
+    const permanent = await fetchMetaGraphWithRetry(
+      async () => {
+        authCalls += 1;
+        return new Response(JSON.stringify({ error: { code: 190, message: 'Expired' } }), {
+          status: 400,
+        });
+      },
+      { maxRetries: 3 },
+    );
+    assert.equal(permanent.res.status, 400);
+    assert.equal(authCalls, 1);
   });
 });
 

@@ -796,10 +796,130 @@ export function getFacebookGraphErrorActionHint(rawError?: string | null): strin
   ) {
     return 'Token expired or Facebook account logged out. Replace with a Never-Expiring System User Token or use Auto-Get Permanent Tokens.';
   }
-  if (text.includes('code 10') || text.includes('code 294') || text.includes('pages_manage_posts')) {
+  if (
+    text.includes('code 10') ||
+    text.includes('code 294') ||
+    text.includes('pages_manage_posts')
+  ) {
     return 'Missing Meta permission. Regenerate the token with pages_show_list, pages_read_engagement, and pages_manage_posts.';
   }
+  if (
+    text.includes('http 503') ||
+    text.includes('http 502') ||
+    text.includes('http 504') ||
+    text.includes('temporarily unavailable')
+  ) {
+    return 'Meta’s video server was temporarily busy or unavailable (not a token error). Retry only the failed page(s) in a moment.';
+  }
   return null;
+}
+
+const RETRYABLE_META_HTTP_STATUSES = new Set([429, 500, 502, 503, 504]);
+const RETRYABLE_META_ERROR_CODES = new Set([1, 2, 4, 17, 32, 613]);
+
+export function isRetryableMetaGraphError(status: number, bodyText?: string | null): boolean {
+  if (RETRYABLE_META_HTTP_STATUSES.has(status)) {
+    return true;
+  }
+  if (bodyText && typeof bodyText === 'string') {
+    try {
+      const parsed = JSON.parse(bodyText);
+      const err = parsed?.error;
+      if (err?.is_transient === true) return true;
+      const code = Number(err?.code);
+      if (Number.isFinite(code) && RETRYABLE_META_ERROR_CODES.has(code)) {
+        return true;
+      }
+    } catch {
+      // Non-JSON body
+    }
+  }
+  return false;
+}
+
+export function getMetaRetryDelayMs(
+  attempt: number,
+  retryAfterHeader?: string | null,
+): number {
+  if (retryAfterHeader) {
+    const trimmed = retryAfterHeader.trim();
+    const numericSec = Number(trimmed);
+    if (Number.isFinite(numericSec) && numericSec > 0) {
+      return Math.min(10000, Math.max(500, Math.round(numericSec * 1000)));
+    }
+    const parsedDate = Date.parse(trimmed);
+    if (Number.isFinite(parsedDate)) {
+      const delta = parsedDate - Date.now();
+      if (delta > 0) {
+        return Math.min(10000, Math.max(500, delta));
+      }
+    }
+  }
+  const base = Math.min(6000, 900 * Math.pow(2, Math.max(0, attempt)));
+  const jitter = Math.floor(Math.random() * 350);
+  return base + jitter;
+}
+
+function isRetryableMetaNetworkError(err: unknown): boolean {
+  const msg = String((err as any)?.message || err || '').toLowerCase();
+  const name = String((err as any)?.name || '').toLowerCase();
+  const code = String((err as any)?.cause?.code || '').toLowerCase();
+  if (name === 'timeouterror' || name === 'aborterror') return true;
+  if (
+    msg.includes('fetch failed') ||
+    msg.includes('network') ||
+    msg.includes('timed out') ||
+    msg.includes('socket') ||
+    msg.includes('econnreset') ||
+    msg.includes('etimedout')
+  ) {
+    return true;
+  }
+  return (
+    code === 'econnreset' ||
+    code === 'etimedout' ||
+    code === 'econnrefused' ||
+    code === 'eai_again' ||
+    code === 'und_err_socket' ||
+    code === 'und_err_connect_timeout'
+  );
+}
+
+export async function fetchMetaGraphWithRetry(
+  doFetch: () => Promise<Response>,
+  options?: { maxRetries?: number },
+): Promise<{ res: Response; text: string; attempts: number }> {
+  const maxRetries = Math.max(0, options?.maxRetries ?? 3);
+  let lastError: unknown = null;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    try {
+      const res = await doFetch();
+      const text = await res.text();
+      if (
+        !res.ok &&
+        attempt < maxRetries &&
+        isRetryableMetaGraphError(res.status, text)
+      ) {
+        const delayMs = getMetaRetryDelayMs(attempt, res.headers.get('retry-after'));
+        await new Promise((r) => setTimeout(r, delayMs));
+        continue;
+      }
+      return { res, text, attempts: attempt + 1 };
+    } catch (err) {
+      lastError = err;
+      if (attempt < maxRetries && isRetryableMetaNetworkError(err)) {
+        const delayMs = getMetaRetryDelayMs(attempt);
+        await new Promise((r) => setTimeout(r, delayMs));
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  throw lastError instanceof Error
+    ? lastError
+    : new Error('Meta Graph API request failed after retries');
 }
 
 export interface MetaVideoPhaseStatus {
