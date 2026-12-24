@@ -659,6 +659,21 @@ describe('Facebook Multi-Page Video Auto-Post helpers', () => {
     assert.equal(step.stepSize, 2 * 1024 * 1024);
     assert.equal(step.incompleteTargets.length, 2);
 
+    // Server-side sub-chunking mode ignores tiny Meta windows and sends full maxChunk slice
+    const wideChunk = 8 * 1024 * 1024;
+    const batchStep = computeNextMetaResumableStep(
+      [
+        makeTarget('1', 2 * 1024 * 1024, 3 * 1024 * 1024),
+        makeTarget('2', 1.5 * 1024 * 1024, 2.5 * 1024 * 1024),
+      ],
+      fileSize,
+      wideChunk,
+      { ignoreMetaWindowCap: true },
+    );
+    assert.equal(batchStep.done, false);
+    assert.equal(batchStep.offset, 1.5 * 1024 * 1024);
+    assert.equal(batchStep.stepSize, Math.min(wideChunk, fileSize - 1.5 * 1024 * 1024));
+
     // All completed stops cleanly with stepSize=0 (no bogus 256 KB duplicate chunk)
     const doneStep = computeNextMetaResumableStep(
       [makeTarget('1', fileSize, fileSize), makeTarget('2', fileSize, fileSize)],

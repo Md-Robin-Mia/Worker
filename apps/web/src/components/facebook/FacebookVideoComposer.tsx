@@ -236,7 +236,7 @@ function uploadChunkViaXhr(params: {
       });
     };
 
-    xhr.timeout = 120000;
+    xhr.timeout = 180000;
     xhr.send(params.chunk);
   });
 }
@@ -250,7 +250,7 @@ interface UploadProgressInfo {
   dedupSavedBytes?: number;
 }
 
-const MAX_PARALLEL_UNIQUE_UPLOADS = 2;
+const MAX_PARALLEL_UNIQUE_UPLOADS = 3;
 
 async function uploadViaMetaResumableAndPublish(params: {
   files: Array<{ field: string; file: File }>;
@@ -346,6 +346,7 @@ async function uploadViaMetaResumableAndPublish(params: {
 
   const startedAt = Date.now();
   const loadedByGroup = new Map<string, number>();
+  const speedSamples: Array<{ t: number; bytes: number }> = [{ t: startedAt, bytes: 0 }];
   let fatalErrorMessage: string | null = null;
 
   const emitProgress = () => {
@@ -354,8 +355,20 @@ async function uploadViaMetaResumableAndPublish(params: {
       loaded += val;
     }
     const clampedLoaded = Math.min(totalUniqueBytes, loaded);
-    const elapsedSec = Math.max(0.25, (Date.now() - startedAt) / 1000);
-    const speedBytesPerSec = clampedLoaded / elapsedSec;
+    const now = Date.now();
+    speedSamples.push({ t: now, bytes: clampedLoaded });
+    const windowCutoff = now - 12000;
+    while (speedSamples.length > 2 && speedSamples[0].t < windowCutoff) {
+      speedSamples.shift();
+    }
+    const firstSample = speedSamples[0];
+    const sampleElapsedSec = (now - firstSample.t) / 1000;
+    const sampleDeltaBytes = clampedLoaded - firstSample.bytes;
+    const overallElapsedSec = Math.max(0.25, (now - startedAt) / 1000);
+    const speedBytesPerSec =
+      sampleElapsedSec >= 0.75 && sampleDeltaBytes > 0
+        ? sampleDeltaBytes / sampleElapsedSec
+        : clampedLoaded / overallElapsedSec;
     const remaining = Math.max(0, totalUniqueBytes - clampedLoaded);
     const etaSeconds = speedBytesPerSec > 0 ? remaining / speedBytesPerSec : 0;
     const percent =
@@ -372,8 +385,9 @@ async function uploadViaMetaResumableAndPublish(params: {
     });
   };
 
-  // Upload each unique file ONCE (auto-deduplicated across pages) & up to 2 unique files in parallel
-  // so backend RAM stays safely bounded while each chunk fans out concurrently to matching pages.
+  // Upload each unique file ONCE (auto-deduplicated across pages) & up to 3 unique files in parallel.
+  // The browser sends full maxChunkBytes slices (8 MB on Render / 3.5 MB on Vercel), and the server
+  // loops internally through Meta's smaller [start_offset, end_offset] windows over datacenter fiber.
   await runAsyncPool(dedupGroups, MAX_PARALLEL_UNIQUE_UPLOADS, async (group) => {
     const file = group.representative.file;
     const fieldSet = new Set(group.fields);
@@ -388,7 +402,9 @@ async function uploadViaMetaResumableAndPublish(params: {
     let stalledCount = 0;
 
     while (activeTargets.length > 0) {
-      const step = computeNextMetaResumableStep(activeTargets, file.size, maxChunkBytes);
+      const step = computeNextMetaResumableStep(activeTargets, file.size, maxChunkBytes, {
+        ignoreMetaWindowCap: true,
+      });
       if (step.completedTargets.length > 0) {
         completedForGroup.push(...step.completedTargets);
       }

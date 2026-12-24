@@ -137,6 +137,7 @@ export function computeNextMetaResumableStep<T extends MetaResumableOffsetTarget
   targets: T[],
   fileSize: number,
   maxChunkBytes: number,
+  options?: { ignoreMetaWindowCap?: boolean },
 ): {
   done: boolean;
   offset: number;
@@ -171,6 +172,18 @@ export function computeNextMetaResumableStep<T extends MetaResumableOffsetTarget
   });
   const offset = Math.min(...normalizedStarts);
 
+  const safeMaxChunk = Math.max(262144, Math.floor(maxChunkBytes));
+  if (options?.ignoreMetaWindowCap) {
+    const stepSize = Math.max(1, Math.min(safeMaxChunk, fileSize - offset));
+    return {
+      done: false,
+      offset,
+      stepSize,
+      completedTargets,
+      incompleteTargets,
+    };
+  }
+
   const atOffset = incompleteTargets.filter((t, i) => normalizedStarts[i] === offset);
   const windowCandidates = atOffset.map((t) => {
     const end = Number(t.endOffset);
@@ -180,7 +193,6 @@ export function computeNextMetaResumableStep<T extends MetaResumableOffsetTarget
     return fileSize - offset;
   });
   const minWindow = Math.max(1, Math.min(...windowCandidates));
-  const safeMaxChunk = Math.max(262144, Math.floor(maxChunkBytes));
   const stepSize = Math.max(1, Math.min(safeMaxChunk, minWindow, fileSize - offset));
 
   return {

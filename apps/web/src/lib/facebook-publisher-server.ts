@@ -2283,7 +2283,10 @@ export async function transferMetaResumableChunk(
     type: 'application/octet-stream',
   });
 
-  await runWithConcurrency(options.targets, 3, async (target) => {
+  const chunkEnd = options.offset + options.chunkBytes.byteLength;
+  const chunkView = new Uint8Array(options.chunkBytes);
+
+  await runWithConcurrency(options.targets, 6, async (target) => {
     const page = pageById.get(target.pageConfigId) || pageByFbId.get(target.fbPageId);
     const resolvedPageName = page?.name || target.pageName || target.fbPageId;
     const resolvedPageUrl = page?.pageUrl || target.pageUrl || '';
@@ -2301,12 +2304,13 @@ export async function transferMetaResumableChunk(
       return;
     }
 
-    const expectedStart = Number(target.startOffset || 0);
-    const targetEnd = Number(target.endOffset || 0);
-    const alreadyComplete =
-      (target.fileSize > 0 && expectedStart >= target.fileSize) ||
-      (targetEnd > 0 && expectedStart >= targetEnd);
-    if (alreadyComplete || expectedStart > options.offset) {
+    let cursorStart = Number(target.startOffset || 0);
+    let cursorEnd = Number(target.endOffset || 0);
+    const isComplete = () =>
+      (target.fileSize > 0 && cursorStart >= target.fileSize) ||
+      (cursorEnd > 0 && cursorStart >= cursorEnd);
+
+    if (isComplete() || cursorStart >= chunkEnd) {
       updatedTargets.push({
         ...target,
         pageName: resolvedPageName,
@@ -2319,53 +2323,80 @@ export async function transferMetaResumableChunk(
     try {
       const token = await decryptToken(page.encryptedAccessToken);
       const endpoint = `https://graph-video.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/${encodeURIComponent(target.fbPageId)}/videos`;
-      const { res, text } = await fetchMetaGraphWithRetry(
-        () => {
-          const form = new FormData();
-          form.append('access_token', token);
-          form.append('upload_phase', 'transfer');
-          form.append('upload_session_id', target.uploadSessionId);
-          form.append('start_offset', String(options.offset));
-          form.append('video_file_chunk', sharedChunkBlob, 'chunk.bin');
-          return fetch(endpoint, {
-            method: 'POST',
-            body: form,
-            signal: AbortSignal.timeout(90000),
+      let stalled = 0;
+
+      while (!isComplete() && cursorStart >= options.offset && cursorStart < chunkEnd) {
+        const relStart = cursorStart - options.offset;
+        const maxSliceEnd = cursorEnd > cursorStart ? Math.min(chunkEnd, cursorEnd) : chunkEnd;
+        const relEnd = maxSliceEnd - options.offset;
+        if (relEnd <= relStart) break;
+
+        const subBlob =
+          relStart === 0 && relEnd === chunkView.byteLength
+            ? sharedChunkBlob
+            : new Blob([chunkView.slice(relStart, relEnd)], {
+                type: 'application/octet-stream',
+              });
+        const sendOffset = cursorStart;
+        const expectedNext = sendOffset + (relEnd - relStart);
+
+        const { res, text } = await fetchMetaGraphWithRetry(
+          () => {
+            const form = new FormData();
+            form.append('access_token', token);
+            form.append('upload_phase', 'transfer');
+            form.append('upload_session_id', target.uploadSessionId);
+            form.append('start_offset', String(sendOffset));
+            form.append('video_file_chunk', subBlob, 'chunk.bin');
+            return fetch(endpoint, {
+              method: 'POST',
+              body: form,
+              signal: AbortSignal.timeout(90000),
+            });
+          },
+          { maxRetries: 2 },
+        );
+        if (!res.ok) {
+          failedTargets.push({
+            pageConfigId: target.pageConfigId,
+            pageName: resolvedPageName,
+            fbPageId: target.fbPageId,
+            pageUrl: resolvedPageUrl,
+            linkedFacebookPageId: resolvedLinkedId,
+            error: formatGraphError(res.status, text),
           });
-        },
-        { maxRetries: 2 },
-      );
-      if (!res.ok) {
-        failedTargets.push({
-          pageConfigId: target.pageConfigId,
-          pageName: resolvedPageName,
-          fbPageId: target.fbPageId,
-          pageUrl: resolvedPageUrl,
-          linkedFacebookPageId: resolvedLinkedId,
-          error: formatGraphError(res.status, text),
-        });
-        return;
+          return;
+        }
+
+        const data = JSON.parse(text) as {
+          start_offset?: string | number;
+          end_offset?: string | number;
+        };
+        const parsedStart = data.start_offset !== undefined ? Number(data.start_offset) : NaN;
+        const parsedEnd = data.end_offset !== undefined ? Number(data.end_offset) : NaN;
+        const nextStart = Number.isFinite(parsedStart) ? parsedStart : expectedNext;
+        const nextEnd =
+          Number.isFinite(parsedEnd) && parsedEnd >= nextStart
+            ? parsedEnd
+            : Math.min(target.fileSize, nextStart + MAX_META_PROXY_CHUNK_BYTES);
+
+        if (nextStart <= sendOffset) {
+          stalled += 1;
+          if (stalled >= 3) break;
+        } else {
+          stalled = 0;
+        }
+        cursorStart = nextStart;
+        cursorEnd = nextEnd;
       }
 
-      const data = JSON.parse(text) as {
-        start_offset?: string | number;
-        end_offset?: string | number;
-      };
-      const expectedNext = options.offset + options.chunkBytes.byteLength;
-      const parsedStart = data.start_offset !== undefined ? Number(data.start_offset) : NaN;
-      const parsedEnd = data.end_offset !== undefined ? Number(data.end_offset) : NaN;
-      const nextStart = Number.isFinite(parsedStart) ? parsedStart : expectedNext;
-      const nextEnd =
-        Number.isFinite(parsedEnd) && parsedEnd >= nextStart
-          ? parsedEnd
-          : Math.min(target.fileSize, nextStart + MAX_META_PROXY_CHUNK_BYTES);
       updatedTargets.push({
         ...target,
         pageName: resolvedPageName,
         pageUrl: resolvedPageUrl,
         linkedFacebookPageId: resolvedLinkedId,
-        startOffset: nextStart,
-        endOffset: nextEnd,
+        startOffset: cursorStart,
+        endOffset: cursorEnd,
       });
     } catch (err: any) {
       failedTargets.push({

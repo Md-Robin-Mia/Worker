@@ -1215,7 +1215,7 @@ export async function exchangeAndSyncPermanentFacebookTokensService(params: {
   };
 }
 
-export const MAX_API_META_CHUNK_BYTES = 4 * 1024 * 1024;
+export const MAX_API_META_CHUNK_BYTES = 8 * 1024 * 1024;
 
 export interface ApiMetaResumableTargetSession {
   field: string;
@@ -1473,7 +1473,9 @@ export async function transferMetaResumableChunkService(params: {
     type: 'application/octet-stream',
   });
 
-  await runWithConcurrency(params.targets, 3, async (target) => {
+  const chunkEnd = params.offset + params.chunkBytes.length;
+
+  await runWithConcurrency(params.targets, 6, async (target) => {
     const doc = docById.get(target.pageConfigId);
     const resolvedPageName = doc?.name || target.pageName || target.fbPageId;
     const resolvedPageUrl = doc?.pageUrl || target.pageUrl || '';
@@ -1493,13 +1495,13 @@ export async function transferMetaResumableChunkService(params: {
       return;
     }
 
-    const expectedStart = Number(target.startOffset || 0);
-    const targetEnd = Number(target.endOffset || 0);
-    const alreadyComplete =
-      (target.fileSize > 0 && expectedStart >= target.fileSize) ||
-      (targetEnd > 0 && expectedStart >= targetEnd);
-    if (alreadyComplete || expectedStart > params.offset) {
-      // Meta already holds this byte range (or completed this upload session)
+    let cursorStart = Number(target.startOffset || 0);
+    let cursorEnd = Number(target.endOffset || 0);
+    const isComplete = () =>
+      (target.fileSize > 0 && cursorStart >= target.fileSize) ||
+      (cursorEnd > 0 && cursorStart >= cursorEnd);
+
+    if (isComplete() || cursorStart >= chunkEnd) {
       updatedTargets.push({
         ...target,
         pageName: resolvedPageName,
@@ -1512,50 +1514,77 @@ export async function transferMetaResumableChunkService(params: {
     try {
       const token = decryptFacebookToken(doc.encryptedAccessToken);
       const endpoint = `https://graph-video.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/${encodeURIComponent(target.fbPageId)}/videos`;
-      const { res, text } = await fetchMetaGraphWithRetry(
-        () => {
-          const form = new FormData();
-          form.append('access_token', token);
-          form.append('upload_phase', 'transfer');
-          form.append('upload_session_id', target.uploadSessionId);
-          form.append('start_offset', String(params.offset));
-          form.append('video_file_chunk', sharedChunkBlob, 'chunk.bin');
-          return fetch(endpoint, {
-            method: 'POST',
-            body: form,
-            signal: AbortSignal.timeout(120000),
+      let stalled = 0;
+
+      // Loop internally over Meta's requested [start_offset, end_offset] windows inside this
+      // single buffered chunk so small Meta windows never trigger slow extra browser round-trips.
+      while (!isComplete() && cursorStart >= params.offset && cursorStart < chunkEnd) {
+        const relStart = cursorStart - params.offset;
+        const maxSliceEnd = cursorEnd > cursorStart ? Math.min(chunkEnd, cursorEnd) : chunkEnd;
+        const relEnd = maxSliceEnd - params.offset;
+        if (relEnd <= relStart) break;
+
+        const subBlob =
+          relStart === 0 && relEnd === params.chunkBytes.length
+            ? sharedChunkBlob
+            : new Blob([new Uint8Array(params.chunkBytes.subarray(relStart, relEnd))], {
+                type: 'application/octet-stream',
+              });
+        const sendOffset = cursorStart;
+        const expectedNext = sendOffset + (relEnd - relStart);
+
+        const { res, text } = await fetchMetaGraphWithRetry(
+          () => {
+            const form = new FormData();
+            form.append('access_token', token);
+            form.append('upload_phase', 'transfer');
+            form.append('upload_session_id', target.uploadSessionId);
+            form.append('start_offset', String(sendOffset));
+            form.append('video_file_chunk', subBlob, 'chunk.bin');
+            return fetch(endpoint, {
+              method: 'POST',
+              body: form,
+              signal: AbortSignal.timeout(90000),
+            });
+          },
+          { maxRetries: 2 },
+        );
+        if (!res.ok) {
+          failedTargets.push({
+            pageConfigId: target.pageConfigId,
+            pageName: resolvedPageName,
+            fbPageId: target.fbPageId,
+            pageUrl: resolvedPageUrl,
+            linkedFacebookPageId: resolvedLinkedId,
+            error: formatGraphError(res.status, text),
           });
-        },
-        { maxRetries: 2 },
-      );
-      if (!res.ok) {
-        failedTargets.push({
-          pageConfigId: target.pageConfigId,
-          pageName: resolvedPageName,
-          fbPageId: target.fbPageId,
-          pageUrl: resolvedPageUrl,
-          linkedFacebookPageId: resolvedLinkedId,
-          error: formatGraphError(res.status, text),
-        });
-        return;
+          return;
+        }
+
+        const json = JSON.parse(text) as { start_offset?: string | number; end_offset?: string | number };
+        const parsedStart = json.start_offset !== undefined ? Number(json.start_offset) : NaN;
+        const parsedEnd = json.end_offset !== undefined ? Number(json.end_offset) : NaN;
+        const nextStart = Number.isFinite(parsedStart) ? parsedStart : expectedNext;
+        const nextEnd =
+          Number.isFinite(parsedEnd) && parsedEnd >= nextStart ? parsedEnd : target.fileSize;
+
+        if (nextStart <= sendOffset) {
+          stalled += 1;
+          if (stalled >= 3) break;
+        } else {
+          stalled = 0;
+        }
+        cursorStart = nextStart;
+        cursorEnd = nextEnd;
       }
 
-      const json = JSON.parse(text) as { start_offset?: string | number; end_offset?: string | number };
-      const parsedStart = json.start_offset !== undefined ? Number(json.start_offset) : NaN;
-      const parsedEnd = json.end_offset !== undefined ? Number(json.end_offset) : NaN;
-      const nextStart = Number.isFinite(parsedStart)
-        ? parsedStart
-        : params.offset + params.chunkBytes.length;
-      const nextEnd = Number.isFinite(parsedEnd) && parsedEnd >= nextStart
-        ? parsedEnd
-        : target.fileSize;
       updatedTargets.push({
         ...target,
         pageName: resolvedPageName,
         pageUrl: resolvedPageUrl,
         linkedFacebookPageId: resolvedLinkedId,
-        startOffset: nextStart,
-        endOffset: nextEnd,
+        startOffset: cursorStart,
+        endOffset: cursorEnd,
       });
     } catch (err: any) {
       failedTargets.push({
