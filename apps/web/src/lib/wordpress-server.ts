@@ -17,7 +17,10 @@ import {
   extractWpPostSlugFromUrl,
   findRecentDuplicateWordPressPost,
   formatPostContentToWordPressHtml,
+  formatWordPressHttpError,
+  formatWordPressNetworkError,
   getCanonicalWordPressSiteKey,
+  isLikelyWordPressWafBlock,
   isWordPressPostAlreadyDeletedError,
   maskSecretHint,
   matchNewspaperByUrl,
@@ -368,30 +371,21 @@ async function runWithConcurrency<T, R>(
   return results;
 }
 
-const WP_USER_AGENT =
-  'Mozilla/5.0 (compatible; NewsWorkManager/1.0; +https://newswork.app)';
+const WP_COMPAT_USER_AGENT =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const WP_USER_AGENT = WP_COMPAT_USER_AGENT;
 const WP_REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
-function formatWpError(status: number, bodyText: string): string {
-  try {
-    const parsed = JSON.parse(bodyText);
-    if (
-      parsed?.code === 'rest_not_logged_in' ||
-      /you are not currently logged in/i.test(String(parsed?.message || ''))
-    ) {
-      return 'WP 401: You are not currently logged in. WordPress did not accept or receive the login header — verify your WordPress Username + Application Password, ensure security plugins allow REST API Application Passwords, or add CGIPassAuth On / HTTP_AUTHORIZATION rule in .htaccess.';
-    }
-    if (parsed?.message) return `WP ${status}: ${String(parsed.message)}`;
-  } catch {
-    // Non-JSON error body
-  }
-  if (status === 401 || status === 403) {
-    return `Authentication failed (HTTP ${status}). Verify username & Application Password.`;
-  }
-  if (status === 404) {
-    return 'WordPress REST API (/wp-json/wp/v2) was not found on this site.';
-  }
-  return `WordPress returned HTTP ${status}`;
+function getWpResponseMeta(res: Response) {
+  return {
+    server: res.headers.get('server'),
+    contentType: res.headers.get('content-type'),
+    cfMitigated: res.headers.get('cf-mitigated'),
+  };
+}
+
+function formatWpError(status: number, bodyText: string, res?: Response): string {
+  return formatWordPressHttpError(status, bodyText, res ? getWpResponseMeta(res) : {});
 }
 
 async function fetchWpWithRedirects(
@@ -399,12 +393,14 @@ async function fetchWpWithRedirects(
   authHeader?: string,
   init: RequestInit = {},
   timeoutMs = REQUEST_TIMEOUT_MS,
+  userAgent = WP_USER_AGENT,
 ): Promise<{ res: Response; finalUrl: string }> {
   let currentUrl = url;
   for (let hop = 0; hop < 5; hop += 1) {
     const headers: Record<string, string> = {
-      Accept: 'application/json',
-      'User-Agent': WP_USER_AGENT,
+      Accept: 'application/json, text/plain;q=0.9, */*;q=0.8',
+      'Accept-Language': 'en-US,en;q=0.9',
+      'User-Agent': userAgent,
       ...((init.headers as Record<string, string>) || {}),
     };
     if (authHeader) {
@@ -455,15 +451,96 @@ async function fetchWpJsonWithMeta<T>(
   init: RequestInit = {},
   timeoutMs = REQUEST_TIMEOUT_MS,
 ): Promise<{ data: T; finalUrl: string }> {
-  let attempt = await fetchWpWithRedirects(url, authHeader, init, timeoutMs);
+  const method = String(init.method || 'GET').toUpperCase();
+  const isIdempotent = method === 'GET' || method === 'HEAD';
+
+  let attempt: { res: Response; finalUrl: string };
+  try {
+    attempt = await fetchWpWithRedirects(url, authHeader, init, timeoutMs);
+  } catch (err) {
+    if (!isIdempotent) {
+      throw new Error(formatWordPressNetworkError(err));
+    }
+    try {
+      attempt = await fetchWpWithRedirects(
+        url,
+        authHeader,
+        {
+          ...init,
+          headers: {
+            ...((init.headers as Record<string, string>) || {}),
+            Connection: 'close',
+          },
+        },
+        timeoutMs,
+        WP_COMPAT_USER_AGENT,
+      );
+    } catch (retryErr) {
+      throw new Error(formatWordPressNetworkError(retryErr));
+    }
+  }
+
   if (attempt.res.status === 404) {
     const fallbackUrl = toRestRouteUrl(attempt.finalUrl);
     if (fallbackUrl) {
-      attempt = await fetchWpWithRedirects(fallbackUrl, authHeader, init, timeoutMs);
+      try {
+        attempt = await fetchWpWithRedirects(fallbackUrl, authHeader, init, timeoutMs);
+      } catch (err) {
+        throw new Error(formatWordPressNetworkError(err));
+      }
     }
   }
-  const text = await attempt.res.text();
-  if (!attempt.res.ok) throw new Error(formatWpError(attempt.res.status, text));
+
+  let text = await attempt.res.text();
+  if (
+    !attempt.res.ok &&
+    isLikelyWordPressWafBlock(attempt.res.status, text, getWpResponseMeta(attempt.res))
+  ) {
+    try {
+      const uaRetry = await fetchWpWithRedirects(
+        attempt.finalUrl,
+        authHeader,
+        init,
+        timeoutMs,
+        WP_COMPAT_USER_AGENT,
+      );
+      const uaRetryText = await uaRetry.res.text();
+      attempt = uaRetry;
+      text = uaRetryText;
+    } catch {
+      // Preserve original error
+    }
+
+    if (
+      !attempt.res.ok &&
+      isLikelyWordPressWafBlock(attempt.res.status, text, getWpResponseMeta(attempt.res))
+    ) {
+      const fallbackUrl = toRestRouteUrl(attempt.finalUrl);
+      if (fallbackUrl) {
+        try {
+          const routeRetry = await fetchWpWithRedirects(
+            fallbackUrl,
+            authHeader,
+            init,
+            timeoutMs,
+            WP_COMPAT_USER_AGENT,
+          );
+          const routeRetryText = await routeRetry.res.text();
+          if (
+            routeRetry.res.ok ||
+            !isLikelyWordPressWafBlock(routeRetry.res.status, routeRetryText, getWpResponseMeta(routeRetry.res))
+          ) {
+            attempt = routeRetry;
+            text = routeRetryText;
+          }
+        } catch {
+          // Preserve original error
+        }
+      }
+    }
+  }
+
+  if (!attempt.res.ok) throw new Error(formatWpError(attempt.res.status, text, attempt.res));
   return {
     data: JSON.parse(text) as T,
     finalUrl: attempt.finalUrl,

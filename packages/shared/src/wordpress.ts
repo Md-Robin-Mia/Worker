@@ -962,3 +962,135 @@ export function summarizeWordPressDeleteOutcome(counts: {
   };
 }
 
+export interface WordPressResponseMeta {
+  server?: string | null;
+  contentType?: string | null;
+  cfMitigated?: string | null;
+}
+
+export function isLikelyWordPressWafBlock(
+  status: number,
+  bodyText: string,
+  meta: WordPressResponseMeta = {},
+): boolean {
+  if (status !== 403 && status !== 429 && status !== 503) return false;
+
+  const trimmed = String(bodyText || '').trim();
+  const contentType = String(meta.contentType || '').toLowerCase();
+  const server = String(meta.server || '').toLowerCase();
+  const cfMitigated = String(meta.cfMitigated || '').toLowerCase();
+
+  // Real WordPress REST API auth errors are JSON objects with a `code` field.
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && typeof parsed === 'object' && ('code' in parsed || 'message' in parsed)) {
+        return false;
+      }
+    } catch {
+      // Fall through to HTML/header checks
+    }
+  }
+
+  if (cfMitigated.includes('challenge')) return true;
+
+  const looksHtml =
+    contentType.includes('text/html') ||
+    /<!doctype html|<html[\s>]|<head[\s>]|<body[\s>]/i.test(trimmed);
+
+  const hasWafSignature =
+    /cloudflare|attention required|just a moment|cf-browser-verification|imunify360|mod_?security|modsecurity|wordfence|sucuri|bitninja|hostinger|hcdn|litespeed|access denied|forbidden|bot protection|security check|captcha|ddos-guard/i.test(
+      `${server} ${trimmed.slice(0, 2500)}`,
+    );
+
+  if (looksHtml && (hasWafSignature || status === 403)) {
+    return true;
+  }
+
+  if (
+    /hcdn|cloudflare|litespeed|imunify/i.test(server) &&
+    status === 403 &&
+    !contentType.includes('application/json')
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+export function formatWordPressHttpError(
+  status: number,
+  bodyText: string,
+  meta: WordPressResponseMeta = {},
+): string {
+  try {
+    const parsed = JSON.parse(bodyText);
+    if (
+      parsed?.code === 'rest_not_logged_in' ||
+      /you are not currently logged in/i.test(String(parsed?.message || ''))
+    ) {
+      return 'WP 401: You are not currently logged in. WordPress did not accept or receive the login header — verify your WordPress Username + Application Password, ensure security plugins allow REST API Application Passwords, or add CGIPassAuth On / HTTP_AUTHORIZATION rule in .htaccess.';
+    }
+    if (parsed?.message) {
+      return `WP ${status}: ${String(parsed.message)}`;
+    }
+  } catch {
+    // Non-JSON error body
+  }
+
+  if (isLikelyWordPressWafBlock(status, bodyText, meta)) {
+    const rawServer = String(meta.server || '').trim();
+    const serverLabel = rawServer ? ` (${rawServer})` : '';
+    return `Blocked by hosting firewall/CDN (HTTP ${status}${serverLabel}). Allow /wp-json/ or whitelist the server IP in Hostinger, LiteSpeed, or your security plugin.`;
+  }
+
+  if (status === 401 || status === 403) {
+    return `Authentication failed (HTTP ${status}). Verify WordPress username and Application Password.`;
+  }
+  if (status === 404) {
+    return 'WordPress REST API (/wp-json/wp/v2) was not found. Enable permalinks and REST API.';
+  }
+  return `WordPress returned HTTP ${status}`;
+}
+
+export function formatWordPressNetworkError(err: unknown): string {
+  const errorObj = err as {
+    name?: string;
+    message?: string;
+    cause?: { code?: string; message?: string; name?: string };
+  } | null;
+
+  const baseMsg = String(errorObj?.message || 'Network request failed').trim();
+  const causeCode = String(errorObj?.cause?.code || '').trim();
+  const causeMsg = String(errorObj?.cause?.message || '').trim();
+
+  if (errorObj?.name === 'TimeoutError' || errorObj?.name === 'AbortError' || /timed out/i.test(baseMsg)) {
+    return 'Connection timed out — hosting firewall may be dropping requests or the site is slow.';
+  }
+
+  if (!/fetch failed/i.test(baseMsg)) {
+    return baseMsg;
+  }
+
+  if (causeCode === 'ECONNRESET' || causeCode === 'UND_ERR_SOCKET') {
+    return `Connection reset by server (${causeCode}) — hosting firewall/LiteSpeed likely closed the connection.`;
+  }
+  if (causeCode === 'ETIMEDOUT' || causeCode === 'UND_ERR_CONNECT_TIMEOUT') {
+    return `Connection timed out (${causeCode}) — hosting firewall may be blocking the server IP.`;
+  }
+  if (causeCode === 'ECONNREFUSED') {
+    return 'Connection refused (ECONNREFUSED) — server rejected the connection.';
+  }
+  if (causeCode === 'ENOTFOUND' || causeCode === 'EAI_AGAIN') {
+    return `DNS lookup failed (${causeCode}) — domain could not be resolved from the server.`;
+  }
+  if (/CERT_|SSL|TLS|ERR_TLS/i.test(`${causeCode} ${causeMsg}`)) {
+    return `SSL/TLS error (${causeCode || causeMsg}) — check the site HTTPS certificate.`;
+  }
+
+  if (causeCode || causeMsg) {
+    return `Network error (${causeCode || causeMsg}) — hosting firewall or server may be blocking this connection.`;
+  }
+
+  return 'Connection failed (fetch failed) — hosting firewall/LiteSpeed may be dropping requests from this server IP.';
+}

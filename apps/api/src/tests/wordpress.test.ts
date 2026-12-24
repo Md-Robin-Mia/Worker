@@ -21,6 +21,9 @@ import {
   normalizeWordPressPostTitle,
   parseWordPressGmtTimestamp,
   findRecentDuplicateWordPressPost,
+  isLikelyWordPressWafBlock,
+  formatWordPressHttpError,
+  formatWordPressNetworkError,
 } from '@newswork/shared';
 import {
   decryptWordPressSecret,
@@ -359,3 +362,45 @@ test('findRecentDuplicateWordPressPost detects recent matching WordPress posts a
   assert.equal(schemaWithIdem.success, true);
 });
 
+test('isLikelyWordPressWafBlock and formatWordPressHttpError distinguish WAF/CDN blocks from WordPress auth errors', () => {
+  // Real WordPress JSON auth error is NOT treated as a WAF block
+  const wp401 = JSON.stringify({ code: 'rest_not_logged_in', message: 'You are not currently logged in.' });
+  assert.equal(isLikelyWordPressWafBlock(401, wp401, { server: 'hcdn', contentType: 'application/json' }), false);
+  assert.match(formatWordPressHttpError(401, wp401, { server: 'hcdn', contentType: 'application/json' }), /CGIPassAuth/i);
+
+  const wp403Json = JSON.stringify({ code: 'rest_cannot_edit', message: 'Sorry, you are not allowed to do that.' });
+  assert.equal(isLikelyWordPressWafBlock(403, wp403Json, { server: 'hcdn', contentType: 'application/json' }), false);
+  assert.equal(
+    formatWordPressHttpError(403, wp403Json, { server: 'hcdn', contentType: 'application/json' }),
+    'WP 403: Sorry, you are not allowed to do that.',
+  );
+
+  // Hostinger hcdn / Cloudflare HTML 403 IS classified as firewall/CDN block
+  const htmlBlock = '<!DOCTYPE html><html><head><title>403 Forbidden</title></head><body>Access Denied</body></html>';
+  assert.equal(isLikelyWordPressWafBlock(403, htmlBlock, { server: 'hcdn', contentType: 'text/html' }), true);
+  assert.match(
+    formatWordPressHttpError(403, htmlBlock, { server: 'hcdn', contentType: 'text/html' }),
+    /Blocked by hosting firewall\/CDN \(HTTP 403 \(hcdn\)\)/,
+  );
+  assert.equal(isLikelyWordPressWafBlock(403, '', { server: 'hcdn', contentType: 'text/plain' }), true);
+});
+
+test('formatWordPressNetworkError exposes fetch failed root causes clearly', () => {
+  const resetErr = Object.assign(new TypeError('fetch failed'), {
+    cause: { code: 'ECONNRESET', message: 'socket hang up' },
+  });
+  assert.match(formatWordPressNetworkError(resetErr), /ECONNRESET/);
+
+  const timeoutErr = Object.assign(new TypeError('fetch failed'), {
+    cause: { code: 'UND_ERR_CONNECT_TIMEOUT' },
+  });
+  assert.match(formatWordPressNetworkError(timeoutErr), /timed out/i);
+
+  const sslErr = Object.assign(new TypeError('fetch failed'), {
+    cause: { code: 'CERT_HAS_EXPIRED' },
+  });
+  assert.match(formatWordPressNetworkError(sslErr), /SSL\/TLS error/i);
+
+  const genericFetchErr = new TypeError('fetch failed');
+  assert.match(formatWordPressNetworkError(genericFetchErr), /hosting firewall\/LiteSpeed/i);
+});
