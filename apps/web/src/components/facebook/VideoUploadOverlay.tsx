@@ -299,13 +299,47 @@ export function VideoUploadOverlay({
         {/* Center Hero Focal Gauge */}
         <div className="relative flex flex-col items-center px-6 pb-7 pt-6 text-center">
           <div className="relative flex h-[168px] w-[168px] items-center justify-center">
-            {/* Soft radial glow cushion behind active ring */}
+            {/* Soft breathing radial glow cushion behind active ring */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-5 rounded-full bg-[radial-gradient(circle,rgba(59,130,246,0.14),transparent_70%)]"
+              className={`nw-ring-core-pulse pointer-events-none absolute inset-4 rounded-full ${
+                phase === 'publishing'
+                  ? 'bg-[radial-gradient(circle,rgba(16,185,129,0.22),rgba(59,130,246,0.06)_52%,transparent_72%)]'
+                  : 'bg-[radial-gradient(circle,rgba(59,130,246,0.2),rgba(37,99,235,0.05)_55%,transparent_72%)]'
+              }`}
             />
 
-            {/* Precision Ultra-Thin Progress Ring */}
+            {/* Delicate outward sonar ripple ring */}
+            <div
+              aria-hidden="true"
+              className={`nw-ring-sonar pointer-events-none absolute inset-[8px] rounded-full border ${
+                phase === 'publishing' ? 'border-[#34D399]/35' : 'border-[#60A5FA]/25'
+              }`}
+            />
+
+            {/* Counter-rotating precision inner reticle */}
+            <svg
+              className="nw-ring-sweep-slow pointer-events-none absolute inset-0 h-full w-full"
+              viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
+              aria-hidden="true"
+            >
+              <circle
+                cx={RING_SIZE / 2}
+                cy={RING_SIZE / 2}
+                r={RING_RADIUS - 11}
+                fill="none"
+                stroke={
+                  phase === 'publishing'
+                    ? 'rgba(110,231,183,0.28)'
+                    : 'rgba(147,197,253,0.22)'
+                }
+                strokeWidth="1.25"
+                strokeLinecap="round"
+                strokeDasharray="18 28 6 36 22 44"
+              />
+            </svg>
+
+            {/* Primary Progress Ring SVG */}
             <svg
               className={`h-full w-full -rotate-90 ${
                 !isDeterminate && phase !== 'publishing' ? 'nw-orbit-spin' : ''
@@ -341,7 +375,7 @@ export function VideoUploadOverlay({
                 cy={RING_SIZE / 2}
                 r={RING_RADIUS - 11}
                 fill="none"
-                stroke="rgba(255,255,255,0.05)"
+                stroke="rgba(255,255,255,0.06)"
                 strokeWidth="1"
               />
 
@@ -372,6 +406,64 @@ export function VideoUploadOverlay({
               )}
             </svg>
 
+            {/* Continuous orbital specular sweep riding around the ring (keeps 98% alive) */}
+            {(isDeterminate || phase === 'publishing') && (
+              <svg
+                className={`${
+                  phase === 'publishing' ? 'nw-ring-sweep-fast' : 'nw-ring-sweep'
+                } pointer-events-none absolute inset-0 h-full w-full`}
+                viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
+                aria-hidden="true"
+              >
+                <defs>
+                  <linearGradient
+                    id="nw-sweep-beam"
+                    gradientUnits="userSpaceOnUse"
+                    x1="160"
+                    y1="84"
+                    x2="132"
+                    y2="143"
+                  >
+                    <stop offset="0%" stopColor="rgba(255,255,255,0)" />
+                    <stop
+                      offset="62%"
+                      stopColor={
+                        phase === 'publishing'
+                          ? 'rgba(110,231,183,0.48)'
+                          : 'rgba(186,230,253,0.48)'
+                      }
+                    />
+                    <stop offset="100%" stopColor="rgba(255,255,255,0.95)" />
+                  </linearGradient>
+                </defs>
+                <circle
+                  cx={RING_SIZE / 2}
+                  cy={RING_SIZE / 2}
+                  r={RING_RADIUS}
+                  fill="none"
+                  stroke="url(#nw-sweep-beam)"
+                  strokeWidth={RING_STROKE + 0.5}
+                  strokeLinecap="round"
+                  strokeDasharray={`${RING_CIRCUMFERENCE * 0.14} ${RING_CIRCUMFERENCE * 0.86}`}
+                  opacity="0.72"
+                />
+                <circle
+                  cx={RING_SIZE / 2}
+                  cy={RING_SIZE / 2}
+                  r={RING_RADIUS + 6}
+                  fill="none"
+                  stroke={
+                    phase === 'publishing'
+                      ? 'rgba(52,211,153,0.28)'
+                      : 'rgba(96,165,250,0.26)'
+                  }
+                  strokeWidth="1"
+                  strokeLinecap="round"
+                  strokeDasharray={`${RING_CIRCUMFERENCE * 0.1} ${RING_CIRCUMFERENCE * 0.9}`}
+                />
+              </svg>
+            )}
+
             {/* Precision glowing white tip riding exactly on r = 76px (top = 8 - 4 = 4px) */}
             {isDeterminate && percent > 0 && percent < 100 && (
               <div
@@ -379,33 +471,36 @@ export function VideoUploadOverlay({
                 className="pointer-events-none absolute inset-0 transition-transform duration-300 ease-out"
                 style={{ transform: `rotate(${tipAngleDeg}deg)` }}
               >
-                <span className="absolute left-1/2 top-[4px] h-2 w-2 -translate-x-1/2 rounded-full bg-white shadow-[0_0_14px_4px_rgba(96,165,250,0.85)]" />
+                <span className="nw-tip-halo absolute left-1/2 top-[8px] h-3.5 w-3.5 rounded-full bg-[#60A5FA]/50" />
+                <span className="nw-tip-pulse absolute left-1/2 top-[4px] h-2 w-2 rounded-full bg-white shadow-[0_0_16px_5px_rgba(96,165,250,0.9)]" />
               </div>
             )}
 
             {/* Minimal Center Editorial Readout */}
-            <div className="absolute inset-0 flex flex-col items-center justify-center">
+            <div className="relative z-10 flex flex-col items-center justify-center">
               {isDeterminate ? (
                 <>
-                  <span className="text-[44px] font-semibold leading-none tracking-[-0.04em] text-white tabular-nums">
+                  <span className="text-[44px] font-semibold leading-none tracking-[-0.04em] text-white tabular-nums drop-shadow-[0_2px_18px_rgba(96,165,250,0.25)]">
                     {percent}
-                    <span className="ml-0.5 text-[20px] font-normal text-[#93C5FD]">%</span>
+                    <span className="nw-pct-breathe ml-0.5 text-[20px] font-normal text-[#93C5FD]">
+                      %
+                    </span>
                   </span>
-                  <span className="mt-2 text-[11px] font-medium tracking-[0.06em] text-slate-400">
+                  <span className="nw-step-label-pulse mt-2 text-[11px] font-medium tracking-[0.06em] text-slate-300/90">
                     Uploading
                   </span>
                 </>
               ) : phase === 'publishing' ? (
                 <>
-                  <Send className="h-7 w-7 text-[#6EE7B7]" />
-                  <span className="mt-2.5 text-[11px] font-medium tracking-[0.06em] text-slate-300">
+                  <Send className="nw-step-active-breathe h-7 w-7 text-[#6EE7B7] drop-shadow-[0_0_14px_rgba(52,211,153,0.5)]" />
+                  <span className="nw-step-label-pulse mt-2.5 text-[11px] font-medium tracking-[0.06em] text-emerald-200">
                     {postStatus === 'draft' ? 'Saving' : 'Publishing'}
                   </span>
                 </>
               ) : (
                 <>
-                  <Film className="h-7 w-7 text-[#93C5FD]" />
-                  <span className="mt-2.5 text-[11px] font-medium tracking-[0.06em] text-slate-300">
+                  <Film className="nw-step-active-breathe h-7 w-7 text-[#93C5FD] drop-shadow-[0_0_14px_rgba(96,165,250,0.45)]" />
+                  <span className="nw-step-label-pulse mt-2.5 text-[11px] font-medium tracking-[0.06em] text-slate-200">
                     Preparing
                   </span>
                 </>
@@ -472,16 +567,27 @@ export function VideoUploadOverlay({
 
           {/* Minimal Architectural 3-Stage Stepper */}
           <div className="relative mt-6 w-full px-1">
+            {/* Base track + soft fiber-optic glow rail */}
             <div
               aria-hidden="true"
-              className={`absolute top-[9px] h-[1.5px] rounded-full bg-white/10 ${
+              className={`absolute top-[9px] h-[2px] rounded-full bg-white/10 ${
                 hasFileUpload ? 'left-[16.67%] right-[16.67%]' : 'left-[25%] right-[25%]'
               }`}
             >
+              {/* Soft blurred ambient glow under active connector */}
               <div
-                className="h-full w-full origin-left rounded-full bg-gradient-to-r from-[#34D399] to-[#60A5FA] transition-transform duration-300 ease-out"
-                style={{ transform: `scaleX(${stepperProgressRatio})` }}
+                className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-[#10B981] via-[#34D399] to-[#60A5FA] opacity-70 blur-[3px] transition-[width] duration-500 ease-out"
+                style={{ width: `${Math.round(stepperProgressRatio * 100)}%` }}
               />
+              {/* Crisp filled fiber-optic rail with traveling luminous beam */}
+              <div
+                className="relative h-full overflow-hidden rounded-full bg-gradient-to-r from-[#10B981] via-[#34D399] to-[#60A5FA] transition-[width] duration-500 ease-out"
+                style={{ width: `${Math.round(stepperProgressRatio * 100)}%` }}
+              >
+                {stepperProgressRatio > 0 && (
+                  <span className="nw-stepper-beam absolute inset-y-0 left-0 w-[40%] rounded-full bg-gradient-to-r from-transparent via-white to-transparent" />
+                )}
+              </div>
             </div>
 
             <div
@@ -494,23 +600,60 @@ export function VideoUploadOverlay({
                 const isActive = idx === activeStageIndex;
                 return (
                   <div key={stage.id} className="flex flex-col items-center gap-1.5">
-                    <span
-                      className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-semibold transition-colors ${
-                        isDone
-                          ? 'bg-[#10B981] text-[#052E1C] ring-4 ring-[#0B101E]'
-                          : isActive
-                            ? 'bg-[#3B82F6] text-white shadow-[0_0_16px_rgba(59,130,246,0.65)] ring-4 ring-[#0B101E]'
-                            : 'bg-[#172033] text-slate-500 ring-4 ring-[#0B101E]'
-                      }`}
-                    >
-                      {isDone ? <Check className="h-3 w-3 stroke-[2.8]" /> : idx + 1}
+                    <span className="relative flex h-5 w-5 items-center justify-center">
+                      {/* One-shot emerald burst ring when stage completes */}
+                      {isDone && (
+                        <span
+                          key="done-burst"
+                          aria-hidden="true"
+                          className="nw-step-done-burst pointer-events-none absolute inset-0 rounded-full border border-[#34D399]/70"
+                        />
+                      )}
+
+                      {/* Staggered live beacon ripple rings on the active stage node */}
+                      {isActive && (
+                        <>
+                          <span
+                            aria-hidden="true"
+                            className="nw-step-ping pointer-events-none absolute inset-0 rounded-full border border-[#60A5FA]/75"
+                          />
+                          <span
+                            aria-hidden="true"
+                            className="nw-step-ping-delay pointer-events-none absolute inset-0 rounded-full border border-[#93C5FD]/50"
+                          />
+                          <span
+                            aria-hidden="true"
+                            className="nw-step-active-breathe pointer-events-none absolute -inset-1 rounded-full bg-[#3B82F6]/30 blur-[3px]"
+                          />
+                        </>
+                      )}
+
+                      {/* Node disc */}
+                      <span
+                        className={`relative z-10 flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-semibold transition-all duration-300 ${
+                          isDone
+                            ? 'bg-[#10B981] text-[#052E1C] shadow-[0_0_12px_rgba(16,185,129,0.4)] ring-4 ring-[#0B101E]'
+                            : isActive
+                              ? 'bg-[#3B82F6] text-white shadow-[0_0_18px_rgba(59,130,246,0.75)] ring-4 ring-[#0B101E]'
+                              : 'bg-[#172033] text-slate-500 ring-4 ring-[#0B101E]'
+                        }`}
+                      >
+                        {isDone ? (
+                          <Check
+                            key="check"
+                            className="nw-step-check-pop h-3 w-3 stroke-[2.8]"
+                          />
+                        ) : (
+                          idx + 1
+                        )}
+                      </span>
                     </span>
                     <span
-                      className={`text-[11px] font-medium whitespace-nowrap ${
+                      className={`text-[11px] font-medium whitespace-nowrap transition-colors duration-300 ${
                         isDone
                           ? 'text-[#6EE7B7]'
                           : isActive
-                            ? 'text-white'
+                            ? 'nw-step-label-pulse text-white'
                             : 'text-slate-500'
                       }`}
                     >

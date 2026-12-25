@@ -394,6 +394,217 @@
   animation: nw-splash-bloom-drift 5.2s ease-in-out infinite;
 }
 
+/* Precision progress ring & 3-stage stepper animations (compositor-only) */
+@keyframes nw-ring-sweep {
+  0% {
+    transform: rotate(-90deg);
+  }
+  100% {
+    transform: rotate(270deg);
+  }
+}
+
+@keyframes nw-ring-sweep-slow {
+  0% {
+    transform: rotate(-90deg);
+  }
+  100% {
+    transform: rotate(-450deg);
+  }
+}
+
+@keyframes nw-ring-core-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes nw-ring-sonar {
+  0% {
+    opacity: 0.65;
+    transform: scale(0.94);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.26);
+  }
+}
+
+@keyframes nw-tip-pulse {
+  0%,
+  100% {
+    transform: translateX(-50%) scale(0.9);
+    opacity: 0.9;
+  }
+  50% {
+    transform: translateX(-50%) scale(1.22);
+    opacity: 1;
+  }
+}
+
+@keyframes nw-tip-halo {
+  0% {
+    transform: translate(-50%, -50%) scale(0.7);
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.8);
+    opacity: 0;
+  }
+}
+
+@keyframes nw-pct-breathe {
+  0%,
+  100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes nw-stepper-beam {
+  0% {
+    transform: translateX(-100%);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(320%);
+    opacity: 0;
+  }
+}
+
+@keyframes nw-step-ping {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.75;
+  }
+  100% {
+    transform: scale(2.25);
+    opacity: 0;
+  }
+}
+
+@keyframes nw-step-active-breathe {
+  0%,
+  100% {
+    opacity: 0.6;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes nw-step-check-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.4) rotate(-20deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.18) rotate(5deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes nw-step-done-burst {
+  0% {
+    transform: scale(0.9);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+
+@keyframes nw-step-label-pulse {
+  0%,
+  100% {
+    opacity: 0.82;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.nw-ring-sweep {
+  animation: nw-ring-sweep 2.8s linear infinite;
+}
+
+.nw-ring-sweep-fast {
+  animation: nw-ring-sweep 1.9s linear infinite;
+}
+
+.nw-ring-sweep-slow {
+  animation: nw-ring-sweep-slow 9s linear infinite;
+}
+
+.nw-ring-core-pulse {
+  animation: nw-ring-core-pulse 2.6s ease-in-out infinite;
+}
+
+.nw-ring-sonar {
+  animation: nw-ring-sonar 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.nw-tip-pulse {
+  animation: nw-tip-pulse 1.6s ease-in-out infinite;
+}
+
+.nw-tip-halo {
+  animation: nw-tip-halo 1.65s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.nw-pct-breathe {
+  animation: nw-pct-breathe 2s ease-in-out infinite;
+}
+
+.nw-stepper-beam {
+  animation: nw-stepper-beam 1.75s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.nw-step-ping {
+  animation: nw-step-ping 1.9s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.nw-step-ping-delay {
+  animation: nw-step-ping 1.9s cubic-bezier(0.16, 1, 0.3, 1) 0.95s infinite;
+}
+
+.nw-step-active-breathe {
+  animation: nw-step-active-breathe 2.2s ease-in-out infinite;
+}
+
+.nw-step-check-pop {
+  animation: nw-step-check-pop 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.nw-step-done-burst {
+  animation: nw-step-done-burst 720ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.nw-step-label-pulse {
+  animation: nw-step-label-pulse 2.1s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .nw-orbit-spin,
   .nw-orbit-spin-reverse,
@@ -403,6 +614,21 @@
   .nw-overlay-in,
   .nw-backdrop-in,
   .nw-aura-breathe,
+  .nw-ring-sweep,
+  .nw-ring-sweep-fast,
+  .nw-ring-sweep-slow,
+  .nw-ring-core-pulse,
+  .nw-ring-sonar,
+  .nw-tip-pulse,
+  .nw-tip-halo,
+  .nw-pct-breathe,
+  .nw-stepper-beam,
+  .nw-step-ping,
+  .nw-step-ping-delay,
+  .nw-step-active-breathe,
+  .nw-step-check-pop,
+  .nw-step-done-burst,
+  .nw-step-label-pulse,
   .nw-splash-emblem-in,
   .nw-splash-ring-converge,
   .nw-splash-ripple,
