@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   canUserEditFacebookVideoBroadcast,
   type IFacebookVideoBroadcast,
 } from '@newswork/shared';
+import { PaginationControls } from '@/components/ui/PaginationControls';
 import {
   Check,
   ChevronDown,
@@ -16,6 +17,8 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
+
+const HISTORY_PAGE_SIZE = 10;
 
 interface FacebookVideoHistoryListProps {
   history: IFacebookVideoBroadcast[];
@@ -39,6 +42,7 @@ export function FacebookVideoHistoryList({
   const [expandedId, setExpandedId] = useState<string | null>(history[0]?._id ?? null);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'edited' | 'partial' | 'failed'>('all');
+  const [page, setPage] = useState(1);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copiedUrlKey, setCopiedUrlKey] = useState<string | null>(null);
 
@@ -70,6 +74,23 @@ export function FacebookVideoHistoryList({
       );
     });
   }, [history, search, filter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredHistory.length / HISTORY_PAGE_SIZE));
+  useEffect(() => {
+    setPage(1);
+  }, [search, filter]);
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
+
+  const paginatedHistory = useMemo(
+    () =>
+      filteredHistory.slice(
+        (page - 1) * HISTORY_PAGE_SIZE,
+        page * HISTORY_PAGE_SIZE,
+      ),
+    [filteredHistory, page],
+  );
 
   const copyLinks = async (item: IFacebookVideoBroadcast) => {
     const links = item.results
@@ -151,7 +172,7 @@ export function FacebookVideoHistoryList({
       </div>
 
       <div className="space-y-3">
-        {filteredHistory.map((item) => {
+        {paginatedHistory.map((item) => {
           const isExpanded = expandedId === item._id;
           const linksCount = item.results.filter((r) => Boolean(r.publishedUrl)).length;
           const ratio =
@@ -359,6 +380,18 @@ export function FacebookVideoHistoryList({
           );
         })}
       </div>
+
+      {filteredHistory.length > HISTORY_PAGE_SIZE && (
+        <div className="overflow-hidden rounded-[20px] border border-slate-200/80 bg-white/95 shadow-[0_12px_32px_-22px_rgba(30,64,175,0.16)]">
+          <PaginationControls
+            page={page}
+            pageSize={HISTORY_PAGE_SIZE}
+            totalItems={filteredHistory.length}
+            onPageChange={setPage}
+            className="border-t-0"
+          />
+        </div>
+      )}
     </div>
   );
 }

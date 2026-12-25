@@ -11,6 +11,7 @@ import { seedDatabase } from './seed';
 import apiRoutes from './routes';
 import { blockDeleteRequests } from './middleware/block-delete-requests';
 import { ensureDefaultDailyTargetsForDate, getDhakaDateString } from './services/target.service';
+import { scheduleRetentionCleanup } from './services/retention.service';
 
 const app = express();
 
@@ -154,6 +155,7 @@ export async function ensureInitialized(): Promise<void> {
         }
         await ensureDefaultDailyTargetsForDate(getDhakaDateString());
         scheduleMidnightDefaultTargets();
+        scheduleRetentionCleanup();
       }
     } catch (err: any) {
       console.warn('[Server] Database initialization skipped:', err.message);

@@ -784,7 +784,7 @@ export async function getWordPressHistory(req: AuthRequest, res: Response): Prom
       return;
     }
 
-    const limitNum = Math.min(50, Math.max(1, parseInt(String(req.query.limit || '20'), 10) || 20));
+    const limitNum = Math.min(100, Math.max(1, parseInt(String(req.query.limit || '50'), 10) || 50));
     const query =
       req.user.role === UserRole.WORKER
         ? { $or: [{ authorId: req.user._id }, { creditWorkerId: req.user._id }] }

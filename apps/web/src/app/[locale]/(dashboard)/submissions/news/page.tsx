@@ -28,6 +28,9 @@ import {
 } from 'lucide-react';
 import PageHero from '@/components/layout/PageHero';
 import { UserAvatar } from '@/components/profile/UserAvatar';
+import { PaginationControls } from '@/components/ui/PaginationControls';
+
+const NEWS_PAGE_SIZE = 10;
 
 function normalizeCandidateUrl(value: string): string | null {
   const trimmed = value.trim();
@@ -62,6 +65,8 @@ export default function AllNewsPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [page, setPage] = useState(1);
+  const [totalNews, setTotalNews] = useState(0);
 
   // Submit News form state
   const [isSubmitOpen, setIsSubmitOpen] = useState(false);
@@ -91,10 +96,11 @@ export default function AllNewsPage() {
 
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
-  const fetchData = async () => {
+  const fetchData = async (targetPage = page) => {
     try {
-      let query = `?search=${encodeURIComponent(search)}`;
-      if (statusFilter) query += `&status=${statusFilter}`;
+      let query = `?page=${targetPage}&limit=${NEWS_PAGE_SIZE}&search=${encodeURIComponent(search)}`;
+      if (statusFilter) query += `&status=${encodeURIComponent(statusFilter)}`;
+      if (categoryFilter) query += `&category=${encodeURIComponent(categoryFilter)}`;
 
       const [nRes, npRes] = await Promise.all([
         apiRequest(`/submissions/news${query}`),
@@ -102,7 +108,9 @@ export default function AllNewsPage() {
       ]);
 
       if (nRes.success && nRes.data) {
-        setNewsList(nRes.data.items || []);
+        const items = nRes.data.items || [];
+        setNewsList(items);
+        setTotalNews(typeof nRes.data.total === 'number' ? nRes.data.total : items.length);
       }
       if (npRes.success) {
         setNewspapers(npRes.data || []);
@@ -118,14 +126,14 @@ export default function AllNewsPage() {
   };
 
   useEffect(() => {
-    fetchData();
-  }, [search, statusFilter]);
+    void fetchData(page);
+  }, [search, statusFilter, categoryFilter, page]);
 
   useEffect(() => {
-    const onProfileUpdated = () => void fetchData();
+    const onProfileUpdated = () => void fetchData(page);
     window.addEventListener('newswork:profile-updated', onProfileUpdated);
     return () => window.removeEventListener('newswork:profile-updated', onProfileUpdated);
-  }, [search, statusFilter]);
+  }, [search, statusFilter, categoryFilter, page]);
 
   useEffect(() => () => {
     if (metadataTimer.current) clearTimeout(metadataTimer.current);
@@ -349,7 +357,9 @@ export default function AllNewsPage() {
         portalManualRef.current = false;
         categoryManualRef.current = false;
         setNotes('');
-        fetchData();
+        setPage(1);
+        void fetchData(1);
+        window.dispatchEvent(new Event('newswork:notifications-updated'));
       } else {
         setFeedback({
           type: 'error',
@@ -402,10 +412,7 @@ export default function AllNewsPage() {
     }
   };
 
-  const filteredNews = newsList.filter((item) => {
-    if (categoryFilter && item.category !== categoryFilter) return false;
-    return true;
-  });
+  const filteredNews = newsList;
 
   return (
     <div className="mx-auto max-w-[1600px] space-y-5 pb-16">
@@ -807,7 +814,10 @@ export default function AllNewsPage() {
                 aria-label="Search by news title"
                 placeholder="Search by news title..."
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
                 className="h-10 w-full rounded-xl border border-white/30 bg-white/15 pl-9 pr-4 text-xs font-medium text-white placeholder:text-white/75 outline-none backdrop-blur-md transition focus:border-white focus:bg-white/25"
               />
             </div>
@@ -816,7 +826,10 @@ export default function AllNewsPage() {
               <select
                 aria-label="Filter by category"
                 value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
+                onChange={(e) => {
+                  setCategoryFilter(e.target.value);
+                  setPage(1);
+                }}
                 className="h-10 cursor-pointer rounded-xl border border-white/30 bg-white/15 px-3 text-xs font-semibold text-white outline-none backdrop-blur-md transition focus:border-white focus:bg-white/25 [&_option]:text-slate-900"
               >
                 <option value="">All Categories</option>
@@ -832,7 +845,10 @@ export default function AllNewsPage() {
               <select
                 aria-label="Filter by status"
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value);
+                  setPage(1);
+                }}
                 className="h-10 cursor-pointer rounded-xl border border-white/30 bg-white/15 px-3 text-xs font-semibold text-white outline-none backdrop-blur-md transition focus:border-white focus:bg-white/25 [&_option]:text-slate-900"
               >
                 <option value="">All Statuses</option>
@@ -842,7 +858,7 @@ export default function AllNewsPage() {
               </select>
 
               <span className="text-xs font-semibold tabular-nums text-blue-100">
-                {filteredNews.length.toLocaleString()} Records
+                {totalNews.toLocaleString()} Records
               </span>
             </div>
           </div>
@@ -983,6 +999,14 @@ export default function AllNewsPage() {
             </tbody>
           </table>
         </div>
+        {!loading && (
+          <PaginationControls
+            page={page}
+            pageSize={NEWS_PAGE_SIZE}
+            totalItems={totalNews}
+            onPageChange={setPage}
+          />
+        )}
       </div>
     </div>
   );

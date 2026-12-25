@@ -120,7 +120,7 @@ export default function WordPressPublisherPage() {
     try {
       const requests: Promise<any>[] = [
         apiRequest<IWordPressSite[]>('/wordpress/sites'),
-        apiRequest<IWordPressBroadcast[]>('/wordpress/history?limit=25'),
+        apiRequest<IWordPressBroadcast[]>('/wordpress/history?limit=100', { cache: 'no-store' }),
         apiRequest('/newspapers?activeOnly=true'),
       ];
       if (isAdminOrManager) {

@@ -4,6 +4,7 @@ import {
   ActivityAction,
   CreateFacebookPublisherPageSchema,
   ExchangePermanentFacebookTokensSchema,
+  NotificationType,
   UpdateFacebookPublisherPageSchema,
   UserRole,
   assertSafeExternalVideoUrl,
@@ -26,6 +27,7 @@ import {
 import { FacebookVideoBroadcastModel } from '../models/FacebookVideoBroadcast';
 import { UserModel } from '../models/User';
 import { logActivity } from '../services/activity.service';
+import { notifySuperAdminsAndManagers } from '../services/notification.service';
 import {
   decryptFacebookToken,
   deleteFacebookVideoBroadcastResults,
@@ -1252,6 +1254,19 @@ export async function finishMetaResumableVideoUpload(
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
     });
+
+    if (publishedCount > 0) {
+      await notifySuperAdminsAndManagers({
+        title: submittedCount > 0 ? 'Facebook Video Auto-Post Completed' : 'New Facebook Video Uploaded',
+        message:
+          submittedCount > 0
+            ? `${creditUser.name} uploaded "${String(title).trim()}" to ${publishedCount} page(s) and auto-submitted ${submittedCount} video link(s).`
+            : `${creditUser.name} uploaded "${String(title).trim()}" to ${publishedCount} Facebook page(s).`,
+        type: NotificationType.VIDEO_SUBMITTED,
+        link: '/submissions/videos',
+        departmentId: creditUser.departmentId,
+      });
+    }
 
     res.status(publishedCount > 0 ? 200 : 400).json({
       success: publishedCount > 0,

@@ -1,9 +1,12 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNotifications } from '@/lib/notification-context';
 import { Bell, CheckCircle2, Clock, Check, Inbox, RefreshCw } from 'lucide-react';
 import PageHero from '@/components/layout/PageHero';
+import { PaginationControls } from '@/components/ui/PaginationControls';
+
+const NOTIFICATIONS_PAGE_SIZE = 10;
 
 function formatDhakaTime(iso?: string): string {
   if (!iso) return '—';
@@ -29,6 +32,21 @@ export default function NotificationsPage() {
   } = useNotifications();
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+
+  const totalPages = Math.max(1, Math.ceil(notifications.length / NOTIFICATIONS_PAGE_SIZE));
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
+
+  const paginatedNotifications = useMemo(
+    () =>
+      notifications.slice(
+        (page - 1) * NOTIFICATIONS_PAGE_SIZE,
+        page * NOTIFICATIONS_PAGE_SIZE,
+      ),
+    [notifications, page],
+  );
 
   const handleMarkAll = async () => {
     await markAllAsRead();
@@ -135,7 +153,7 @@ export default function NotificationsPage() {
             </div>
           ) : (
             <div className="space-y-2.5 p-3 sm:p-5">
-              {notifications.map((n) => {
+              {paginatedNotifications.map((n) => {
                 const isUnread = !n.read;
                 return (
                   <div
@@ -199,6 +217,14 @@ export default function NotificationsPage() {
                 );
               })}
             </div>
+          )}
+          {notifications.length > NOTIFICATIONS_PAGE_SIZE && (
+            <PaginationControls
+              page={page}
+              pageSize={NOTIFICATIONS_PAGE_SIZE}
+              totalItems={notifications.length}
+              onPageChange={setPage}
+            />
           )}
         </div>
       </section>

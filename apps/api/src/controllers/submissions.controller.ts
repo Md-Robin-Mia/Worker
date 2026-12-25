@@ -212,7 +212,7 @@ export async function submitVideo(req: AuthRequest, res: Response): Promise<void
 
 export async function getNewsSubmissions(req: AuthRequest, res: Response): Promise<void> {
   try {
-    const { workerId, newspaperId, status, search, page = '1', limit = '20' } = req.query;
+    const { workerId, newspaperId, status, category, search, page = '1', limit = '10' } = req.query;
 
     const query: any = {};
 
@@ -231,12 +231,16 @@ export async function getNewsSubmissions(req: AuthRequest, res: Response): Promi
       query.status = status;
     }
 
+    if (category && typeof category === 'string' && category.trim()) {
+      query.category = category.trim();
+    }
+
     if (search) {
       query.title = { $regex: search, $options: 'i' };
     }
 
-    const pageNum = parseInt(page as string, 10) || 1;
-    const limitNum = parseInt(limit as string, 10) || 20;
+    const pageNum = Math.max(1, parseInt(page as string, 10) || 1);
+    const limitNum = Math.min(100, Math.max(1, parseInt(limit as string, 10) || 10));
     const skip = (pageNum - 1) * limitNum;
 
     const [total, items] = await Promise.all([
@@ -265,7 +269,7 @@ export async function getNewsSubmissions(req: AuthRequest, res: Response): Promi
 
 export async function getVideoSubmissions(req: AuthRequest, res: Response): Promise<void> {
   try {
-    const { workerId, facebookPageId, status, search, page = '1', limit = '20' } = req.query;
+    const { workerId, facebookPageId, status, category, search, page = '1', limit = '10' } = req.query;
 
     const query: any = {};
 
@@ -284,12 +288,16 @@ export async function getVideoSubmissions(req: AuthRequest, res: Response): Prom
       query.status = status;
     }
 
+    if (category && typeof category === 'string' && category.trim()) {
+      query.category = category.trim();
+    }
+
     if (search) {
       query.title = { $regex: search, $options: 'i' };
     }
 
-    const pageNum = parseInt(page as string, 10) || 1;
-    const limitNum = parseInt(limit as string, 10) || 20;
+    const pageNum = Math.max(1, parseInt(page as string, 10) || 1);
+    const limitNum = Math.min(100, Math.max(1, parseInt(limit as string, 10) || 10));
     const skip = (pageNum - 1) * limitNum;
 
     const [total, items] = await Promise.all([

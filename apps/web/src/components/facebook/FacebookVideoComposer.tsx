@@ -1266,6 +1266,7 @@ export function FacebookVideoComposer({
       if (res.success && res.data) {
         clearComposer(true);
         onBroadcastSuccess(res.data);
+        window.dispatchEvent(new Event('newswork:notifications-updated'));
         onFeedback({
           type: 'success',
           message:

@@ -693,6 +693,7 @@ export function WordPressComposer({
       if (res.success && res.data) {
         clearComposerFields();
         onBroadcastSuccess(res.data);
+        window.dispatchEvent(new Event('newswork:notifications-updated'));
         onFeedback({
           type: 'success',
           message:

@@ -659,11 +659,15 @@ export async function publishFacebookVideoBroadcast(params: {
     },
   );
 
+  const publishedCount = results.filter((r) => r.publishSuccess).length;
   const submittedCount = results.filter((r) => r.submitSuccess).length;
-  if (submittedCount > 0) {
+  if (publishedCount > 0) {
     await notifySuperAdminsAndManagers({
-      title: 'Facebook Video Auto-Post Completed',
-      message: `${params.creditUser.name} posted "${params.title}" and auto-submitted ${submittedCount} video link(s).`,
+      title: submittedCount > 0 ? 'Facebook Video Auto-Post Completed' : 'New Facebook Video Uploaded',
+      message:
+        submittedCount > 0
+          ? `${params.creditUser.name} posted "${params.title}" to ${publishedCount} page(s) and auto-submitted ${submittedCount} video link(s).`
+          : `${params.creditUser.name} uploaded "${params.title}" to ${publishedCount} Facebook page(s).`,
       type: NotificationType.VIDEO_SUBMITTED,
       link: '/submissions/videos',
       departmentId: params.creditUser.departmentId,

@@ -15,7 +15,7 @@ export async function getNotifications(req: AuthRequest, res: Response): Promise
 
     const notifications = await NotificationModel.find({ userId: userObjId })
       .sort({ createdAt: -1 })
-      .limit(30);
+      .limit(100);
 
     const unreadCount = await NotificationModel.countDocuments({
       userId: userObjId,

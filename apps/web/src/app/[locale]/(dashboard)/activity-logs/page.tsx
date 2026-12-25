@@ -4,6 +4,9 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { apiRequest } from '@/lib/api';
 import { History, Search, Shield, ShieldCheck, Users, AlertCircle } from 'lucide-react';
 import PageHero from '@/components/layout/PageHero';
+import { PaginationControls } from '@/components/ui/PaginationControls';
+
+const LOGS_PAGE_SIZE = 10;
 
 function formatRoleLabel(role?: string): string {
   if (role === 'SUPER_ADMIN') return 'Super Admin';
@@ -33,6 +36,7 @@ export default function ActivityLogsPage() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
     let active = true;
@@ -68,6 +72,23 @@ export default function ActivityLogsPage() {
       return userName.includes(query) || action.includes(query);
     });
   }, [logs, search, roleFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredLogs.length / LOGS_PAGE_SIZE));
+  useEffect(() => {
+    setPage(1);
+  }, [search, roleFilter]);
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
+
+  const paginatedLogs = useMemo(
+    () =>
+      filteredLogs.slice(
+        (page - 1) * LOGS_PAGE_SIZE,
+        page * LOGS_PAGE_SIZE,
+      ),
+    [filteredLogs, page],
+  );
 
   return (
     <div className="mx-auto max-w-[1600px] space-y-5 pb-16">
@@ -175,7 +196,7 @@ export default function ActivityLogsPage() {
             </div>
           ) : (
             <div className="space-y-2 p-3 sm:p-5">
-              {filteredLogs.map((log) => {
+              {paginatedLogs.map((log) => {
                 const isAdmin = log.userRole === 'SUPER_ADMIN';
                 const isManager = log.userRole === 'MANAGER';
                 return (
@@ -221,6 +242,15 @@ export default function ActivityLogsPage() {
                 );
               })}
             </div>
+          )}
+
+          {!loading && filteredLogs.length > LOGS_PAGE_SIZE && (
+            <PaginationControls
+              page={page}
+              pageSize={LOGS_PAGE_SIZE}
+              totalItems={filteredLogs.length}
+              onPageChange={setPage}
+            />
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-indigo-100/80 bg-white/75 px-5 py-3 text-[11px] font-medium text-slate-500 backdrop-blur-md sm:px-6">

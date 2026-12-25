@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { canUserEditWordPressBroadcast, type IWordPressBroadcast } from '@newswork/shared';
+import { PaginationControls } from '@/components/ui/PaginationControls';
 import {
   Check,
   ChevronDown,
@@ -12,6 +13,8 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
+
+const HISTORY_PAGE_SIZE = 10;
 
 interface WordPressHistoryListProps {
   history: IWordPressBroadcast[];
@@ -35,6 +38,7 @@ export function WordPressHistoryList({
   );
   const [search, setSearch] = useState('');
   const [historyFilter, setHistoryFilter] = useState<'all' | 'edited' | 'partial' | 'failed'>('all');
+  const [page, setPage] = useState(1);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copiedUrlKey, setCopiedUrlKey] = useState<string | null>(null);
 
@@ -71,6 +75,23 @@ export function WordPressHistoryList({
       );
     });
   }, [history, search, historyFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredHistory.length / HISTORY_PAGE_SIZE));
+  useEffect(() => {
+    setPage(1);
+  }, [search, historyFilter]);
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
+
+  const paginatedHistory = useMemo(
+    () =>
+      filteredHistory.slice(
+        (page - 1) * HISTORY_PAGE_SIZE,
+        page * HISTORY_PAGE_SIZE,
+      ),
+    [filteredHistory, page],
+  );
 
   const handleCopyLinks = async (item: IWordPressBroadcast) => {
     const links = item.results
@@ -169,7 +190,7 @@ export function WordPressHistoryList({
         </div>
       ) : (
         <div className="space-y-3">
-          {filteredHistory.map((item) => {
+          {paginatedHistory.map((item) => {
             const isExpanded = expandedId === item._id;
             const publishedLinksCount = item.results.filter((r) => Boolean(r.publishedUrl)).length;
             const ratio =
@@ -378,6 +399,18 @@ export function WordPressHistoryList({
               </article>
             );
           })}
+        </div>
+      )}
+
+      {filteredHistory.length > HISTORY_PAGE_SIZE && (
+        <div className="overflow-hidden rounded-[20px] border border-slate-200/80 bg-white/95 shadow-[0_12px_32px_-22px_rgba(30,64,175,0.16)]">
+          <PaginationControls
+            page={page}
+            pageSize={HISTORY_PAGE_SIZE}
+            totalItems={filteredHistory.length}
+            onPageChange={setPage}
+            className="border-t-0"
+          />
         </div>
       )}
     </div>

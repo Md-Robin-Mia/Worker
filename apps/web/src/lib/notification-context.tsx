@@ -62,8 +62,20 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   }, [user]);
 
   useEffect(() => {
-    refreshNotifications();
+    void refreshNotifications();
   }, [refreshNotifications]);
+
+  useEffect(() => {
+    if (!user) return;
+    const onRefresh = () => void refreshNotifications();
+    const onFocus = () => void refreshNotifications();
+    window.addEventListener('newswork:notifications-updated', onRefresh);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.removeEventListener('newswork:notifications-updated', onRefresh);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [user, refreshNotifications]);
 
   const markAllAsRead = async () => {
     // 1. Optimistic instant update: update all state immediately

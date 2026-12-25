@@ -1856,7 +1856,7 @@ export async function fallbackPublishBroadcast(
 }
 
 export async function fallbackGetHistory(req: NextRequest, user: SessionUser) {
-  const limitNum = Math.min(50, Math.max(1, parseInt(req.nextUrl.searchParams.get('limit') || '20', 10) || 20));
+  const limitNum = Math.min(100, Math.max(1, parseInt(req.nextUrl.searchParams.get('limit') || '50', 10) || 50));
   const history = await readEncryptedJsonStore<IWordPressBroadcast[]>('wp-history.enc.json', []);
   const scoped =
     user.role === UserRole.WORKER

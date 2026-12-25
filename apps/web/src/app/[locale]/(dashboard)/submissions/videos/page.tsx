@@ -20,6 +20,9 @@ import {
 } from 'lucide-react';
 import PageHero from '@/components/layout/PageHero';
 import { UserAvatar } from '@/components/profile/UserAvatar';
+import { PaginationControls } from '@/components/ui/PaginationControls';
+
+const VIDEOS_PAGE_SIZE = 10;
 
 function isHttpUrl(value: string): boolean {
   try {
@@ -48,6 +51,8 @@ export default function AllVideosPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [page, setPage] = useState(1);
+  const [totalVideos, setTotalVideos] = useState(0);
 
   // Submit Video form state
   const [isSubmitOpen, setIsSubmitOpen] = useState(false);
@@ -71,10 +76,11 @@ export default function AllVideosPage() {
 
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
-  const fetchData = async () => {
+  const fetchData = async (targetPage = page) => {
     try {
-      let query = `?search=${encodeURIComponent(search)}`;
-      if (statusFilter) query += `&status=${statusFilter}`;
+      let query = `?page=${targetPage}&limit=${VIDEOS_PAGE_SIZE}&search=${encodeURIComponent(search)}`;
+      if (statusFilter) query += `&status=${encodeURIComponent(statusFilter)}`;
+      if (categoryFilter) query += `&category=${encodeURIComponent(categoryFilter)}`;
 
       const [vRes, pRes] = await Promise.all([
         apiRequest(`/submissions/videos${query}`),
@@ -82,7 +88,9 @@ export default function AllVideosPage() {
       ]);
 
       if (vRes.success && vRes.data) {
-        setVideoList(vRes.data.items || []);
+        const items = vRes.data.items || [];
+        setVideoList(items);
+        setTotalVideos(typeof vRes.data.total === 'number' ? vRes.data.total : items.length);
       }
       if (pRes.success) {
         setFbPages(pRes.data || []);
@@ -98,14 +106,14 @@ export default function AllVideosPage() {
   };
 
   useEffect(() => {
-    fetchData();
-  }, [search, statusFilter]);
+    void fetchData(page);
+  }, [search, statusFilter, categoryFilter, page]);
 
   useEffect(() => {
-    const onProfileUpdated = () => void fetchData();
+    const onProfileUpdated = () => void fetchData(page);
     window.addEventListener('newswork:profile-updated', onProfileUpdated);
     return () => window.removeEventListener('newswork:profile-updated', onProfileUpdated);
-  }, [search, statusFilter]);
+  }, [search, statusFilter, categoryFilter, page]);
 
   useEffect(() => () => {
     if (metadataTimer.current) clearTimeout(metadataTimer.current);
@@ -236,7 +244,9 @@ export default function AllVideosPage() {
         setVideoUrl('');
         setIsAutoFilled(false);
         setNotes('');
-        fetchData();
+        setPage(1);
+        void fetchData(1);
+        window.dispatchEvent(new Event('newswork:notifications-updated'));
       } else {
         setFeedback({
           type: 'error',
@@ -289,10 +299,7 @@ export default function AllVideosPage() {
     }
   };
 
-  const filteredVideos = videoList.filter((item) => {
-    if (categoryFilter && item.category !== categoryFilter) return false;
-    return true;
-  });
+  const filteredVideos = videoList;
 
   return (
     <div className="mx-auto max-w-[1600px] space-y-5 pb-16">
@@ -614,7 +621,10 @@ export default function AllVideosPage() {
                 aria-label="Search by video title"
                 placeholder="Search by video title..."
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
                 className="h-10 w-full rounded-xl border border-white/30 bg-white/15 pl-9 pr-4 text-xs font-medium text-white placeholder:text-white/75 outline-none backdrop-blur-md transition focus:border-white focus:bg-white/25"
               />
             </div>
@@ -623,7 +633,10 @@ export default function AllVideosPage() {
               <select
                 aria-label="Filter by category"
                 value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
+                onChange={(e) => {
+                  setCategoryFilter(e.target.value);
+                  setPage(1);
+                }}
                 className="h-10 cursor-pointer rounded-xl border border-white/30 bg-white/15 px-3 text-xs font-semibold text-white outline-none backdrop-blur-md transition focus:border-white focus:bg-white/25 [&_option]:text-slate-900"
               >
                 <option value="">All Categories</option>
@@ -637,7 +650,10 @@ export default function AllVideosPage() {
               <select
                 aria-label="Filter by status"
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value);
+                  setPage(1);
+                }}
                 className="h-10 cursor-pointer rounded-xl border border-white/30 bg-white/15 px-3 text-xs font-semibold text-white outline-none backdrop-blur-md transition focus:border-white focus:bg-white/25 [&_option]:text-slate-900"
               >
                 <option value="">All Statuses</option>
@@ -647,7 +663,7 @@ export default function AllVideosPage() {
               </select>
 
               <span className="text-xs font-semibold tabular-nums text-blue-100">
-                {filteredVideos.length.toLocaleString()} Records
+                {totalVideos.toLocaleString()} Records
               </span>
             </div>
           </div>
@@ -788,6 +804,14 @@ export default function AllVideosPage() {
             </tbody>
           </table>
         </div>
+        {!loading && (
+          <PaginationControls
+            page={page}
+            pageSize={VIDEOS_PAGE_SIZE}
+            totalItems={totalVideos}
+            onPageChange={setPage}
+          />
+        )}
       </div>
     </div>
   );
