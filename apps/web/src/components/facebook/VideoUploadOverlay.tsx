@@ -341,7 +341,7 @@ export function VideoUploadOverlay({
 
             {/* Primary Progress Ring SVG */}
             <svg
-              className={`h-full w-full -rotate-90 ${
+              className={`absolute inset-0 h-full w-full -rotate-90 ${
                 !isDeterminate && phase !== 'publishing' ? 'nw-orbit-spin' : ''
               }`}
               viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
@@ -442,10 +442,10 @@ export function VideoUploadOverlay({
                   r={RING_RADIUS}
                   fill="none"
                   stroke="url(#nw-sweep-beam)"
-                  strokeWidth={RING_STROKE + 0.5}
+                  strokeWidth={RING_STROKE}
                   strokeLinecap="round"
                   strokeDasharray={`${RING_CIRCUMFERENCE * 0.14} ${RING_CIRCUMFERENCE * 0.86}`}
-                  opacity="0.72"
+                  opacity="0.62"
                 />
                 <circle
                   cx={RING_SIZE / 2}
@@ -477,7 +477,7 @@ export function VideoUploadOverlay({
             )}
 
             {/* Minimal Center Editorial Readout */}
-            <div className="relative z-10 flex flex-col items-center justify-center">
+            <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center">
               {isDeterminate ? (
                 <>
                   <span className="text-[44px] font-semibold leading-none tracking-[-0.04em] text-white tabular-nums drop-shadow-[0_2px_18px_rgba(96,165,250,0.25)]">
