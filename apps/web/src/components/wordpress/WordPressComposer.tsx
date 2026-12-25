@@ -1072,7 +1072,7 @@ export function WordPressComposer({
               onChange={setContent}
               wordCount={wordCount}
               charCount={charCount}
-              placeholder="Write your news report — use H2/H3 headlines, bold, colors, quotes, and lists..."
+              placeholder="Write your news report — use H2/H3 headlines, bold, quotes, and lists..."
             />
 
             {!isEditing && (

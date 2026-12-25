@@ -15,7 +15,6 @@ import {
   List,
   ListOrdered,
   Minus,
-  Palette,
   Quote,
   RemoveFormatting,
   Strikethrough,
@@ -30,16 +29,6 @@ interface RichArticleEditorProps {
   wordCount: number;
   charCount: number;
 }
-
-const TEXT_COLORS = [
-  { label: 'Ink Black', hex: '#0F172A' },
-  { label: 'Breaking Red', hex: '#DC2626' },
-  { label: 'Royal Blue', hex: '#2563EB' },
-  { label: 'Emerald', hex: '#059669' },
-  { label: 'Amber Gold', hex: '#D97706' },
-  { label: 'Deep Purple', hex: '#7C3AED' },
-  { label: 'Muted Slate', hex: '#475569' },
-];
 
 const HIGHLIGHT_COLORS = [
   { label: 'Yellow Highlight', hex: '#FEF08A' },
@@ -73,8 +62,6 @@ export function RichArticleEditor({
     orderedList: false,
   });
 
-  const [selectedTextColor, setSelectedTextColor] = useState('#DC2626');
-  const [colorMenuOpen, setColorMenuOpen] = useState(false);
   const [highlightMenuOpen, setHighlightMenuOpen] = useState(false);
   const [linkBarOpen, setLinkBarOpen] = useState(false);
   const [linkUrl, setLinkUrl] = useState('');
@@ -187,12 +174,6 @@ export function RichArticleEditor({
     execFormat('formatBlock', tag === 'p' ? 'P' : tag.toUpperCase());
   };
 
-  const applyTextColor = (hex: string) => {
-    setSelectedTextColor(hex);
-    setColorMenuOpen(false);
-    execFormat('foreColor', hex);
-  };
-
   const applyHighlightColor = (hex: string) => {
     setHighlightMenuOpen(false);
     execFormat('hiliteColor', hex);
@@ -235,7 +216,6 @@ export function RichArticleEditor({
     if (nextMode === mode) return;
     if (nextMode === 'html') {
       emitEditorHtml();
-      setColorMenuOpen(false);
       setHighlightMenuOpen(false);
       setLinkBarOpen(false);
     } else {
@@ -257,7 +237,7 @@ export function RichArticleEditor({
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <label htmlFor={id} className="block text-xs font-semibold text-slate-700">
-          Article Content (Headlines, Bold, Color &amp; HTML) *
+          Article Content (Headlines, Bold, Links &amp; HTML) *
         </label>
         <span className="text-xs font-medium text-slate-500 tabular-nums">
           {wordCount} words
@@ -361,79 +341,6 @@ export function RichArticleEditor({
 
             <span className="mx-0.5 h-5 w-px bg-slate-200" aria-hidden="true" />
 
-            {/* Text Color Picker */}
-            <div className="relative">
-              <button
-                type="button"
-                disabled={mode !== 'visual'}
-                aria-label="Text color"
-                aria-expanded={colorMenuOpen}
-                title="Text Color"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  saveSelection();
-                }}
-                onClick={() => {
-                  setColorMenuOpen((prev) => !prev);
-                  setHighlightMenuOpen(false);
-                }}
-                className={`${toolbarBtnClass(colorMenuOpen)} gap-1 disabled:opacity-45`}
-              >
-                <Palette className="h-3.5 w-3.5" />
-                <span
-                  aria-hidden="true"
-                  className="h-2.5 w-2.5 rounded-full border border-slate-300"
-                  style={{ backgroundColor: selectedTextColor }}
-                />
-              </button>
-
-              {colorMenuOpen && (
-                <div
-                  role="menu"
-                  aria-label="Text color swatches"
-                  className="absolute left-0 top-10 z-30 w-52 rounded-xl border border-slate-200 bg-white p-2.5 shadow-lg"
-                >
-                  <p className="mb-2 text-[11px] font-semibold text-slate-600">
-                    Text Color
-                  </p>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {TEXT_COLORS.map((swatch) => (
-                      <button
-                        key={swatch.hex}
-                        type="button"
-                        aria-label={`Color ${swatch.label}`}
-                        title={swatch.label}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => applyTextColor(swatch.hex)}
-                        className="h-6 w-6 cursor-pointer rounded-md border border-slate-200 transition hover:scale-110"
-                        style={{ backgroundColor: swatch.hex }}
-                      />
-                    ))}
-                  </div>
-                  <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-slate-100 pt-2">
-                    <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-slate-700">
-                      <span>Custom:</span>
-                      <input
-                        type="color"
-                        aria-label="Custom text color picker"
-                        value={selectedTextColor}
-                        onChange={(e) => applyTextColor(e.target.value)}
-                        className="h-6 w-8 cursor-pointer rounded border border-slate-200 bg-white p-0.5"
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => applyTextColor('#0F172A')}
-                      className="text-[11px] font-semibold text-slate-600 hover:text-slate-900"
-                    >
-                      Reset
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
             {/* Highlight Color Picker */}
             <div className="relative">
               <button
@@ -448,7 +355,6 @@ export function RichArticleEditor({
                 }}
                 onClick={() => {
                   setHighlightMenuOpen((prev) => !prev);
-                  setColorMenuOpen(false);
                 }}
                 className={`${toolbarBtnClass(highlightMenuOpen)} disabled:opacity-45`}
               >
@@ -587,7 +493,6 @@ export function RichArticleEditor({
               onClick={() => {
                 setLinkBarOpen((prev) => !prev);
                 setLinkError(null);
-                setColorMenuOpen(false);
                 setHighlightMenuOpen(false);
               }}
               className={`${toolbarBtnClass(linkBarOpen)} disabled:opacity-45`}
