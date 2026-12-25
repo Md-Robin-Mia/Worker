@@ -14,6 +14,11 @@ import { Link } from '@/i18n/routing';
 import { apiRequest } from '@/lib/api';
 import { RichArticleEditor } from './RichArticleEditor';
 import {
+  WordPressPublishInlineCard,
+  WordPressPublishOverlay,
+  type WordPressPublishPhase,
+} from './WordPressPublishOverlay';
+import {
   CheckCircle2,
   ExternalLink,
   Eye,
@@ -230,6 +235,9 @@ export function WordPressComposer({
   const [autoSubmit, setAutoSubmit] = useState(true);
   const [creditWorkerId, setCreditWorkerId] = useState('');
   const [isPublishing, setIsPublishing] = useState(false);
+  const [publishOverlayMinimized, setPublishOverlayMinimized] = useState(false);
+  const [publishPhase, setPublishPhase] = useState<WordPressPublishPhase>('preparing');
+  const [publishElapsedSeconds, setPublishElapsedSeconds] = useState(0);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewDevice, setPreviewDevice] = useState<'desktop' | 'mobile'>('desktop');
   const [latestBroadcast, setLatestBroadcast] = useState<IWordPressBroadcast | null>(null);
@@ -362,6 +370,58 @@ export function WordPressComposer({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [previewOpen]);
+
+  const targetSitesForOverlay = useMemo(
+    () =>
+      isEditing
+        ? editingPublishedSites.map((item) => ({
+            id: item.siteId,
+            name: item.siteName,
+            host: formatHost(item.siteUrl),
+          }))
+        : activeSites
+            .filter((site) => effectiveSelectedIds.includes(site._id))
+            .map((site) => ({
+              id: site._id,
+              name: site.name,
+              host: formatHost(site.siteUrl),
+            })),
+    [isEditing, editingPublishedSites, activeSites, effectiveSelectedIds],
+  );
+
+  // Track elapsed publishing duration and smooth stage transitions while request is in flight
+  useEffect(() => {
+    if (!isPublishing) {
+      setPublishOverlayMinimized(false);
+      setPublishPhase('preparing');
+      setPublishElapsedSeconds(0);
+      return;
+    }
+
+    const startedAt = Date.now();
+    setPublishOverlayMinimized(false);
+    setPublishPhase('preparing');
+    setPublishElapsedSeconds(0);
+
+    const publishTimer = window.setTimeout(() => {
+      setPublishPhase('publishing');
+    }, 850);
+
+    const submittingDelay = Math.min(14000, Math.max(4500, targetSitesForOverlay.length * 650));
+    const submitTimer = window.setTimeout(() => {
+      setPublishPhase('submitting');
+    }, submittingDelay);
+
+    const elapsedInterval = window.setInterval(() => {
+      setPublishElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000));
+    }, 1000);
+
+    return () => {
+      window.clearTimeout(publishTimer);
+      window.clearTimeout(submitTimer);
+      window.clearInterval(elapsedInterval);
+    };
+  }, [isPublishing, targetSitesForOverlay.length]);
 
   const filteredActiveSites = useMemo(() => {
     const q = siteSearch.trim().toLowerCase();
@@ -1084,6 +1144,18 @@ export function WordPressComposer({
                 </span>
               </div>
 
+              {isPublishing && (
+                <WordPressPublishInlineCard
+                  targetCount={targetSitesForOverlay.length}
+                  postStatus={postStatus}
+                  autoSubmit={autoSubmit}
+                  isEditing={isEditing}
+                  phase={publishPhase}
+                  elapsedSeconds={publishElapsedSeconds}
+                  onExpand={() => setPublishOverlayMinimized(false)}
+                />
+              )}
+
               <button
                 type="submit"
                 disabled={
@@ -1621,6 +1693,22 @@ export function WordPressComposer({
           </div>
         </div>
       )}
+
+      <WordPressPublishOverlay
+        open={isPublishing}
+        minimized={publishOverlayMinimized}
+        onMinimize={() => setPublishOverlayMinimized(true)}
+        title={title}
+        category={category}
+        wordCount={wordCount}
+        hasFeaturedImage={Boolean(featuredImageData || featuredImageUrl.trim())}
+        targetSites={targetSitesForOverlay}
+        postStatus={postStatus}
+        autoSubmit={autoSubmit}
+        isEditing={isEditing}
+        phase={publishPhase}
+        elapsedSeconds={publishElapsedSeconds}
+      />
     </div>
   );
 }
