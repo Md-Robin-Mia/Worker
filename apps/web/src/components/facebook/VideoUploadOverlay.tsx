@@ -38,15 +38,6 @@ interface VideoUploadInlineCardProps {
   onExpand?: () => void;
 }
 
-const AVATAR_GRADIENTS = [
-  'from-[#1877F2] to-[#1D4ED8]',
-  'from-[#3B5BDB] to-[#253B9A]',
-  'from-[#0EA5E9] to-[#1877F2]',
-  'from-[#1E293B] to-[#334155]',
-  'from-[#4F46E5] to-[#2563EB]',
-  'from-[#0F766E] to-[#1D4ED8]',
-];
-
 function getPageInitials(name: string): string {
   const words = name
     .trim()
@@ -68,49 +59,30 @@ function resolvePhase(
   return progress.percent >= 100 ? 'publishing' : 'uploading';
 }
 
-function getPhaseCopy(
+function getPhaseHeading(
   phase: VideoUploadPhase,
   targetCount: number,
   postStatus: 'publish' | 'draft',
-  hasFileUpload: boolean,
-) {
+): string {
   const pageLabel = `${targetCount} page${targetCount === 1 ? '' : 's'}`;
-  if (phase === 'preparing') {
-    return {
-      heading: 'Preparing upload session',
-      subheading: `Securing Facebook upload slots for ${pageLabel}. Keep this tab open.`,
-    };
-  }
-  if (phase === 'uploading') {
-    return {
-      heading: 'Uploading video broadcast',
-      subheading: `Streaming original-quality video to ${pageLabel}. Keep this tab open.`,
-    };
-  }
-  return {
-    heading:
-      postStatus === 'draft'
-        ? `Saving draft to ${pageLabel}`
-        : `Publishing to ${pageLabel}`,
-    subheading: hasFileUpload
-      ? 'Finalizing on Facebook and verifying live video links.'
-      : 'Sending video links to Facebook and checking availability.',
-  };
+  if (phase === 'preparing') return `Preparing ${pageLabel}`;
+  if (phase === 'uploading') return `Uploading to ${pageLabel}`;
+  return postStatus === 'draft'
+    ? `Saving draft to ${pageLabel}`
+    : `Publishing to ${pageLabel}`;
 }
 
-function BroadcastWaveform({ active, light = false }: { active: boolean; light?: boolean }) {
-  const delays = ['0ms', '140ms', '280ms', '90ms', '220ms'];
-  const heights = [10, 15, 19, 13, 9];
+function BroadcastWaveform({ active }: { active: boolean }) {
+  const delays = ['0ms', '150ms', '300ms', '110ms'];
+  const heights = [9, 14, 11, 7];
   return (
     <span className="inline-flex items-end gap-[2.5px]" aria-hidden="true">
       {delays.map((delay, idx) => (
         <span
           key={delay}
-          className={`w-[2.5px] rounded-full ${
-            light
-              ? 'bg-gradient-to-t from-[#38BDF8] to-[#818CF8]'
-              : 'bg-gradient-to-t from-[#1877F2] to-[#4F46E5]'
-          } ${active ? 'nw-wave-bar' : 'opacity-40'}`}
+          className={`w-[2px] rounded-full bg-gradient-to-t from-[#3B82F6] to-[#BAE6FD] ${
+            active ? 'nw-wave-bar' : 'opacity-40'
+          }`}
           style={{
             height: `${heights[idx]}px`,
             animationDelay: delay,
@@ -121,9 +93,9 @@ function BroadcastWaveform({ active, light = false }: { active: boolean; light?:
   );
 }
 
-const RING_SIZE = 136;
-const RING_STROKE = 7;
-const RING_RADIUS = (RING_SIZE - 22) / 2;
+const RING_SIZE = 168;
+const RING_STROKE = 4.5;
+const RING_RADIUS = (RING_SIZE - 16) / 2; // 76px -> top edge at y = 8px
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
 export function VideoUploadInlineCard({
@@ -137,16 +109,20 @@ export function VideoUploadInlineCard({
   const percent = progress ? Math.max(0, Math.min(100, progress.percent)) : 0;
   const isDeterminate = hasFileUpload && phase === 'uploading';
   const isFinalizing = phase === 'publishing';
-  const copy = getPhaseCopy(phase, targetCount, postStatus, hasFileUpload);
+  const heading = getPhaseHeading(phase, targetCount, postStatus);
 
   return (
     <div
       aria-live="polite"
-      className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0F172A] via-[#13203C] to-[#172554] p-4 text-xs text-white shadow-[0_18px_40px_-20px_rgba(15,23,42,0.75)] ring-1 ring-white/10"
+      className="relative overflow-hidden rounded-2xl bg-[#0B1020] p-4 text-xs text-white shadow-[0_20px_44px_-18px_rgba(6,10,22,0.8)] ring-1 ring-white/10"
     >
-      <div className="flex items-start justify-between gap-2.5">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/10 text-[#7DD3FC] ring-1 ring-white/15">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-10 -top-10 h-28 w-28 rounded-full bg-[radial-gradient(circle,rgba(59,130,246,0.22),transparent_70%)]"
+      />
+      <div className="relative flex items-center justify-between gap-2.5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/[0.07] text-[#93C5FD] ring-1 ring-white/10">
             {isFinalizing ? (
               <Send className="h-3.5 w-3.5" />
             ) : (
@@ -154,31 +130,33 @@ export function VideoUploadInlineCard({
             )}
           </span>
           <div className="min-w-0">
-            <p className="truncate font-bold text-white">{copy.heading}</p>
-            <p className="mt-0.5 text-[11px] font-medium text-slate-300 tabular-nums">
-              {isDeterminate && progress
-                ? `${formatVideoFileSize(progress.loaded)} / ${formatVideoFileSize(progress.total)}`
-                : phase === 'preparing'
-                  ? 'Initializing sessions...'
-                  : 'Verifying live links...'}
+            <p className="truncate font-semibold tracking-tight text-white">{heading}</p>
+            <p className="mt-0.5 truncate text-[11px] text-slate-400 tabular-nums">
+              {progress?.statusNote
+                ? progress.statusNote
+                : isDeterminate && progress
+                  ? `${formatVideoFileSize(progress.loaded)} / ${formatVideoFileSize(progress.total)}`
+                  : phase === 'preparing'
+                    ? 'Connecting to Facebook...'
+                    : 'Verifying live video links...'}
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex shrink-0 items-center gap-2">
           {isDeterminate ? (
-            <span className="text-sm font-extrabold text-white tabular-nums">
+            <span className="text-sm font-bold text-white tabular-nums">
               {percent}
-              <span className="ml-0.5 text-[11px] font-bold text-[#7DD3FC]">%</span>
+              <span className="ml-0.5 text-[11px] font-medium text-[#93C5FD]">%</span>
             </span>
           ) : (
-            <BroadcastWaveform active light />
+            <BroadcastWaveform active />
           )}
           {onExpand && (
             <button
               type="button"
               onClick={onExpand}
               aria-label="Open full upload progress view"
-              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-white/15 bg-white/10 text-white/90 transition hover:bg-white/20"
+              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg bg-white/[0.07] text-slate-200 ring-1 ring-white/10 transition hover:bg-white/15 hover:text-white"
             >
               <Maximize2 className="h-3.5 w-3.5" />
             </button>
@@ -186,31 +164,27 @@ export function VideoUploadInlineCard({
         </div>
       </div>
 
-      {/* Shimmering GPU progress rail */}
-      <div className="relative mt-3.5 h-1.5 w-full overflow-hidden rounded-full bg-white/15">
+      {/* Slim luminous hairline progress track */}
+      <div className="relative mt-3.5 h-[3px] w-full overflow-hidden rounded-full bg-white/10">
         {isDeterminate ? (
           <div
-            className="relative h-full w-full origin-left overflow-hidden rounded-full bg-gradient-to-r from-[#38BDF8] via-[#3B82F6] to-[#34D399] transition-transform duration-200 ease-out"
+            className="relative h-full w-full origin-left overflow-hidden rounded-full bg-gradient-to-r from-[#3B82F6] via-[#60A5FA] to-[#E0F2FE] transition-transform duration-200 ease-out"
             style={{ transform: `scaleX(${Math.max(0.02, percent / 100)})` }}
           >
-            <span className="nw-shimmer-beam absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/70 to-transparent" />
+            <span className="nw-shimmer-beam absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/80 to-transparent" />
           </div>
         ) : (
-          <div className="nw-indeterminate-bar absolute inset-y-0 left-0 w-1/2 rounded-full bg-gradient-to-r from-[#38BDF8] via-[#6366F1] to-[#34D399]" />
+          <div className="nw-indeterminate-bar absolute inset-y-0 left-0 w-1/2 rounded-full bg-gradient-to-r from-[#2563EB] via-[#60A5FA] to-[#E0F2FE]" />
         )}
       </div>
 
-      {progress?.statusNote ? (
-        <p className="mt-2 truncate text-[11px] font-medium text-[#7DD3FC]">
-          {progress.statusNote}
-        </p>
-      ) : isDeterminate && progress && (progress.speedBytesPerSec || progress.etaSeconds) ? (
-        <p className="mt-2 flex items-center gap-1.5 text-[11px] font-medium text-slate-300 tabular-nums">
+      {isDeterminate && progress && (progress.speedBytesPerSec || progress.etaSeconds) ? (
+        <p className="mt-2 flex items-center gap-1.5 text-[11px] font-medium text-slate-400 tabular-nums">
           {progress.speedBytesPerSec ? (
-            <span>{formatUploadSpeed(progress.speedBytesPerSec)}</span>
+            <span className="text-slate-200">{formatUploadSpeed(progress.speedBytesPerSec)}</span>
           ) : null}
           {progress.speedBytesPerSec && progress.etaSeconds ? (
-            <span aria-hidden="true" className="text-white/30">
+            <span aria-hidden="true" className="text-white/20">
               ·
             </span>
           ) : null}
@@ -249,7 +223,7 @@ export function VideoUploadOverlay({
   const phase = resolvePhase(progress, hasFileUpload);
   const percent = progress ? Math.max(0, Math.min(100, progress.percent)) : 0;
   const isDeterminate = hasFileUpload && phase === 'uploading';
-  const copy = getPhaseCopy(phase, targetPages.length, postStatus, hasFileUpload);
+  const heading = getPhaseHeading(phase, targetPages.length, postStatus);
 
   const ringPercent = phase === 'publishing' ? 100 : percent;
   const dashOffset = RING_CIRCUMFERENCE - (RING_CIRCUMFERENCE * ringPercent) / 100;
@@ -282,203 +256,230 @@ export function VideoUploadOverlay({
       role="dialog"
       aria-modal="true"
       aria-live="polite"
-      aria-label={copy.heading}
-      className="nw-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-[#060B18]/72 p-4 backdrop-blur-md"
+      aria-label={heading}
+      className="nw-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-[#04070F]/75 p-4 backdrop-blur-lg"
     >
-      <div className="nw-overlay-in relative w-full max-w-[600px] overflow-hidden rounded-[28px] bg-white shadow-[0_40px_110px_-24px_rgba(6,11,24,0.8)] ring-1 ring-white/25">
-        {/* Top Midnight Broadcast Studio Hero Stage */}
-        <div className="relative overflow-hidden bg-gradient-to-br from-[#0B1224] via-[#111D3B] to-[#172652] px-6 pb-7 pt-5 text-white">
-          {/* Specular top edge highlight */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-[#60A5FA]/60 to-transparent"
-          />
-          {/* Breathing radial studio spotlight */}
-          <div
-            aria-hidden="true"
-            className="nw-aura-breathe pointer-events-none absolute -top-12 left-1/2 h-52 w-96 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(56,189,248,0.22),rgba(79,70,229,0.1)_45%,transparent_72%)]"
-          />
+      {/* Single Unified Smoked-Glass Studio Window */}
+      <div className="nw-overlay-in relative w-full max-w-[500px] overflow-hidden rounded-[32px] bg-[#0B101E] text-white shadow-[0_48px_120px_-24px_rgba(0,0,0,0.9),0_0_0_1px_rgba(255,255,255,0.1),inset_0_1px_0_rgba(255,255,255,0.14)]">
+        {/* Soft atmospheric top sapphire spotlight */}
+        <div
+          aria-hidden="true"
+          className="nw-aura-breathe pointer-events-none absolute -top-24 left-1/2 h-[300px] w-[420px] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(59,130,246,0.22),rgba(37,99,235,0.06)_50%,transparent_72%)]"
+        />
+        {/* Subtle bottom-right silver-indigo edge lift */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-24 -right-24 h-[220px] w-[220px] rounded-full bg-[radial-gradient(circle,rgba(148,163,184,0.09),transparent_70%)]"
+        />
 
-          {/* Top Bar */}
-          <div className="relative flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <BroadcastWaveform active light />
-              <span className="truncate text-xs font-semibold tracking-wide text-slate-200">
-                NewsWork Video Broadcast
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={onMinimize}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 text-[11px] font-bold text-white/90 backdrop-blur-sm transition hover:bg-white/20 whitespace-nowrap shrink-0"
-            >
-              <Minimize2 className="h-3.5 w-3.5" />
-              <span>Hide</span>
-            </button>
+        {/* Delicate inner top specular sheen */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-8 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 to-transparent"
+        />
+
+        {/* Top Header */}
+        <div className="relative flex items-center justify-between gap-3 px-6 pt-5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <BroadcastWaveform active />
+            <span className="truncate text-[11.5px] font-medium tracking-[0.02em] text-slate-300">
+              Video Broadcast
+            </span>
           </div>
+          <button
+            type="button"
+            onClick={onMinimize}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-white/[0.06] px-3 py-1.5 text-[11px] font-medium text-slate-200 ring-1 ring-white/10 transition hover:bg-white/[0.12] hover:text-white whitespace-nowrap"
+          >
+            <Minimize2 className="h-3 w-3" />
+            <span>Hide</span>
+          </button>
+        </div>
 
-          {/* Horizontal Studio Readout: Orbital Gauge + Headline Monitor */}
-          <div className="relative mt-6 flex flex-col items-center gap-6 sm:flex-row sm:items-center sm:gap-7">
-            {/* Precision Orbital Progress Gauge */}
-            <div className="relative flex h-[136px] w-[136px] shrink-0 items-center justify-center">
-              {/* Micro degree tick dial */}
-              <svg
-                className="absolute inset-0 h-full w-full opacity-35"
-                viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
-                aria-hidden="true"
-              >
-                <circle
-                  cx={RING_SIZE / 2}
-                  cy={RING_SIZE / 2}
-                  r={RING_RADIUS + 8}
-                  fill="none"
-                  stroke="#94A3B8"
-                  strokeWidth="1.5"
-                  strokeDasharray="1.5 9.2"
-                />
-              </svg>
+        {/* Center Hero Focal Gauge */}
+        <div className="relative flex flex-col items-center px-6 pb-7 pt-6 text-center">
+          <div className="relative flex h-[168px] w-[168px] items-center justify-center">
+            {/* Soft radial glow cushion behind active ring */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-5 rounded-full bg-[radial-gradient(circle,rgba(59,130,246,0.14),transparent_70%)]"
+            />
 
-              {/* Progress Track & Gradient Arc */}
-              <svg
-                className={`h-full w-full -rotate-90 ${
-                  !isDeterminate && phase !== 'publishing' ? 'nw-orbit-spin' : ''
-                }`}
-                viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
-                aria-hidden="true"
-              >
-                <defs>
-                  <linearGradient id="nw-studio-ring-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stopColor="#38BDF8" />
-                    <stop offset="50%" stopColor="#3B82F6" />
-                    <stop offset="100%" stopColor="#34D399" />
-                  </linearGradient>
-                </defs>
+            {/* Precision Ultra-Thin Progress Ring */}
+            <svg
+              className={`h-full w-full -rotate-90 ${
+                !isDeterminate && phase !== 'publishing' ? 'nw-orbit-spin' : ''
+              }`}
+              viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
+              aria-hidden="true"
+            >
+              <defs>
+                <linearGradient id="nw-luxury-ring" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#2563EB" />
+                  <stop offset="55%" stopColor="#60A5FA" />
+                  <stop offset="100%" stopColor="#E0F2FE" />
+                </linearGradient>
+                <linearGradient id="nw-luxury-done" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#3B82F6" />
+                  <stop offset="100%" stopColor="#34D399" />
+                </linearGradient>
+              </defs>
+
+              {/* Hairline outer frame */}
+              <circle
+                cx={RING_SIZE / 2}
+                cy={RING_SIZE / 2}
+                r={RING_RADIUS}
+                fill="none"
+                stroke="rgba(255,255,255,0.08)"
+                strokeWidth="2"
+              />
+
+              {/* Subtle inner bezel ring */}
+              <circle
+                cx={RING_SIZE / 2}
+                cy={RING_SIZE / 2}
+                r={RING_RADIUS - 11}
+                fill="none"
+                stroke="rgba(255,255,255,0.05)"
+                strokeWidth="1"
+              />
+
+              {isDeterminate || phase === 'publishing' ? (
                 <circle
                   cx={RING_SIZE / 2}
                   cy={RING_SIZE / 2}
                   r={RING_RADIUS}
                   fill="none"
-                  stroke="rgba(255,255,255,0.12)"
+                  stroke={phase === 'publishing' ? 'url(#nw-luxury-done)' : 'url(#nw-luxury-ring)'}
                   strokeWidth={RING_STROKE}
+                  strokeLinecap="round"
+                  strokeDasharray={RING_CIRCUMFERENCE}
+                  strokeDashoffset={dashOffset}
+                  className="transition-[stroke-dashoffset] duration-300 ease-out"
                 />
-                {isDeterminate || phase === 'publishing' ? (
-                  <circle
-                    cx={RING_SIZE / 2}
-                    cy={RING_SIZE / 2}
-                    r={RING_RADIUS}
-                    fill="none"
-                    stroke="url(#nw-studio-ring-grad)"
-                    strokeWidth={RING_STROKE}
-                    strokeLinecap="round"
-                    strokeDasharray={RING_CIRCUMFERENCE}
-                    strokeDashoffset={dashOffset}
-                    className="transition-[stroke-dashoffset] duration-300 ease-out"
-                  />
-                ) : (
-                  <circle
-                    cx={RING_SIZE / 2}
-                    cy={RING_SIZE / 2}
-                    r={RING_RADIUS}
-                    fill="none"
-                    stroke="url(#nw-studio-ring-grad)"
-                    strokeWidth={RING_STROKE}
-                    strokeLinecap="round"
-                    strokeDasharray={`${RING_CIRCUMFERENCE * 0.28} ${RING_CIRCUMFERENCE * 0.72}`}
-                  />
-                )}
-              </svg>
-
-              {/* Live Luminous Endpoint Knob */}
-              {isDeterminate && percent > 0 && percent < 100 && (
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 transition-transform duration-300 ease-out"
-                  style={{ transform: `rotate(${tipAngleDeg}deg)` }}
-                >
-                  <span className="absolute left-1/2 top-[5px] h-3 w-3 -translate-x-1/2 rounded-full bg-white shadow-[0_0_12px_3px_rgba(56,189,248,0.85)]" />
-                </div>
+              ) : (
+                <circle
+                  cx={RING_SIZE / 2}
+                  cy={RING_SIZE / 2}
+                  r={RING_RADIUS}
+                  fill="none"
+                  stroke="url(#nw-luxury-ring)"
+                  strokeWidth={RING_STROKE}
+                  strokeLinecap="round"
+                  strokeDasharray={`${RING_CIRCUMFERENCE * 0.24} ${RING_CIRCUMFERENCE * 0.76}`}
+                />
               )}
+            </svg>
 
-              {/* Inner Dark Lens Readout */}
-              <div className="absolute inset-[19px] flex flex-col items-center justify-center rounded-full bg-[#0C152B]/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] ring-1 ring-white/10">
-                {isDeterminate ? (
-                  <>
-                    <span className="text-[32px] font-extrabold leading-none tracking-tight text-white tabular-nums">
-                      {percent}
-                      <span className="ml-0.5 text-base font-bold text-[#7DD3FC]">%</span>
-                    </span>
-                    <span className="mt-1.5 text-[11px] font-medium text-slate-300">
-                      Uploading
-                    </span>
-                  </>
-                ) : phase === 'publishing' ? (
-                  <>
-                    <Send className="h-6 w-6 text-[#34D399]" />
-                    <span className="mt-1.5 text-[11px] font-medium text-slate-200">
-                      {postStatus === 'draft' ? 'Saving' : 'Publishing'}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Film className="h-6 w-6 text-[#7DD3FC]" />
-                    <span className="mt-1.5 text-[11px] font-medium text-slate-200">
-                      Preparing
-                    </span>
-                  </>
-                )}
+            {/* Precision glowing white tip riding exactly on r = 76px (top = 8 - 4 = 4px) */}
+            {isDeterminate && percent > 0 && percent < 100 && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 transition-transform duration-300 ease-out"
+                style={{ transform: `rotate(${tipAngleDeg}deg)` }}
+              >
+                <span className="absolute left-1/2 top-[4px] h-2 w-2 -translate-x-1/2 rounded-full bg-white shadow-[0_0_14px_4px_rgba(96,165,250,0.85)]" />
               </div>
-            </div>
+            )}
 
-            {/* Right Status & Video Title Monitor */}
-            <div className="min-w-0 flex-1 text-center sm:text-left">
-              <h2 className="text-[20px] font-extrabold leading-snug tracking-tight text-white">
-                {copy.heading}
-              </h2>
-              <p className="mt-1 text-xs leading-relaxed text-slate-300">
-                {copy.subheading}
-              </p>
-
-              {progress?.statusNote && (
-                <p className="mt-2.5 text-xs font-semibold text-[#7DD3FC]">
-                  {progress.statusNote}
-                </p>
+            {/* Minimal Center Editorial Readout */}
+            <div className="absolute inset-0 flex flex-col items-center justify-center">
+              {isDeterminate ? (
+                <>
+                  <span className="text-[44px] font-semibold leading-none tracking-[-0.04em] text-white tabular-nums">
+                    {percent}
+                    <span className="ml-0.5 text-[20px] font-normal text-[#93C5FD]">%</span>
+                  </span>
+                  <span className="mt-2 text-[11px] font-medium tracking-[0.06em] text-slate-400">
+                    Uploading
+                  </span>
+                </>
+              ) : phase === 'publishing' ? (
+                <>
+                  <Send className="h-7 w-7 text-[#6EE7B7]" />
+                  <span className="mt-2.5 text-[11px] font-medium tracking-[0.06em] text-slate-300">
+                    {postStatus === 'draft' ? 'Saving' : 'Publishing'}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Film className="h-7 w-7 text-[#93C5FD]" />
+                  <span className="mt-2.5 text-[11px] font-medium tracking-[0.06em] text-slate-300">
+                    Preparing
+                  </span>
+                </>
               )}
-
-              <div className="mt-3.5 border-t border-white/12 pt-3">
-                <p className="line-clamp-2 text-[13px] font-semibold leading-snug text-white/95">
-                  {displayTitle}
-                </p>
-              </div>
             </div>
           </div>
-        </div>
 
-        {/* Engineered Full-Width Shimmer Progress Seam */}
-        <div className="relative h-1.5 w-full overflow-hidden bg-slate-200/80">
-          {isDeterminate ? (
-            <div
-              className="relative h-full w-full origin-left overflow-hidden bg-gradient-to-r from-[#1877F2] via-[#38BDF8] to-[#10B981] transition-transform duration-200 ease-out"
-              style={{ transform: `scaleX(${Math.max(0.02, percent / 100)})` }}
-            >
-              <span className="nw-shimmer-beam absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/75 to-transparent" />
+          {/* Crisp Centered Hierarchy */}
+          <h2 className="mt-6 text-[19px] font-semibold tracking-[-0.02em] text-white">
+            {heading}
+          </h2>
+          <p className="mt-1.5 max-w-[40ch] truncate text-[12.5px] font-normal text-slate-300/80">
+            {displayTitle}
+          </p>
+          <p className="mt-1.5 h-4 text-[11.5px] font-medium text-[#93C5FD]">
+            {progress?.statusNote
+              ? progress.statusNote
+              : phase === 'uploading'
+                ? 'Keep this window open until complete'
+                : phase === 'preparing'
+                  ? 'Initializing secure Facebook sessions...'
+                  : 'Verifying live video links...'}
+          </p>
+
+          {/* Seamless Glass Metrics Strip (single surface, whisper-thin dividers) */}
+          {hasFileUpload && progress && (
+            <div className="mt-6 grid w-full grid-cols-3 divide-x divide-white/[0.08] rounded-2xl bg-white/[0.04] py-3.5 ring-1 ring-white/[0.08]">
+              <div className="px-2.5">
+                <p className="text-[10.5px] font-medium text-slate-400">Transferred</p>
+                <p className="mt-1 text-[13.5px] font-semibold text-white tabular-nums">
+                  {formatVideoFileSize(progress.loaded)}
+                  <span className="ml-1 text-[10.5px] font-normal text-slate-500">
+                    / {formatVideoFileSize(progress.total)}
+                  </span>
+                </p>
+              </div>
+              <div className="px-2.5">
+                <p className="text-[10.5px] font-medium text-slate-400">Speed</p>
+                <p className="mt-1 text-[13.5px] font-semibold text-white tabular-nums">
+                  {phase === 'uploading' && progress.speedBytesPerSec
+                    ? formatUploadSpeed(progress.speedBytesPerSec)
+                    : phase === 'publishing'
+                      ? 'Done'
+                      : '—'}
+                </p>
+              </div>
+              <div className="px-2.5">
+                <p className="text-[10.5px] font-medium text-slate-400">Remaining</p>
+                <p className="mt-1 text-[13.5px] font-semibold text-white tabular-nums">
+                  {phase === 'uploading' && progress.speedBytesPerSec
+                    ? formatUploadEta(
+                        Math.max(0, progress.total - progress.loaded),
+                        progress.speedBytesPerSec,
+                      )
+                        .replace(/^~/, '')
+                        .replace(/\s+left$/, '')
+                    : phase === 'publishing'
+                      ? 'Almost'
+                      : '—'}
+                </p>
+              </div>
             </div>
-          ) : (
-            <div className="nw-indeterminate-bar absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-[#1877F2] via-[#38BDF8] to-[#10B981]" />
           )}
-        </div>
 
-        {/* Bottom Crisp White Control Deck */}
-        <div className="bg-white px-6 pb-6 pt-5">
-          {/* Connected Pipeline Stepper */}
-          <div className="relative">
+          {/* Minimal Architectural 3-Stage Stepper */}
+          <div className="relative mt-6 w-full px-1">
             <div
               aria-hidden="true"
-              className={`absolute top-[11px] h-[2px] rounded-full bg-slate-200 ${
+              className={`absolute top-[9px] h-[1.5px] rounded-full bg-white/10 ${
                 hasFileUpload ? 'left-[16.67%] right-[16.67%]' : 'left-[25%] right-[25%]'
               }`}
             >
               <div
-                className="h-full w-full origin-left rounded-full bg-gradient-to-r from-[#10B981] to-[#1877F2] transition-transform duration-300 ease-out"
+                className="h-full w-full origin-left rounded-full bg-gradient-to-r from-[#34D399] to-[#60A5FA] transition-transform duration-300 ease-out"
                 style={{ transform: `scaleX(${stepperProgressRatio})` }}
               />
             </div>
@@ -494,23 +495,23 @@ export function VideoUploadOverlay({
                 return (
                   <div key={stage.id} className="flex flex-col items-center gap-1.5">
                     <span
-                      className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold tabular-nums ring-4 ring-white transition-colors ${
+                      className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-semibold transition-colors ${
                         isDone
-                          ? 'bg-emerald-600 text-white'
+                          ? 'bg-[#10B981] text-[#052E1C] ring-4 ring-[#0B101E]'
                           : isActive
-                            ? 'bg-[#1877F2] text-white shadow-[0_0_0_4px_rgba(24,119,242,0.16)]'
-                            : 'bg-slate-100 text-slate-400'
+                            ? 'bg-[#3B82F6] text-white shadow-[0_0_16px_rgba(59,130,246,0.65)] ring-4 ring-[#0B101E]'
+                            : 'bg-[#172033] text-slate-500 ring-4 ring-[#0B101E]'
                       }`}
                     >
-                      {isDone ? <Check className="h-3.5 w-3.5" /> : idx + 1}
+                      {isDone ? <Check className="h-3 w-3 stroke-[2.8]" /> : idx + 1}
                     </span>
                     <span
-                      className={`text-xs font-semibold whitespace-nowrap ${
+                      className={`text-[11px] font-medium whitespace-nowrap ${
                         isDone
-                          ? 'text-emerald-700'
+                          ? 'text-[#6EE7B7]'
                           : isActive
-                            ? 'text-[#14213D]'
-                            : 'text-slate-400'
+                            ? 'text-white'
+                            : 'text-slate-500'
                       }`}
                     >
                       {stage.label}
@@ -521,89 +522,46 @@ export function VideoUploadOverlay({
             </div>
           </div>
 
-          {/* Clean Borderless Tonal Metrics Strip */}
-          {hasFileUpload && progress && (
-            <div className="mt-5 grid grid-cols-3 gap-2.5">
-              <div className="rounded-2xl bg-[#F4F7FC] px-3 py-3 text-center">
-                <p className="text-[11px] font-medium text-slate-500">Transferred</p>
-                <p className="mt-1 text-sm font-extrabold text-[#14213D] tabular-nums">
-                  {formatVideoFileSize(progress.loaded)}
-                  <span className="ml-1 text-[11px] font-medium text-slate-400">
-                    / {formatVideoFileSize(progress.total)}
-                  </span>
-                </p>
-              </div>
-              <div className="rounded-2xl bg-[#F4F7FC] px-3 py-3 text-center">
-                <p className="text-[11px] font-medium text-slate-500">Speed</p>
-                <p className="mt-1 text-sm font-extrabold text-[#14213D] tabular-nums">
-                  {phase === 'uploading' && progress.speedBytesPerSec
-                    ? formatUploadSpeed(progress.speedBytesPerSec)
-                    : phase === 'publishing'
-                      ? 'Uploaded'
-                      : 'Starting'}
-                </p>
-              </div>
-              <div className="rounded-2xl bg-[#F4F7FC] px-3 py-3 text-center">
-                <p className="text-[11px] font-medium text-slate-500">Time left</p>
-                <p className="mt-1 text-sm font-extrabold text-[#14213D] tabular-nums">
-                  {phase === 'uploading' && progress.speedBytesPerSec
-                    ? formatUploadEta(
-                        Math.max(0, progress.total - progress.loaded),
-                        progress.speedBytesPerSec,
-                      )
-                        .replace(/^~/, '')
-                        .replace(/\s+left$/, '')
-                    : phase === 'publishing'
-                      ? 'Finishing'
-                      : 'Calculating'}
-                </p>
-              </div>
-            </div>
-          )}
-
-          {/* Balanced Target Facebook Pages Grid */}
+          {/* Harmonized Target Facebook Pages Grid (Zero Rainbow Soup) */}
           {targetPages.length > 0 && (
-            <div className="mt-5">
-              <div className="mb-2.5 flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-500">
+            <div className="mt-6 w-full text-left">
+              <div className="mb-2.5 flex items-center justify-between text-[11px] font-medium text-slate-400">
                 <span>
-                  Target Facebook pages
-                  <span aria-hidden="true"> · </span>
-                  <span className="text-slate-700 tabular-nums">{targetPages.length}</span>
+                  Destinations
+                  <span aria-hidden="true" className="mx-1.5 text-white/20">
+                    ·
+                  </span>
+                  <span className="text-slate-200 tabular-nums">{targetPages.length} pages</span>
                 </span>
                 {extraPageCount > 0 && (
-                  <span className="tabular-nums">+{extraPageCount} more</span>
+                  <span className="tabular-nums text-slate-400">+{extraPageCount} more</span>
                 )}
               </div>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {visiblePages.map((page, index) => {
-                  const gradient = AVATAR_GRADIENTS[index % AVATAR_GRADIENTS.length];
-                  return (
-                    <div
-                      key={page._id}
-                      className="flex min-w-0 items-center gap-2 rounded-xl bg-slate-50/95 px-2.5 py-2 ring-1 ring-inset ring-slate-200/75"
-                    >
-                      {page.watermarkLogoDataUrl ? (
-                        <span className="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-900 p-0.5">
-                          <img
-                            src={page.watermarkLogoDataUrl}
-                            alt={`${page.name} logo`}
-                            referrerPolicy="no-referrer"
-                            className="h-full w-full object-contain"
-                          />
-                        </span>
-                      ) : (
-                        <span
-                          className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br ${gradient} text-[10px] font-extrabold text-white`}
-                        >
-                          {getPageInitials(page.name)}
-                        </span>
-                      )}
-                      <span className="truncate text-[11.5px] font-semibold text-slate-800">
-                        {page.name}
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                {visiblePages.map((page) => (
+                  <div
+                    key={page._id}
+                    className="flex min-w-0 items-center gap-2 rounded-xl bg-white/[0.035] px-2.5 py-2 ring-1 ring-white/[0.06]"
+                  >
+                    {page.watermarkLogoDataUrl ? (
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded-md bg-white/10 p-0.5">
+                        <img
+                          src={page.watermarkLogoDataUrl}
+                          alt={`${page.name} logo`}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-contain"
+                        />
                       </span>
-                    </div>
-                  );
-                })}
+                    ) : (
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-white/[0.09] text-[9px] font-semibold tracking-tight text-slate-200 ring-1 ring-white/10">
+                        {getPageInitials(page.name)}
+                      </span>
+                    )}
+                    <span className="truncate text-[11px] font-medium text-slate-200/90">
+                      {page.name}
+                    </span>
+                  </div>
+                ))}
               </div>
             </div>
           )}

@@ -156,7 +156,7 @@ export function AppBootSplash() {
           </div>
 
           {/* Dark Frosted Glass Bezel Pedestal */}
-          <div className="nw-splash-emblem-in relative flex h-[108px] w-[108px] items-center justify-center rounded-[30px] bg-white/[0.04] p-2 shadow-[0_24px_60px_-14px_rgba(2,6,23,0.9),inset_0_1px_0_rgba(255,255,255,0.18)] ring-1 ring-white/12 backdrop-blur-md">
+          <div className="nw-splash-emblem-in relative flex h-[108px] w-[108px] items-center justify-center rounded-[30px] bg-white/[0.04] p-2 shadow-[0_24px_60px_-14px_rgba(2,6,23,0.9),inset_0_1px_0_rgba(255,255,255,0.18)] ring-1 ring-white/[0.12] backdrop-blur-md">
             {/* Soft royal-cyan glow cushion behind squircle */}
             <span
               aria-hidden="true"
