@@ -47,6 +47,11 @@ export default function FacebookPublisherPage() {
 
   const [pages, setPages] = useState<IFacebookPublisherPage[]>([]);
   const [history, setHistory] = useState<IFacebookVideoBroadcast[]>([]);
+  const [historyStats, setHistoryStats] = useState<{
+    totalBroadcasts: number;
+    totalSubmittedVideos: number;
+    totalPublishedVideos: number;
+  } | null>(null);
   const [newsWorkFbPages, setNewsWorkFbPages] = useState<
     Array<{ _id: string; name: string; pageUrl: string }>
   >([]);
@@ -60,12 +65,14 @@ export default function FacebookPublisherPage() {
   const loadAll = useCallback(async () => {
     try {
       const requests: Promise<any>[] = [
-        apiRequest<IFacebookPublisherPage[]>('/facebook-publisher/pages'),
-        apiRequest<IFacebookVideoBroadcast[]>('/facebook-publisher/history?limit=25'),
-        apiRequest('/facebook-pages?activeOnly=true'),
+        apiRequest<IFacebookPublisherPage[]>('/facebook-publisher/pages', { cache: 'no-store' }),
+        apiRequest<IFacebookVideoBroadcast[]>('/facebook-publisher/history?limit=100', {
+          cache: 'no-store',
+        }),
+        apiRequest('/facebook-pages?activeOnly=true', { cache: 'no-store' }),
       ];
       if (isAdminOrManager) {
-        requests.push(apiRequest('/users?role=WORKER&active=true'));
+        requests.push(apiRequest('/users?role=WORKER&active=true', { cache: 'no-store' }));
       }
 
       const [pagesRes, historyRes, fbPagesRes, workersRes] = await Promise.all(requests);
@@ -75,6 +82,27 @@ export default function FacebookPublisherPage() {
       }
       if (historyRes?.success && Array.isArray(historyRes.data)) {
         setHistory(historyRes.data);
+        if (historyRes.stats && typeof historyRes.stats === 'object') {
+          setHistoryStats({
+            totalBroadcasts: Number(historyRes.stats.totalBroadcasts ?? historyRes.data.length),
+            totalSubmittedVideos: Number(
+              historyRes.stats.totalSubmittedVideos ??
+                historyRes.data.reduce(
+                  (sum: number, item: IFacebookVideoBroadcast) => sum + (item.submittedCount || 0),
+                  0,
+                ),
+            ),
+            totalPublishedVideos: Number(
+              historyRes.stats.totalPublishedVideos ??
+                historyRes.data.reduce(
+                  (sum: number, item: IFacebookVideoBroadcast) => sum + (item.publishedCount || 0),
+                  0,
+                ),
+            ),
+          });
+        } else {
+          setHistoryStats(null);
+        }
       }
       if (fbPagesRes?.success && Array.isArray(fbPagesRes.data)) {
         setNewsWorkFbPages(fbPagesRes.data);
@@ -94,7 +122,21 @@ export default function FacebookPublisherPage() {
   }, [loadAll]);
 
   const handleBroadcastSuccess = (broadcast: IFacebookVideoBroadcast) => {
+    const alreadyExists = history.some((item) => item._id === broadcast._id);
     setHistory((prev) => [broadcast, ...prev.filter((item) => item._id !== broadcast._id)]);
+    if (!alreadyExists) {
+      setHistoryStats((prev) =>
+        prev
+          ? {
+              totalBroadcasts: prev.totalBroadcasts + 1,
+              totalSubmittedVideos:
+                prev.totalSubmittedVideos + (broadcast.submittedCount || 0),
+              totalPublishedVideos:
+                prev.totalPublishedVideos + (broadcast.publishedCount || 0),
+            }
+          : null,
+      );
+    }
     void loadAll();
   };
 
@@ -167,6 +209,21 @@ export default function FacebookPublisherPage() {
 
         if (removed) {
           setHistory((prev) => prev.filter((item) => item._id !== target._id));
+          setHistoryStats((prev) =>
+            prev
+              ? {
+                  totalBroadcasts: Math.max(0, prev.totalBroadcasts - 1),
+                  totalSubmittedVideos: Math.max(
+                    0,
+                    prev.totalSubmittedVideos - (target.submittedCount || 0),
+                  ),
+                  totalPublishedVideos: Math.max(
+                    0,
+                    prev.totalPublishedVideos - (target.publishedCount || 0),
+                  ),
+                }
+              : null,
+          );
           if (editingBroadcast?._id === target._id) {
             setEditingBroadcast(null);
           }
@@ -216,17 +273,26 @@ export default function FacebookPublisherPage() {
     const activeCount = pages.filter((p) => p.active).length;
     const connectedCount = pages.filter((p) => p.lastStatus === 'connected').length;
     const errorCount = pages.filter((p) => p.lastStatus === 'error').length;
-    const totalSubmittedVideos = history.reduce(
+    const fallbackSubmittedVideos = history.reduce(
       (sum, item) => sum + (item.submittedCount || 0),
       0,
+    );
+    const totalBroadcasts = Math.max(
+      history.length,
+      historyStats?.totalBroadcasts ?? history.length,
+    );
+    const totalSubmittedVideos = Math.max(
+      fallbackSubmittedVideos,
+      historyStats?.totalSubmittedVideos ?? fallbackSubmittedVideos,
     );
     return {
       activeCount,
       connectedCount,
       errorCount,
+      totalBroadcasts,
       totalSubmittedVideos,
     };
-  }, [pages, history]);
+  }, [pages, history, historyStats]);
 
   return (
     <div className="mx-auto max-w-[1600px] space-y-5 pb-16">
@@ -273,7 +339,7 @@ export default function FacebookPublisherPage() {
             }`}
           >
             <History className="h-3.5 w-3.5 shrink-0" />
-            <span>History ({history.length})</span>
+            <span>History ({overviewStats.totalBroadcasts})</span>
           </button>
         </div>
       </PageHero>
@@ -394,7 +460,7 @@ export default function FacebookPublisherPage() {
                 </span>
               </p>
               <p className="mt-1.5 text-xs font-medium text-white/85 tabular-nums">
-                {history.length} broadcast{history.length === 1 ? '' : 's'}
+                {overviewStats.totalBroadcasts} broadcast{overviewStats.totalBroadcasts === 1 ? '' : 's'}
               </p>
             </div>
           </button>
@@ -491,6 +557,7 @@ export default function FacebookPublisherPage() {
       ) : (
         <FacebookVideoHistoryList
           history={history}
+          totalCount={overviewStats.totalBroadcasts}
           currentUserId={user?.id}
           currentUserRole={user?.role}
           deletingId={deletingBroadcastId}

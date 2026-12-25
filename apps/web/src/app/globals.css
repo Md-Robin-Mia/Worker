@@ -157,6 +157,243 @@
   animation: nw-backdrop-in 180ms ease-out both;
 }
 
+@keyframes nw-aura-breathe {
+  0%,
+  100% {
+    opacity: 0.65;
+    transform: translate(-50%, 0) scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: translate(-50%, -4px) scale(1.06);
+  }
+}
+
+.nw-aura-breathe {
+  animation: nw-aura-breathe 4.2s ease-in-out infinite;
+}
+
+/* Website opening boot splash choreography (compositor-only: transform & opacity) */
+@keyframes nw-splash-emblem-in {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.82);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes nw-splash-ring-converge {
+  0% {
+    opacity: 0;
+    transform: scale(1.22);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes nw-splash-ripple {
+  0% {
+    opacity: 0;
+    transform: scale(0.76);
+  }
+  28% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.52);
+  }
+}
+
+@keyframes nw-prism-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes nw-prism-ribbon-in {
+  0% {
+    opacity: 0;
+    transform: translate(-5px, -5px) scale(0.9);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+}
+
+@keyframes nw-splash-mask-up {
+  0% {
+    opacity: 0;
+    transform: translateY(108%);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes nw-splash-rule-expand {
+  0% {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+@keyframes nw-splash-word-in {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes nw-splash-fill {
+  0% {
+    transform: scaleX(0.02);
+  }
+  32% {
+    transform: scaleX(0.42);
+  }
+  68% {
+    transform: scaleX(0.8);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes nw-splash-tip-ride {
+  0% {
+    transform: translateX(0);
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  32% {
+    transform: translateX(94px);
+  }
+  68% {
+    transform: translateX(179px);
+  }
+  94% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(224px);
+    opacity: 0;
+  }
+}
+
+@keyframes nw-splash-spark {
+  0%,
+  100% {
+    opacity: 0.78;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.16);
+  }
+}
+
+@keyframes nw-splash-bloom-drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.75;
+  }
+  50% {
+    transform: translate3d(18px, -14px, 0) scale(1.08);
+    opacity: 1;
+  }
+}
+
+.nw-splash-emblem-in {
+  animation: nw-splash-emblem-in 680ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.nw-splash-ring-converge {
+  animation: nw-splash-ring-converge 780ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.nw-splash-ripple {
+  animation: nw-splash-ripple 1350ms cubic-bezier(0.16, 1, 0.3, 1) 240ms both;
+}
+
+.nw-prism-left {
+  transform-origin: 15.5px 22px;
+  animation: nw-prism-rise 500ms cubic-bezier(0.16, 1, 0.3, 1) 180ms both;
+}
+
+.nw-prism-ribbon {
+  transform-origin: 22px 22px;
+  animation: nw-prism-ribbon-in 540ms cubic-bezier(0.16, 1, 0.3, 1) 310ms both;
+}
+
+.nw-prism-right {
+  transform-origin: 28.5px 24px;
+  animation: nw-prism-rise 520ms cubic-bezier(0.16, 1, 0.3, 1) 420ms both;
+}
+
+.nw-splash-mask-up {
+  animation: nw-splash-mask-up 680ms cubic-bezier(0.16, 1, 0.3, 1) 320ms both;
+}
+
+.nw-splash-rule-expand-l {
+  transform-origin: right center;
+  animation: nw-splash-rule-expand 580ms cubic-bezier(0.16, 1, 0.3, 1) 500ms both;
+}
+
+.nw-splash-rule-expand-r {
+  transform-origin: left center;
+  animation: nw-splash-rule-expand 580ms cubic-bezier(0.16, 1, 0.3, 1) 500ms both;
+}
+
+.nw-splash-word-in {
+  animation: nw-splash-word-in 640ms cubic-bezier(0.16, 1, 0.3, 1) 180ms both;
+}
+
+.nw-splash-sub-in {
+  animation: nw-splash-word-in 640ms cubic-bezier(0.16, 1, 0.3, 1) 460ms both;
+}
+
+.nw-splash-fill {
+  transform-origin: left center;
+  animation: nw-splash-fill 1520ms cubic-bezier(0.22, 1, 0.36, 1) 100ms both;
+}
+
+.nw-splash-tip-ride {
+  animation: nw-splash-tip-ride 1520ms cubic-bezier(0.22, 1, 0.36, 1) 100ms both;
+}
+
+.nw-splash-spark {
+  transform-origin: 28.5px 13.5px;
+  animation: nw-splash-spark 1.8s ease-in-out 560ms infinite;
+}
+
+.nw-splash-bloom-drift {
+  animation: nw-splash-bloom-drift 5.2s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .nw-orbit-spin,
   .nw-orbit-spin-reverse,
@@ -164,7 +401,23 @@
   .nw-indeterminate-bar,
   .nw-wave-bar,
   .nw-overlay-in,
-  .nw-backdrop-in {
+  .nw-backdrop-in,
+  .nw-aura-breathe,
+  .nw-splash-emblem-in,
+  .nw-splash-ring-converge,
+  .nw-splash-ripple,
+  .nw-prism-left,
+  .nw-prism-ribbon,
+  .nw-prism-right,
+  .nw-splash-mask-up,
+  .nw-splash-rule-expand-l,
+  .nw-splash-rule-expand-r,
+  .nw-splash-word-in,
+  .nw-splash-sub-in,
+  .nw-splash-fill,
+  .nw-splash-tip-ride,
+  .nw-splash-spark,
+  .nw-splash-bloom-drift {
     animation: none !important;
   }
 }

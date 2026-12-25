@@ -19,6 +19,7 @@ import {
 
 interface FacebookVideoHistoryListProps {
   history: IFacebookVideoBroadcast[];
+  totalCount?: number;
   currentUserId?: string;
   currentUserRole?: string;
   deletingId?: string | null;
@@ -28,6 +29,7 @@ interface FacebookVideoHistoryListProps {
 
 export function FacebookVideoHistoryList({
   history,
+  totalCount,
   currentUserId,
   currentUserRole,
   deletingId = null,
@@ -144,7 +146,7 @@ export function FacebookVideoHistoryList({
           </div>
         </div>
         <span className="text-xs font-semibold text-slate-500 tabular-nums">
-          Showing {filteredHistory.length} of {history.length}
+          Showing {filteredHistory.length} of {Math.max(history.length, totalCount ?? history.length)}
         </span>
       </div>
 

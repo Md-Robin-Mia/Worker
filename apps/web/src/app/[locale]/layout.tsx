@@ -1,4 +1,4 @@
-﻿import type { Metadata } from 'next';
+import type { Metadata } from 'next';
 import { NextIntlClientProvider } from 'next-intl';
 import { getMessages } from 'next-intl/server';
 import { notFound } from 'next/navigation';
@@ -6,6 +6,7 @@ import { Manrope, Noto_Sans_Bengali } from 'next/font/google';
 import { routing } from '@/i18n/routing';
 import { AuthProvider } from '@/lib/auth-context';
 import { NotificationProvider } from '@/lib/notification-context';
+import { AppBootSplash } from '@/components/layout/AppBootSplash';
 import '../globals.css';
 
 const manrope = Manrope({
@@ -47,6 +48,7 @@ export default async function LocaleLayout({
   return (
     <html lang={locale}>
       <body className={`${manrope.variable} ${notoSansBengali.variable} min-h-screen text-[#101F40]`}>
+        <AppBootSplash />
         <NextIntlClientProvider messages={messages}>
           <AuthProvider>
             <NotificationProvider>{children}</NotificationProvider>

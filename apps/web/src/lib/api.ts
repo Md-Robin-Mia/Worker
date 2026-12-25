@@ -10,7 +10,7 @@ export function getApiBaseUrl(): string {
 export async function apiRequest<T = any>(
   endpoint: string,
   options: RequestInit = {}
-): Promise<{ success: boolean; data?: T; message?: string; errors?: any[] }> {
+): Promise<{ success: boolean; data?: T; message?: string; errors?: any[]; stats?: any }> {
   try {
     const apiBase = getApiBaseUrl();
     const url = `${apiBase}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
